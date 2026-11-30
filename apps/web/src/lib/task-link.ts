@@ -5,7 +5,8 @@
  *
  *   /task/<id>            the canonical, context-free address. This is what
  *                         every "Copy link" affordance hands out, and what a
- *                         recipient opens: a standalone page for that task.
+ *                         recipient opens: a standalone page for that task,
+ *                         which opens the editor as it loads.
  *   /today?task=<id>      the modal, mirrored onto whatever view it was opened
  *                         from. The address bar carries this while the editor
  *                         is up, so copying the URL shares the task too, and

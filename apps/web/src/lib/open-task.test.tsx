@@ -90,6 +90,22 @@ describe("OpenTaskProvider — on the task's own page", () => {
   });
 });
 
+describe("OpenTaskProvider — opening on arrival", () => {
+  it("adds no history entry when asked to replace, and closes in place", () => {
+    window.history.replaceState(null, "", "/task/task-1");
+    const before = window.history.length;
+    const { result } = mount();
+
+    act(() => result.current!.open(TASK as Task, { replace: true }));
+    expect(result.current!.task?.id).toBe("task-1");
+    expect(window.history.length).toBe(before);
+
+    act(() => result.current!.close());
+    expect(result.current!.task).toBeNull();
+    expect(window.location.pathname).toBe("/task/task-1");
+  });
+});
+
 describe("OpenTaskProvider — closing", () => {
   it("pops the entry it pushed, so Back and Esc leave the same history", async () => {
     const { result } = mount();

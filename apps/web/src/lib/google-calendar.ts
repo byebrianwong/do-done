@@ -92,9 +92,9 @@ export function taskToEvent(
 ): calendar_v3.Schema$Event | null {
   if (!task.scheduled_date) return null;
 
-  // Deep-link back to the task in DoDone (the /task/[id] route). Surfaced both
-  // as the event `source` and appended to the description, since clients vary
-  // in which they show.
+  // Deep-link back to the task in DoDone (the /task/[id] route, which opens the
+  // task's editor as it loads). Surfaced both as the event `source` and
+  // appended to the description, since clients vary in which they show.
   const appUrl = process.env.APP_URL?.replace(/\/$/, "");
   const taskUrl = appUrl ? `${appUrl}/task/${task.id}` : null;
   const description =

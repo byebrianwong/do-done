@@ -17,8 +17,13 @@ import { TASK_PARAM, taskPath } from "@/lib/task-link";
 interface OpenTaskValue {
   /** The task whose editor is on screen, or null when nothing is open. */
   task: Task | null;
-  /** Open the editor on a task the caller already holds (a list row, a hit). */
-  open: (task: Task) => void;
+  /**
+   * Open the editor on a task the caller already holds (a list row, a hit).
+   * `replace` opens it without adding a history entry, for a page that opens
+   * its own task on arrival: Back should then leave the page, not close an
+   * editor the user never asked for.
+   */
+  open: (task: Task, options?: { replace?: boolean }) => void;
   /** Open by id, resolving the row first — for callers holding only an id. */
   openById: (id: string) => void;
   close: () => void;
@@ -117,9 +122,9 @@ export function OpenTaskProvider({
   );
 
   const open = useCallback(
-    (next: Task) => {
+    (next: Task, options?: { replace?: boolean }) => {
       resolvingRef.current = null;
-      if (taskIdFromLocation()) {
+      if (options?.replace || taskIdFromLocation()) {
         // Swapping tasks while the editor is already up would otherwise stack a
         // second history entry, so Back would step sideways instead of closing.
         window.history.replaceState(null, "", urlWithTask(next.id));

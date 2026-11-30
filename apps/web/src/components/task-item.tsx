@@ -707,6 +707,14 @@ export function TaskItem({
 }: TaskItemProps) {
   const router = useRouter();
   const [completed, setCompleted] = useState(task.status === "done");
+  // Follow the status the row is handed. A tick here sets this flag at once,
+  // but a task can also be completed somewhere else, such as the editor modal,
+  // and the router refresh after that re-renders this row with the new status.
+  // Without this the flag kept its first value, so on a surface that keeps
+  // completed rows (the task's own page, "Show completed") the row still read
+  // as open. It only runs when the status changes, so a refresh carrying the
+  // old status cannot undo a tick that is still being written.
+  useEffect(() => setCompleted(task.status === "done"), [task.status]);
   // The two edits that take the row out of a list — completing it and deleting
   // it — get an exit rather than a disappearance. Same shape, opposite
   // directions; see `useRowExit`.
