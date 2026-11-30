@@ -4,6 +4,7 @@ import { compareTaskOrder } from "@do-done/shared";
 import Link from "next/link";
 import { use } from "react";
 import { TaskItem } from "@/components/task-item";
+import { OpenTaskOnArrival } from "@/components/open-task-on-arrival";
 import { TaskRowBehaviorProvider } from "@/lib/task-row-behavior";
 import { DemoLoading } from "@/components/demo/demo-loading";
 import { useDemoData } from "@/lib/demo/use-demo-data";
@@ -57,6 +58,7 @@ export default function DemoTaskDetailPage({
         <div className="rounded-xl border border-neutral-200 p-1 dark:border-neutral-800">
           <TaskItem task={task} projects={projects} />
         </div>
+        <OpenTaskOnArrival task={task} />
 
         {subtasks.length > 0 ? (
           <div className="mt-8">

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { TaskItem } from "@/components/task-item";
+import { OpenTaskOnArrival } from "@/components/open-task-on-arrival";
 import { TaskRowBehaviorProvider } from "@/lib/task-row-behavior";
 import { read, readRow } from "@/lib/read-result";
 import { requireServerApis } from "@/lib/supabase/tasks-server";
@@ -45,6 +46,7 @@ export default async function TaskDetailPage({
       <div className="rounded-xl border border-neutral-200 p-1 dark:border-neutral-800">
         <TaskItem task={task} projects={projects} />
       </div>
+      <OpenTaskOnArrival task={task} />
 
       {subtasks.length > 0 ? (
         <div className="mt-8">

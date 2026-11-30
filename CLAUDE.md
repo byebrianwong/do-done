@@ -1189,7 +1189,7 @@ Every task has an address, and the editor keeps the address bar accurate:
 
 | URL | What it is |
 | --- | --- |
-| `/task/<id>` | Canonical and context-free. What "Copy link" hands out, and what a recipient opens: a standalone page. |
+| `/task/<id>` | Canonical and context-free. What "Copy link" and each Google Calendar event hand out. A standalone page that opens the editor as it loads (`OpenTaskOnArrival`), since the details are what a link-follower came for. Closing it leaves the task's row. |
 | `/inbox?task=<id>` | The editor, mirrored onto the view it was opened from. Written while the modal is up, so the address bar is always shareable and Back closes the modal. |
 
 `OpenTaskProvider` (`apps/web/src/lib/open-task.tsx`) owns the single editor for
@@ -1201,6 +1201,15 @@ It writes the URL with the **native History API**, not `router.push`. A router
 navigation would re-run the underlying list's server components on every row click
 and change nothing — the list is already rendered, and the editor is a layer above
 it. `popstate` keeps state and URL in agreement.
+
+The arrival open adds no history entry (`open(task, { replace: true })`), so
+Back leaves the page rather than closing an editor nobody asked for. It opens
+once per task id, so the refresh after an edit does not reopen a closed editor.
+
+**A row follows the status it is handed.** `TaskItem` keeps a local `completed`
+flag so a tick paints at once, and it re-syncs from `task.status` when that
+changes. It used to be set once, so a task completed in the editor still read as
+open on any surface that keeps completed rows — the task page first among them.
 
 `TaskItem` falls back to its own local modal state when the provider is absent
 (Storybook, unit tests), which is why `useOpenTask()` returns null rather than

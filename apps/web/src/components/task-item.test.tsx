@@ -128,6 +128,51 @@ describe("TaskItem — project chip stays in sync with props", () => {
   });
 });
 
+describe("TaskItem — completion stays in sync with props", () => {
+  // Regression: on the task's own page (which keeps completed rows), a task
+  // completed in the editor modal stayed unticked after the modal closed. The
+  // refresh handed the row status "done", and the row ignored it.
+  it("ticks the row when a refresh hands it a completed task", () => {
+    const task = makeTask({ title: "Ship it", status: "not_started" });
+    const { rerender } = render(
+      <TaskRowBehaviorProvider keepsCompleted>
+        <TaskItem task={task} projects={SAMPLE_PROJECTS} />
+      </TaskRowBehaviorProvider>
+    );
+    expect(screen.getByRole("button", { name: "Mark complete" })).toBeInTheDocument();
+
+    rerender(
+      <TaskRowBehaviorProvider keepsCompleted>
+        <TaskItem
+          task={{ ...task, status: "done", completed_at: new Date().toISOString() }}
+          projects={SAMPLE_PROJECTS}
+        />
+      </TaskRowBehaviorProvider>
+    );
+    expect(screen.getByRole("button", { name: "Mark incomplete" })).toBeInTheDocument();
+  });
+
+  it("unticks the row when a refresh hands it a reopened task", () => {
+    const task = makeTask({ title: "Ship it", status: "done" });
+    const { rerender } = render(
+      <TaskRowBehaviorProvider keepsCompleted>
+        <TaskItem task={task} projects={SAMPLE_PROJECTS} />
+      </TaskRowBehaviorProvider>
+    );
+    expect(screen.getByRole("button", { name: "Mark incomplete" })).toBeInTheDocument();
+
+    rerender(
+      <TaskRowBehaviorProvider keepsCompleted>
+        <TaskItem
+          task={{ ...task, status: "not_started", completed_at: null }}
+          projects={SAMPLE_PROJECTS}
+        />
+      </TaskRowBehaviorProvider>
+    );
+    expect(screen.getByRole("button", { name: "Mark complete" })).toBeInTheDocument();
+  });
+});
+
 describe("TaskItem — subtask reference", () => {
   // A subtask must read as a subtask and point at its parent. When the caller
   // supplies the parent, the row shows a "↳ parent" breadcrumb linking to the
