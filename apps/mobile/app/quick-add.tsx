@@ -11,6 +11,7 @@ import type { Project, Task } from '@do-done/shared';
 import QuickAddComposer from '@/components/QuickAddComposer';
 import TaskEditModalV2 from '@/components/TaskEditModalV2';
 import { markArriving } from '@/lib/row-arrival';
+import { useLocations } from '@/lib/location-queries';
 import {
   createProjectOrNull,
   invalidateTasks,
@@ -52,6 +53,9 @@ export default function QuickAddModal() {
   // that with an empty list rather than leaving the chip dead.
   const projects = projectData ?? (projectsFailed ? NO_PROJECTS : undefined);
   const { data: suggestionIndex } = useSuggestionIndex();
+  // Saved places for the Place chip. Search works without them, so a failed or
+  // slow read only means the picker opens on search alone.
+  const { data: places } = useLocations();
   const [expandedTask, setExpandedTask] = useState<Task | null>(null);
   const { voice, projectId, scheduledDate, status } = useLocalSearchParams<{
     voice?: string;
@@ -118,6 +122,7 @@ export default function QuickAddModal() {
         }}
         projects={projects}
         suggestionIndex={suggestionIndex}
+        places={places}
         onCreateProject={createProjectOrNull}
         onExpand={setExpandedTask}
         onCreated={created}

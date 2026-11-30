@@ -24,20 +24,20 @@
  *    `Modal`, because a `Modal`'s window is one the keyboard tracking cannot
  *    see. See `LiftFrame` below and components/RootOverlay.tsx.
  *
- * This sheet still owns the permission ask — it is the only place in the app
- * that prompts for location — and still primes with an explanation first, since
- * the Android background grant is a trip to system settings. Reading the last
+ * Setting the first reminder asks for location, through
+ * lib/location-permission.ts, which explains first because the Android
+ * background grant is a trip to system settings. The quick-add Place chip is
+ * the only other place that asks, through the same function. Reading the last
  * known position to bias search is *not* part of that: it never prompts, so
  * opening the sheet stays free. See lib/geofencing.ts.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   BackHandler,
   Keyboard,
-  Linking,
   Modal,
   Platform,
   Pressable,
@@ -78,12 +78,8 @@ import {
   useLocations,
   useTaskLocations,
 } from '@/lib/location-queries';
-import {
-  getLastKnownPosition,
-  hasGeofencePermissions,
-  requestGeofencePermissions,
-  type GeofencePermissionError,
-} from '@/lib/geofencing';
+import { getLastKnownPosition } from '@/lib/geofencing';
+import { ensureLocationReminderPermission } from '@/lib/location-permission';
 import { IS_EXPO_GO } from '@/lib/runtime';
 import { MapPreview } from './MapPreview';
 import { OVERLAY_Z_INDEX, RootPortal } from './RootOverlay';
@@ -99,56 +95,6 @@ function radiusLabel(meters: number): string {
   const preset = LOCATION_RADIUS_PRESETS.find((p) => p.meters === meters);
   if (preset) return preset.label;
   return meters >= 1000 ? `${(meters / 1000).toFixed(1)} km` : `${meters} m`;
-}
-
-/**
- * Explain before the OS asks. Resolves true if the user agreed to continue —
- * we still have to survive the real system prompts after this.
- */
-function primeForPermission(): Promise<boolean> {
-  return new Promise((resolve) => {
-    Alert.alert(
-      'Remind you at a place',
-      Platform.OS === 'android'
-        ? "DoDone needs location access that works in the background, so a reminder can reach you when the app is closed.\n\nAndroid asks for this in two steps — the second one opens your settings, where you'll need to pick “Allow all the time”."
-        : 'DoDone needs location access that works in the background, so a reminder can reach you when the app is closed.',
-      [
-        { text: 'Not now', style: 'cancel', onPress: () => resolve(false) },
-        { text: 'Continue', onPress: () => resolve(true) },
-      ]
-    );
-  });
-}
-
-function explainDenial(error: GeofencePermissionError | undefined) {
-  if (error === 'unsupported_runtime') {
-    Alert.alert(
-      'Not available here',
-      'Location reminders need a full build of the app — they can’t run in Expo Go.'
-    );
-    return;
-  }
-  if (error === 'notifications_denied') {
-    Alert.alert(
-      'Notifications are off',
-      'Location reminders arrive as notifications, so DoDone needs permission to send them.',
-      [
-        { text: 'Not now', style: 'cancel' },
-        { text: 'Open settings', onPress: () => void Linking.openSettings() },
-      ]
-    );
-    return;
-  }
-  Alert.alert(
-    'Location access needed',
-    error === 'background_denied'
-      ? 'DoDone can see your location while it’s open, but a reminder has to reach you when it isn’t. Choose “Allow all the time” to finish setting this up.'
-      : 'Without location access DoDone can’t tell when you’ve arrived somewhere.',
-    [
-      { text: 'Not now', style: 'cancel' },
-      { text: 'Open settings', onPress: () => void Linking.openSettings() },
-    ]
-  );
 }
 
 /** How long the sheet takes to fade in and out on Android, where it is not a `Modal`. */
@@ -341,17 +287,7 @@ export function LocationReminderSheet({
    * working without re-asking, and un-linking never asks at all — revoking a
    * reminder shouldn't require granting anything.
    */
-  const ensurePermission = useCallback(async (): Promise<boolean> => {
-    if (await hasGeofencePermissions()) return true;
-    if (!(await primeForPermission())) return false;
-
-    const { granted, error } = await requestGeofencePermissions();
-    if (!granted) {
-      explainDenial(error);
-      return false;
-    }
-    return true;
-  }, []);
+  const ensurePermission = ensureLocationReminderPermission;
 
   /** Clear the search back to the resting state once something is attached. */
   const settleAfterAttach = (locationId: string) => {

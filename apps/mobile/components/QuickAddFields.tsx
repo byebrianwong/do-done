@@ -1,5 +1,5 @@
 /**
- * The When / Priority / Project / Estimate fields shared by every mobile
+ * The Date / Priority / Project / Estimate / Place fields shared by every mobile
  * quick-add surface — the `dodone://quick-add` modal, where every list
  * screen's plus button lands, and the home-screen widget (QuickAddComposer).
  * Mirrors the web `QuickAddChipRow`, so a task captured on either platform can
@@ -23,9 +23,11 @@
  *
  * Nothing here may call a TanStack Query hook, and nothing here may reach for
  * the API directly: the widget mounts its own React root with no
- * QueryClientProvider (see lib/task-queries.ts). Both the project list and the
- * "create a project" action are handed in by the host, which is the only piece
- * that knows whether there's a query cache behind it to keep in step.
+ * QueryClientProvider (see lib/task-queries.ts). The project list, the saved
+ * places and the "create a project" action are handed in by the host, which is
+ * the only piece that knows whether there's a query cache behind it to keep in
+ * step. Place search is the one network call made here: it goes to the keyless
+ * Photon geocoder through `searchPlaces`, not to Supabase, so it needs neither.
  */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -50,21 +52,37 @@ import Animated, {
 } from 'react-native-reanimated';
 import { parseTaskInput } from '@do-done/task-engine';
 import { QUICK_ADD_LAYOUT_MS } from '@/lib/quick-add-motion';
+import { getLastKnownPosition } from '@/lib/geofencing';
+import { ensureLocationReminderPermission } from '@/lib/location-permission';
+import {
+  matchSavedPlaces,
+  placeChipLabel,
+  type QuickAddPlace,
+} from '@/lib/quick-add-place';
 import {
   COMPACT_PROJECT_COLORS,
+  DEFAULT_TRIGGER,
   PRIORITY_CONFIG,
   QUICK_SCHEDULE,
+  TRIGGER_LABELS,
   classifyShortcutToken,
   extractTitleShortcuts,
+  formatDistance,
   formatScheduleHint,
+  haversineMeters,
   projectIconText,
   resolveQuickSchedule,
+  searchPlaces,
   suggestFacets,
+  type Coordinates,
   type CreateTaskInput,
   type FacetSuggestions,
+  type Location,
+  type PlaceSuggestion,
   type Project,
   type SuggestionIndex,
   type TaskPriority,
+  type TriggerType,
 } from '@do-done/shared';
 import {
   PickerSheet,
@@ -77,7 +95,13 @@ import {
 import { QuickScheduleIcon } from './PhosphorIcon';
 
 /** Which chip's popover is open, if any. */
-export type QuickAddMenu = 'scheduled' | 'priority' | 'project' | 'estimate' | null;
+export type QuickAddMenu =
+  | 'scheduled'
+  | 'priority'
+  | 'project'
+  | 'estimate'
+  | 'place'
+  | null;
 
 type ChipKey = Exclude<QuickAddMenu, null>;
 
@@ -143,6 +167,15 @@ export interface QuickAddFields {
   projects?: Project[];
   /** Fold a just-created project into {@link projects} without a refetch. */
   addProject: (project: Project) => void;
+  /**
+   * The place reminder the task will be created with. Not part of
+   * {@link buildInput}: a reminder is a `task_locations` row, written after the
+   * task exists (see lib/quick-add-place.ts).
+   */
+  place: QuickAddPlace | null;
+  setPlace: (place: QuickAddPlace | null) => void;
+  /** The user's saved places, offered first in the Place picker. */
+  places?: Location[];
   setPriority: (p: TaskPriority | null) => void;
   setScheduledDate: (d: string | null) => void;
   setDuration: (m: number | null) => void;
@@ -222,7 +255,9 @@ export interface QuickAddFields {
 export function useQuickAddFields(
   seed: QuickAddSeed = {},
   hostProjects?: Project[],
-  suggestionIndex?: SuggestionIndex
+  suggestionIndex?: SuggestionIndex,
+  /** Saved places, handed in like `hostProjects`. Omit and only search is offered. */
+  places?: Location[]
 ): QuickAddFields {
   const seedProjectId = seed.projectId ?? null;
   const seedScheduledDate = seed.scheduledDate ?? null;
@@ -244,6 +279,8 @@ export function useQuickAddFields(
   );
   const [duration, setDuration] = useState<number | null>(null);
   const [projectId, setProjectId] = useState<string | null>(seedProjectId);
+  // No surface seeds a place: none of them is one.
+  const [place, setPlace] = useState<QuickAddPlace | null>(null);
 
   // Follow the host's context when it changes — the day rolling over under a
   // screen left open all night is the case this exists for — but never over the
@@ -275,6 +312,7 @@ export function useQuickAddFields(
     priority: 0,
     project: 0,
     estimate: 0,
+    place: 0,
   });
   const [rowOffset, setRowOffset] = useState(0);
   /** The full month grid — the one picker too tall to float over the keyboard. */
@@ -367,6 +405,7 @@ export function useQuickAddFields(
     setScheduledDate(seedScheduledDate);
     setDuration(null);
     setProjectId(seedProjectId);
+    setPlace(null);
     setMenu(null);
   };
 
@@ -436,6 +475,7 @@ export function useQuickAddFields(
     priority !== null ||
     duration !== null ||
     tags.length > 0 ||
+    place !== null ||
     scheduledDate !== seedScheduledDate ||
     projectId !== seedProjectId;
 
@@ -447,6 +487,9 @@ export function useQuickAddFields(
     projectId,
     projects,
     addProject,
+    place,
+    setPlace,
+    places,
     setPriority,
     setScheduledDate,
     setDuration,
@@ -627,6 +670,291 @@ function NewProjectForm({
   );
 }
 
+/**
+ * Debounce for place search: short enough to feel live, long enough that a
+ * typed word is one request rather than six. Same numbers as the editor's
+ * LocationReminderSheet, which searches the same provider.
+ */
+const PLACE_SEARCH_DEBOUNCE_MS = 350;
+const PLACE_MIN_QUERY_LENGTH = 3;
+
+/**
+ * "Remind me at a place", in the Place chip's popover.
+ *
+ * A search field over tappable places, like the editor's LocationReminderSheet,
+ * cut down to what capture needs: pick a place and which side of it. Radius,
+ * "save this place" and the map stay in the editor, one tap further on, where
+ * there is room for them.
+ *
+ * Full width rather than chip-anchored, because a place's address needs the
+ * width. Inline in the composer's window like every other popover here, so the
+ * keyboard stays up: the search field takes focus, and the title gets it back
+ * once a place is picked.
+ *
+ * Picking a place asks for location permission when it is missing, before the
+ * chip is set. Asking after the task was created would leave a task carrying a
+ * reminder that can never fire.
+ */
+function PlacePicker({
+  fields,
+  onDone,
+}: {
+  fields: QuickAddFields;
+  /** Close the popover and hand focus back to the title. */
+  onDone: () => void;
+}) {
+  const { place, places, setPlace } = fields;
+  const [trigger, setTrigger] = useState<TriggerType>(
+    place?.trigger ?? DEFAULT_TRIGGER
+  );
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<PlaceSuggestion[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [searchFailed, setSearchFailed] = useState(false);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [position, setPosition] = useState<Coordinates | null>(null);
+
+  // Biases search toward the shop down the road. Never prompts: it reads the
+  // OS's cached fix only if location is already allowed.
+  useEffect(() => {
+    let cancelled = false;
+    void getLastKnownPosition().then((p) => {
+      if (!cancelled && p) setPosition(p);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Debounced type-ahead. The abort is in the cleanup so a slow answer for
+  // "tesc" cannot land on top of the results for "tesco".
+  useEffect(() => {
+    const q = query.trim();
+    if (q.length < PLACE_MIN_QUERY_LENGTH) {
+      setResults([]);
+      setSearching(false);
+      setSearchFailed(false);
+      return;
+    }
+    const controller = new AbortController();
+    setSearching(true);
+    setSearchFailed(false);
+    const timer = setTimeout(async () => {
+      try {
+        const found = await searchPlaces(q, {
+          near: position,
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        setResults(found);
+      } catch (e) {
+        if (controller.signal.aborted) return;
+        console.warn('[quick-add] place search failed', e);
+        setResults([]);
+        setSearchFailed(true);
+      } finally {
+        if (!controller.signal.aborted) setSearching(false);
+      }
+    }, PLACE_SEARCH_DEBOUNCE_MS);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, position]);
+
+  const saved = useMemo(
+    () => matchSavedPlaces(places ?? [], query),
+    [places, query]
+  );
+
+  /** Switching direction with a place already picked changes that pick too. */
+  const chooseTrigger = (next: TriggerType) => {
+    setTrigger(next);
+    if (place) setPlace({ ...place, trigger: next });
+  };
+
+  const pick = async (key: string, next: QuickAddPlace) => {
+    if (busyKey) return;
+    setBusyKey(key);
+    try {
+      if (!(await ensureLocationReminderPermission())) return;
+      setPlace(next);
+      onDone();
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const typing = query.trim().length >= PLACE_MIN_QUERY_LENGTH;
+  const distanceTo = (c: Coordinates) =>
+    position ? formatDistance(haversineMeters(position, c)) : null;
+
+  return (
+    <Animated.View
+      style={[styles.popover, styles.placePopover]}
+      entering={POPOVER_ENTERING}
+      exiting={POPOVER_EXITING}
+    >
+      <View style={styles.triggerRow} accessibilityRole="radiogroup">
+        {(['enter', 'exit'] as const).map((t) => (
+          <Pressable
+            key={t}
+            onPress={() => chooseTrigger(t)}
+            style={[styles.triggerOption, trigger === t && styles.triggerOptionOn]}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: trigger === t }}
+            hitSlop={4}
+          >
+            <Text
+              style={[styles.triggerText, trigger === t && styles.triggerTextOn]}
+            >
+              {TRIGGER_LABELS[t]}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+
+      <View style={styles.placeSearchRow}>
+        <Ionicons name="search" size={15} color="#9ca3af" />
+        <TextInput
+          style={styles.placeSearchInput}
+          value={query}
+          onChangeText={setQuery}
+          placeholder="Search a place or address"
+          placeholderTextColor="#9ca3af"
+          autoFocus
+          autoCorrect={false}
+          returnKeyType="search"
+          blurOnSubmit={false}
+        />
+        {searching ? <ActivityIndicator size="small" color="#6366f1" /> : null}
+      </View>
+
+      <ScrollView
+        style={styles.placeList}
+        keyboardShouldPersistTaps="always"
+        showsVerticalScrollIndicator={false}
+      >
+        {place && !typing ? (
+          <Pressable
+            onPress={() => {
+              setPlace(null);
+              onDone();
+            }}
+            style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}
+          >
+            <Ionicons name="close-circle-outline" size={17} color="#9ca3af" />
+            <Text style={styles.menuLabel}>No place</Text>
+          </Pressable>
+        ) : null}
+
+        {typing && results.length > 0
+          ? results.map((s) => (
+              <PlaceRow
+                key={`s:${s.id}`}
+                name={s.name}
+                detail={s.address}
+                distance={
+                  s.distanceMeters != null ? formatDistance(s.distanceMeters) : null
+                }
+                selected={place?.kind === 'search' && place.suggestion.id === s.id}
+                busy={busyKey === `s:${s.id}`}
+                onPress={() =>
+                  pick(`s:${s.id}`, { kind: 'search', suggestion: s, trigger })
+                }
+              />
+            ))
+          : null}
+
+        {typing && !searching && results.length === 0 ? (
+          <Text style={styles.placeNote}>
+            {searchFailed
+              ? 'Couldn’t search for places just now.'
+              : `Nothing found for “${query.trim()}”.`}
+          </Text>
+        ) : null}
+
+        {saved.length > 0 ? (
+          <>
+            <Text style={styles.placeSection}>Saved places</Text>
+            {saved.map((loc) => (
+              <PlaceRow
+                key={`l:${loc.id}`}
+                name={loc.name}
+                detail={loc.address ?? ''}
+                distance={distanceTo(loc)}
+                saved
+                selected={place?.kind === 'saved' && place.location.id === loc.id}
+                busy={busyKey === `l:${loc.id}`}
+                onPress={() =>
+                  pick(`l:${loc.id}`, { kind: 'saved', location: loc, trigger })
+                }
+              />
+            ))}
+          </>
+        ) : null}
+
+        {!typing && saved.length === 0 ? (
+          <Text style={styles.placeNote}>
+            Type a shop, a street or an address. DoDone reminds you when you get
+            there.
+          </Text>
+        ) : null}
+      </ScrollView>
+    </Animated.View>
+  );
+}
+
+function PlaceRow({
+  name,
+  detail,
+  distance,
+  saved = false,
+  selected,
+  busy,
+  onPress,
+}: {
+  name: string;
+  detail: string;
+  distance: string | null;
+  saved?: boolean;
+  selected: boolean;
+  busy: boolean;
+  onPress: () => void;
+}) {
+  const meta = [distance, detail].filter(Boolean).join(' · ');
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}
+      accessibilityRole="button"
+      accessibilityLabel={meta ? `${name}, ${meta}` : name}
+      accessibilityState={{ selected, busy }}
+    >
+      <Ionicons
+        name={saved ? 'bookmark-outline' : 'location-outline'}
+        size={17}
+        color="#6b7280"
+      />
+      <View style={styles.placeText}>
+        <Text style={styles.menuLabel} numberOfLines={1}>
+          {name}
+        </Text>
+        {meta ? (
+          <Text style={styles.placeMeta} numberOfLines={1}>
+            {meta}
+          </Text>
+        ) : null}
+      </View>
+      {busy ? (
+        <ActivityIndicator size="small" color="#6366f1" />
+      ) : selected ? (
+        <Ionicons name="checkmark" size={16} color="#6366f1" />
+      ) : null}
+    </Pressable>
+  );
+}
+
 /** A single chip: icon + label, tinted once the field carries a value. */
 function Chip({
   icon,
@@ -638,6 +966,7 @@ function Chip({
   onPress,
   onLayout,
   disabled = false,
+  maxLabelWidth,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
   label: string;
@@ -654,6 +983,8 @@ function Chip({
   iconColor?: string;
   onPress: () => void;
   onLayout: (e: LayoutChangeEvent) => void;
+  /** Truncate a label that comes from user data (a place name) to one line. */
+  maxLabelWidth?: number;
 }) {
   const tint = active ? color ?? '#4338ca' : '#6b7280';
   return (
@@ -675,7 +1006,12 @@ function Chip({
     >
       <Ionicons name={icon} size={15} color={active ? iconColor ?? tint : tint} />
       <Text
-        style={[styles.chipText, active && { color: tint, fontWeight: '700' }]}
+        style={[
+          styles.chipText,
+          active && { color: tint, fontWeight: '700' },
+          maxLabelWidth != null && { maxWidth: maxLabelWidth },
+        ]}
+        numberOfLines={maxLabelWidth != null ? 1 : undefined}
       >
         {label}
       </Text>
@@ -704,6 +1040,7 @@ export function QuickAddChipRow({
     duration,
     projectId,
     projects,
+    place,
     menu,
     setRowOffset,
   } = fields;
@@ -756,6 +1093,16 @@ export function QuickAddChipRow({
         open={menu === 'estimate'}
         onPress={() => fields.toggleMenu('estimate')}
         onLayout={fields.anchorFor('estimate')}
+      />
+      {/* Last, so adding it moved none of the chips people already reach for. */}
+      <Chip
+        icon={place ? 'location' : 'location-outline'}
+        label={placeChipLabel(place)}
+        active={!!place}
+        open={menu === 'place'}
+        maxLabelWidth={150}
+        onPress={() => fields.toggleMenu('place')}
+        onLayout={fields.anchorFor('place')}
       />
     </Animated.View>
   );
@@ -850,10 +1197,10 @@ export function QuickAddSuggestionRow({
 export function QuickAddPickers({
   fields,
   /**
-   * Hand focus back to the host's title input. Fired by the two pickers that
-   * take focus away from it — the month grid (a Modal, which takes the keyboard
-   * with it) and the inline New project form (its own TextInput) — so the user
-   * carries on typing the task where they left off.
+   * Hand focus back to the host's title input. Fired by the pickers that take
+   * focus away from it — the month grid (a Modal, which takes the keyboard with
+   * it), the inline New project form and the Place search (each its own
+   * TextInput) — so the user carries on typing the task where they left off.
    */
   onReturnFocus,
   onCreateProject,
@@ -1108,6 +1455,15 @@ export function QuickAddPickers({
           onSelect={selectEstimate}
         />
       )}
+      {menu === 'place' && (
+        <PlacePicker
+          fields={fields}
+          onDone={() => {
+            fields.setMenu(null);
+            onReturnFocus?.();
+          }}
+        />
+      )}
 
       {/* Full month grid — the one picker that needs the whole screen. */}
       <PickerSheet
@@ -1239,6 +1595,85 @@ const styles = StyleSheet.create({
   popoverScroll: {
     // Tall enough for every menu we show, short enough to never crowd the card.
     maxHeight: 320,
+  },
+  placePopover: {
+    // Full width: an address does not fit the 252pt the chip menus use.
+    alignSelf: 'stretch',
+    width: '100%',
+    paddingTop: 10,
+  },
+  triggerRow: {
+    flexDirection: 'row',
+    alignSelf: 'flex-start',
+    marginHorizontal: 12,
+    backgroundColor: '#f3f4f6',
+    borderRadius: 10,
+    padding: 2,
+  },
+  triggerOption: {
+    paddingVertical: 5,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+  },
+  triggerOptionOn: {
+    backgroundColor: '#fff',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  triggerText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#6b7280',
+  },
+  triggerTextOn: {
+    color: '#4338ca',
+  },
+  placeSearchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: 12,
+    marginTop: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e5e7eb',
+  },
+  placeSearchInput: {
+    flex: 1,
+    fontSize: 15,
+    color: '#111827',
+    fontWeight: '500',
+    paddingVertical: 8,
+  },
+  placeList: {
+    // Shorter than the chip menus: the search field and the direction switch
+    // sit above it, and all of it has to fit between the card and the status bar.
+    maxHeight: 220,
+  },
+  placeText: {
+    flex: 1,
+  },
+  placeMeta: {
+    fontSize: 12,
+    color: '#6b7280',
+    marginTop: 1,
+  },
+  placeSection: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#6b7280',
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 2,
+  },
+  placeNote: {
+    fontSize: 13,
+    color: '#6b7280',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    lineHeight: 18,
   },
   newProject: {
     paddingHorizontal: 12,

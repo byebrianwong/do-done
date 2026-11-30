@@ -1,7 +1,7 @@
 /**
  * Todoist-style quick-add surface. A compact card pinned directly above the
- * keyboard with a title input plus tappable chips for When / Priority /
- * Project / Estimate / Tags. Typed natural-language syntax still works via
+ * keyboard with a title input plus tappable chips for Date / Priority /
+ * Project / Estimate / Place / Tags. Typed natural-language syntax still works via
  * parseTaskInput (`#tag`, `p1`, `/today`, `~30m`, "tomorrow", …) and merges on
  * submit, with explicit chip selections taking precedence.
  *
@@ -44,6 +44,7 @@ import {
   Pressable,
   StyleSheet,
   ActivityIndicator,
+  Alert,
 } from 'react-native';
 import Animated, {
   FadeIn,
@@ -55,8 +56,10 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import type { Project, SuggestionIndex, Task } from '@do-done/shared';
-import { getTasksApi } from '@/lib/supabase';
+import type { Location, Project, SuggestionIndex, Task } from '@do-done/shared';
+import { getLocationsApi, getTasksApi } from '@/lib/supabase';
+import { afterLocationWrite } from '@/lib/location-queries';
+import { attachQuickAddPlace, type QuickAddPlace } from '@/lib/quick-add-place';
 import { hapticSuccess } from '@/lib/haptics';
 import { useVoiceQuickAdd } from '@/lib/use-voice-quick-add';
 import { QUICK_ADD_LAYOUT_MS, quickAddOpenAction } from '@/lib/quick-add-motion';
@@ -119,6 +122,11 @@ interface QuickAddComposerProps {
    * no query cache behind it. Omit and nothing is ever suggested.
    */
   suggestionIndex?: SuggestionIndex;
+  /**
+   * Saved places, offered first by the Place chip. Handed in like `projects`.
+   * Omit and the chip offers search only.
+   */
+  places?: Location[];
   /** Provision a project from the Project chip. Omit and the row hides. */
   onCreateProject?: (name: string, color: string) => Promise<Project | null>;
   /**
@@ -148,6 +156,32 @@ const ROW_EXITING = FadeOut.duration(120);
 const CARD_ENTERING = FadeInDown.duration(220);
 const CARD_EXITING = FadeOut.duration(140);
 
+/**
+ * Write the picked place reminder against the task that was just created, and
+ * report a failure before the host closes.
+ *
+ * The task is already there, so a failure costs the reminder and nothing else.
+ * The alert waits for its button because every host closes right after a
+ * create, and the widget's activity would take a non-blocking alert with it.
+ */
+async function attachPlace(taskId: string, place: QuickAddPlace): Promise<void> {
+  const api = await getLocationsApi();
+  const { error } = await attachQuickAddPlace(taskId, place, api);
+  if (!error) {
+    await afterLocationWrite(taskId);
+    return;
+  }
+  console.warn('[quick-add] place reminder failed', error);
+  await new Promise<void>((resolve) =>
+    Alert.alert(
+      'Task added without its place',
+      'The place reminder didn’t save. Open the task to add it again.',
+      [{ text: 'OK', onPress: () => resolve() }],
+      { cancelable: true, onDismiss: () => resolve() }
+    )
+  );
+}
+
 const CARD_PADDING_H = 14;
 const WRAPPER_PADDING_H = 12;
 
@@ -161,6 +195,7 @@ export default function QuickAddComposer({
   autoRecord = false,
   projects,
   suggestionIndex,
+  places,
   onCreateProject,
   onExpand,
 }: QuickAddComposerProps) {
@@ -171,7 +206,7 @@ export default function QuickAddComposer({
   // on Android can drop the keyboard mid-request and drop the card with it.
   const submittingRef = useRef(false);
   const inputRef = useRef<TextInput>(null);
-  const fields = useQuickAddFields(seed, projects, suggestionIndex);
+  const fields = useQuickAddFields(seed, projects, suggestionIndex, places);
 
   // Dictation extends the line rather than replacing it, matching what typing
   // after the existing text would have done.
@@ -261,9 +296,10 @@ export default function QuickAddComposer({
           description: voiceQuickAdd.description,
         })
       );
-      // Nothing to attach a recording to until the task exists.
-      if (!error && data) await voiceQuickAdd.flush(data.id);
       if (error || !data) return null;
+      // Nothing to attach a recording or a place to until the task exists.
+      await voiceQuickAdd.flush(data.id);
+      if (fields.place) await attachPlace(data.id, fields.place);
       hapticSuccess();
       created = data;
       return data;
