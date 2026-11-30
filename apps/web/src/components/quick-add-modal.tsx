@@ -180,6 +180,8 @@ export function QuickAddModal({
               projects={allProjects}
               onAcceptProject={composer.setProjectId}
               onAcceptDuration={composer.setDuration}
+              onAcceptPriority={composer.setPriority}
+              onAcceptDate={composer.setScheduledDate}
               className="px-4 pb-1"
             />
 

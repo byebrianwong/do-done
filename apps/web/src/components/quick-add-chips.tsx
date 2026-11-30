@@ -4,7 +4,9 @@ import { useMemo, useRef, useState } from "react";
 import {
   PRIORITY_CONFIG,
   QUICK_SCHEDULE,
+  explainSuggestion,
   formatScheduleHint,
+  suggestedDayLabel,
   resolveQuickSchedule,
   type FacetSuggestions,
   type ParsedTask,
@@ -519,12 +521,16 @@ export function SuggestedFacets({
   projects,
   onAcceptProject,
   onAcceptDuration,
+  onAcceptPriority,
+  onAcceptDate,
   className = "",
 }: {
   suggestions: FacetSuggestions;
   projects: Project[];
   onAcceptProject: (id: string) => void;
   onAcceptDuration: (minutes: number) => void;
+  onAcceptPriority: (priority: TaskPriority) => void;
+  onAcceptDate: (date: string) => void;
   className?: string;
 }) {
   const project = suggestions.project_id
@@ -535,16 +541,22 @@ export function SuggestedFacets({
         (o) => o.minutes === suggestions.duration_minutes!.value
       ) ?? null
     : null;
+  const priority = suggestions.priority
+    ? PRIORITY_OPTIONS.find((o) => o.value === suggestions.priority!.value) ?? null
+    : null;
+  const date = suggestions.scheduled_date;
 
   // A suggested project that no longer resolves to a real one renders nothing:
   // `suggestFacets` is already given the live ids, so this only fires in the
   // gap between a project being deleted and the page picking that up.
-  if (!project && !estimate) return null;
+  if (!project && !estimate && !priority && !date) return null;
 
   // "because you filed 'standup' here before" — the whole of the explanation,
   // and the reason a suggestion is checkable rather than mysterious.
-  const why = (words: string[]) =>
-    words.length ? `from “${words.join("”, “")}” in past tasks` : undefined;
+  const why = explainSuggestion;
+
+  const pill =
+    "inline-flex items-center gap-1 rounded-full border border-dashed border-neutral-300 px-2 py-0.5 text-neutral-500 transition-colors hover:border-solid hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 dark:border-neutral-600 dark:text-neutral-400 dark:hover:border-indigo-700 dark:hover:bg-indigo-950 dark:hover:text-indigo-300";
 
   return (
     <div
@@ -555,8 +567,8 @@ export function SuggestedFacets({
         <button
           type="button"
           onClick={() => onAcceptProject(project.id)}
-          title={why(suggestions.project_id!.because)}
-          className="inline-flex items-center gap-1 rounded-full border border-dashed border-neutral-300 px-2 py-0.5 text-neutral-500 transition-colors hover:border-solid hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 dark:border-neutral-600 dark:text-neutral-400 dark:hover:border-indigo-700 dark:hover:bg-indigo-950 dark:hover:text-indigo-300"
+          title={why(suggestions.project_id!)}
+          className={pill}
         >
           <span
             className="h-2 w-2 rounded-full opacity-70"
@@ -570,12 +582,36 @@ export function SuggestedFacets({
           />
         </button>
       ) : null}
+      {date ? (
+        <button
+          type="button"
+          onClick={() => onAcceptDate(date.value)}
+          title={why(date)}
+          className={pill}
+        >
+          <ChipIcon d={ICON.calendar} />
+          {suggestedDayLabel(date.value)}
+        </button>
+      ) : null}
+      {priority ? (
+        <button
+          type="button"
+          onClick={() => onAcceptPriority(priority.value)}
+          title={why(suggestions.priority!)}
+          className={pill}
+        >
+          <span
+            className={`h-2 w-2 rounded-full opacity-70 ${PRIORITY_DOT[priority.value]}`}
+          />
+          {priority.label}
+        </button>
+      ) : null}
       {estimate ? (
         <button
           type="button"
           onClick={() => onAcceptDuration(estimate.minutes)}
-          title={why(suggestions.duration_minutes!.because)}
-          className="inline-flex items-center gap-1 rounded-full border border-dashed border-neutral-300 px-2 py-0.5 text-neutral-500 transition-colors hover:border-solid hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 dark:border-neutral-600 dark:text-neutral-400 dark:hover:border-indigo-700 dark:hover:bg-indigo-950 dark:hover:text-indigo-300"
+          title={why(suggestions.duration_minutes!)}
+          className={pill}
         >
           {estimate.short}
         </button>

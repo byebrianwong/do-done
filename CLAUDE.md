@@ -646,10 +646,12 @@ laptop is the one the phone opens with.
 
 Below the three precedence tiers above sits a fourth — the history — and it is
 the only one that is **offered rather than applied**. As a title is typed, its
-words are scored against the user's own task list, and the project (and estimate)
-that kind of task has gone to before appears under the composer. Tab takes it.
+words are scored against the user's own task list, and the project, scheduled
+day, priority and estimate that kind of task has had before appear under the
+composer. Tab takes them all.
 
-**The training set is the history and nothing else.** A keyword table mapping
+**The training set is the history.** The one exception is a handful of urgency
+words for priority, covered below. A keyword table mapping
 "gym" to "Health" is a guess about a project list we cannot see, and it is wrong
 for everyone whose projects are named differently — which is everyone.
 (`suggestCategories` in `packages/task-engine` is exactly that table and has been
@@ -676,12 +678,44 @@ would stop them doing so.
   with, so a word that always means the same thing carries a whole vote and a
   word meaning four things carries a quarter each. Without that normalisation the
   winner is whichever project simply has the most tasks, which ignores the title.
-- **Project and estimate only.** `tasks.priority` is `not null default 'p4'`, so
-  the history cannot tell "chose Low" from "never triaged" — the same collapse
-  that makes P4 draw nothing in the row gutter — and a frequency model over it
-  would suggest `p4` for nearly everything. A date is about *when you are* rather
-  than what the words say, and the parser already reads "friday" out of a title
-  far better than a count could.
+- **Words match by stem and by pair.** `stemWord` puts "emails", "emailed" and
+  "emailing" on one key, so the evidence is not split three ways under the
+  two-row minimum. Adjacent word pairs ("pay rent") are terms too, and usually
+  decide the answer when they have a history, because a pair is far more
+  specific than either word. The tooltip still shows the words as typed.
+- **Recent tasks count more.** Each row is weighted by age, halving every 120
+  days, with a floor of 0.1. A project layout from last year loses to this
+  month's without being forgotten. The weight changes the share each value gets
+  inside a word's vote, not the size of the vote.
+- **Priority: P4 votes but never wins.** `tasks.priority` is `not null default
+  'p4'`, so the history cannot tell "chose Low" from "never triaged". So P4 is
+  never suggested, but it still counts in the vote: if most tasks with a word
+  were left at P4, that word suggests nothing. A guess appears only when P1–P3
+  hold 60% of the evidence.
+- **Priority: a few urgency words work with no history.** "urgent", "asap",
+  "emergency", "critical", "immediately" suggest P1, and "important" suggests P2.
+  These are facts about English, like the aisle lexicon, not guesses about a
+  filing scheme. An urgency word beats the history of the *other* words in the
+  title, but once the user has two or more tasks with that word, it votes like
+  any other word. The tooltip says "“asap” in the title", not "in past tasks"
+  (`source: "wording"`, `explainSuggestion`).
+- **Date: two habits, and undated rows vote against both.** *Lead time*: tasks
+  with these words are scheduled N days after they are written (from
+  `created_at`). *Weekday*: they land on one day of the week ("trash" is a
+  Tuesday). Lead time is tried first because it is right whatever day it is
+  now. A row with no `scheduled_date` counts as "undated", which can win the
+  vote and then suggests nothing. Dates need 70% of the evidence, not 60%: a
+  wrong project leaves a task visible, while a wrong day moves it out of Today.
+  Leads over 30 days count against a lead guess, since they are usually triage
+  delay or a recurring task's date moving on.
+- **Date: only when nothing else set one.** The Today page seeds today, and a
+  typed "friday" is a date, so neither gets a suggestion. On mobile, where the
+  Date chip does not track typed dates, `suggestionsFor` parses the title to
+  check.
+- **Estimate is ordered.** If no single estimate holds 60%, the weighted median
+  is suggested when 75% of the evidence is within one step of it (half to double,
+  one notch on the picker). A word split between 1h and 2h used to suggest
+  nothing.
 - **It renders below the input, beside `ParsedPreview`, never inside a chip.** A
   chip's one click already means "open the picker", so a ghosted value in one
   would mean two things at once, and the reading that lost would be the one the
@@ -696,7 +730,7 @@ would stop them doing so.
   `#project` already typed is not fed back as evidence for the answer it just
   gave. It is state rather than a ref, unlike the streak, because the chips have
   to fill in when the history lands.
-- **`TasksApi.suggestionHistory()` selects three narrow columns, newest-first and
+- **`TasksApi.suggestionHistory()` selects six narrow columns, newest-first and
   bounded** — unlike `listTags`, which has to sweep everything because a tag it
   misses does not exist to the app. A suggestion has no such duty.
 
