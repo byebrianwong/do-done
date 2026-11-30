@@ -16,16 +16,13 @@ import {
 } from "@/lib/dnd-sensors";
 import {
   SortableContext,
-  useSortable,
   arrayMove,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
 import type { Task, Project } from "@do-done/shared";
 import { getClientTasksApi } from "@/lib/supabase/tasks-client";
 import { commitPlacement, placeLocally } from "@/lib/task-order";
-import { TaskItem } from "./task-item";
-import { NO_LINK_NAV_WHILE_DRAGGING } from "./linkified-text";
+import { SortableTaskRow } from "./sortable-task-row";
 import { TaskDragOverlay } from "./task-drag-overlay";
 
 export interface SortableTaskListProps {
@@ -36,71 +33,6 @@ export interface SortableTaskListProps {
    * `divide-y` style used elsewhere when not dragging.
    */
   className?: string;
-}
-
-function SortableRow({
-  task,
-  projects,
-}: {
-  task: Task;
-  projects?: Project[];
-}) {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id: task.id });
-
-  const style: React.CSSProperties = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-    opacity: isDragging ? 0.4 : 1,
-  };
-
-  return (
-    <div
-      ref={setNodeRef}
-      style={style}
-      suppressHydrationWarning
-      {...attributes}
-      {...listeners}
-      className={`group/row flex touch-manipulation items-stretch border-b border-neutral-100 last:border-b-0 dark:border-neutral-800 ${
-        isDragging ? NO_LINK_NAV_WHILE_DRAGGING : ""
-      }`}
-    >
-      <DragHandleIndicator />
-      <div className="min-w-0 flex-1">
-        <TaskItem task={task} projects={projects} />
-      </div>
-    </div>
-  );
-}
-
-// Visual-only indicator. The drag listeners live on the row itself
-// (PointerSensor's 4px distance constraint distinguishes click from drag).
-function DragHandleIndicator() {
-  return (
-    <div
-      aria-hidden
-      className="flex w-5 items-center justify-center text-neutral-300 opacity-0 transition-opacity group-hover/row:opacity-100 dark:text-neutral-700"
-    >
-      <svg
-        className="h-3.5 w-3.5"
-        fill="currentColor"
-        viewBox="0 0 20 20"
-      >
-        <circle cx="7" cy="5" r="1.5" />
-        <circle cx="13" cy="5" r="1.5" />
-        <circle cx="7" cy="10" r="1.5" />
-        <circle cx="13" cy="10" r="1.5" />
-        <circle cx="7" cy="15" r="1.5" />
-        <circle cx="13" cy="15" r="1.5" />
-      </svg>
-    </div>
-  );
 }
 
 export function SortableTaskList({
@@ -176,7 +108,12 @@ export function SortableTaskList({
       >
         <div>
           {items.map((task) => (
-            <SortableRow key={task.id} task={task} projects={projects} />
+            <SortableTaskRow
+              key={task.id}
+              task={task}
+              projects={projects}
+              className="border-b border-neutral-100 last:border-b-0 dark:border-neutral-800"
+            />
           ))}
         </div>
       </SortableContext>

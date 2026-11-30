@@ -18,25 +18,22 @@ import {
 } from "@/lib/dnd-sensors";
 import {
   SortableContext,
-  useSortable,
   arrayMove,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
 import type { Project, Task, UpdateTaskInput } from "@do-done/shared";
 import { partitionToday } from "@do-done/task-engine";
 import { getClientTasksApi } from "@/lib/supabase/tasks-client";
 import { commitPlacement, placeLocally } from "@/lib/task-order";
 import { SectionOpenProvider, useIsCompact } from "@/lib/task-row-behavior";
 import { OverdueSection } from "./overdue-section";
-import { TaskItem } from "./task-item";
 import {
   STICKY_SECTION_HEADER,
   SectionCaret,
   SectionCount,
   sectionHeaderClass,
 } from "./section-header";
-import { NO_LINK_NAV_WHILE_DRAGGING } from "./linkified-text";
+import { SortableTaskRow } from "./sortable-task-row";
 import { TaskDragOverlay } from "./task-drag-overlay";
 
 /** Number of auto picks the Focus section fills to before user pins. */
@@ -328,7 +325,7 @@ function DroppableList({
         {/* Today's sections are real sections — clearing Focus is a moment. */}
         <SectionOpenProvider tasks={tasks}>
           {tasks.map((t) => (
-            <SortableRow key={t.id} task={t} projects={projects} />
+            <SortableTaskRow key={t.id} task={t} projects={projects} />
           ))}
         </SectionOpenProvider>
       </div>
@@ -489,41 +486,3 @@ function OtherSection({
   );
 }
 
-function SortableRow({ task, projects }: { task: Task; projects?: Project[] }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
-    useSortable({ id: task.id });
-  const style: React.CSSProperties = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-    opacity: isDragging ? 0.4 : 1,
-  };
-  return (
-    <div
-      ref={setNodeRef}
-     
-      suppressHydrationWarning
-      {...attributes}
-      {...listeners}
-      className={`group/row flex touch-manipulation items-stretch ${
-        isDragging ? NO_LINK_NAV_WHILE_DRAGGING : ""
-      }`}
-    >
-      <div
-        aria-hidden
-        className="flex w-5 items-center justify-center text-neutral-300 opacity-0 transition-opacity group-hover/row:opacity-100 dark:text-neutral-700"
-      >
-        <svg className="h-3.5 w-3.5" fill="currentColor" viewBox="0 0 20 20">
-          <circle cx="7" cy="5" r="1.5" />
-          <circle cx="13" cy="5" r="1.5" />
-          <circle cx="7" cy="10" r="1.5" />
-          <circle cx="13" cy="10" r="1.5" />
-          <circle cx="7" cy="15" r="1.5" />
-          <circle cx="13" cy="15" r="1.5" />
-        </svg>
-      </div>
-      <div className="min-w-0 flex-1">
-        <TaskItem task={task} projects={projects} />
-      </div>
-    </div>
-  );
-}
