@@ -4367,7 +4367,7 @@ home screen without launching the main app.
 - That root is `quick-add-root.tsx`, which renders `components/QuickAddComposer.tsx`. It
   dismisses with `BackHandler.exitApp()`, which finishes only the quick-add task and returns
   to the launcher.
-- **The When / Priority / Project / Estimate chips live in `components/QuickAddFields.tsx`**
+- **The Date / Priority / Project / Estimate / Place chips live in `components/QuickAddFields.tsx`**
   (`useQuickAddFields` + `QuickAddChipRow` + `QuickAddPickers`), reusing selectors exported
   from `components/TaskEditModalV2.tsx`. Every mobile capture surface shares them: this widget
   composer and the in-app `dodone://quick-add` modal, which is where every list screen's plus
@@ -4552,8 +4552,12 @@ or `exit`; a task can have several.
 
 - `components/LocationReminderSheet.tsx` — the 📍 row in the task editor. A search field over
   tappable places: the first tap attaches the reminder, and direction, radius, and whether to
-  keep the place are adjusted afterwards. **This is the only place in the app that prompts for
-  location**, and it explains itself before asking.
+  keep the place are adjusted afterwards.
+- **The Place chip in quick-add** (`QuickAddFields.tsx`), on both quick-add surfaces: the
+  in-app composer and the Android widget's floating one. See *A place from quick-add* below.
+- `lib/location-permission.ts` — the permission ask both of those use. **Only setting a
+  reminder may prompt for location**, never opening a screen, and it explains itself before
+  the OS asks.
 - `app/locations.tsx` (Settings → Saved places) — rename, re-radius, delete. Also lists any
   *one-off* place currently holding a region, since those count against the cap the warning on
   that screen is about.
@@ -4623,6 +4627,32 @@ first:
   `geocodeAsync` stays as the "look up what I typed" fallback when Photon is unreachable. Reading
   the position for bias uses `getLastKnownPosition()`, which returns null rather than prompting or
   waiting for a fix, so opening the sheet stays free.
+
+**A place from quick-add.** The quick-add chip row has a fifth chip, **Place**, after Estimate.
+It opens a full-width popover with an Arriving / Leaving switch, a search field, and the saved
+places. Picking one sets the chip; the reminder is written once the task exists.
+
+- **The pick is a draft until the task is created.** A `task_locations` row needs a `task_id`,
+  so `QuickAddComposer` writes it after the create, the same way a voice note is uploaded
+  (`attachQuickAddPlace` in `lib/quick-add-place.ts`, node-tested). A searched place becomes a
+  one-off location, like the editor sheet makes. A saved place is only linked.
+- **Permission is asked when the place is picked, not after the create.** Asking afterwards
+  would leave a task with a reminder that cannot fire if the user says no. A refused grant
+  leaves the chip empty.
+- **A failed write keeps the task and says so.** The alert waits for its button before the
+  host closes, because the widget's activity would close a non-blocking alert with it.
+- **Capture gets less than the editor.** No radius, no "Save place", no map, no
+  "Use where I am now", and no OS-geocoder fallback when Photon is down. Those stay in the
+  editor sheet, which the composer's expand button opens on the same task.
+- **No typed syntax.** `@` already means a shop in list composers and a person everywhere
+  else, so a place is chosen from the chip only.
+- **The hosts hand in saved places**, as they do projects: `useLocations()` in
+  `app/quick-add.tsx`, a direct `LocationsApi.list()` in `quick-add-root.tsx`. Search works
+  without them. Photon search is the one network call `QuickAddFields` makes itself; it is
+  keyless and needs no query cache, so it is safe in the widget root.
+- **Not seen on Android.** The permission alerts over the widget's floating activity, and
+  coming back from the "Allow all the time" settings page into it, can only be checked on a
+  phone.
 
 `components/MapPreview.tsx` draws the pin, its radius, and your own position from raster tiles
 (`lib/map-tiles.ts` holds the Web-Mercator projection, tested in node). Deliberately not

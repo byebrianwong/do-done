@@ -109,6 +109,16 @@ function invalidateLocations(taskId?: string) {
     void queryClient.invalidateQueries({ queryKey: locationKeys.forTask(taskId) });
 }
 
+/**
+ * What every write here ends in, for a caller that wrote through
+ * `LocationsApi` itself: quick-add, which creates and links in one go and
+ * would otherwise sync the geofences twice.
+ */
+export async function afterLocationWrite(taskId?: string): Promise<void> {
+  invalidateLocations(taskId);
+  await syncGeofences();
+}
+
 export async function createLocation(
   input: CreateLocationInput
 ): Promise<Location> {
