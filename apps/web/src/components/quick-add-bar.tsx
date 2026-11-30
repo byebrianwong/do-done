@@ -171,6 +171,8 @@ export function QuickAddBar({
               projects={ctx.projects}
               onAcceptProject={composer.setProjectId}
               onAcceptDuration={composer.setDuration}
+              onAcceptPriority={composer.setPriority}
+              onAcceptDate={composer.setScheduledDate}
               className="px-4 pb-1"
             />
             <div className="flex flex-wrap items-center gap-2 border-t border-neutral-100 px-4 py-2.5 dark:border-neutral-800">

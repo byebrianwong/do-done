@@ -63,9 +63,12 @@ import {
   COMPACT_PROJECT_COLORS,
   DEFAULT_TRIGGER,
   PRIORITY_CONFIG,
+  NO_SUGGESTIONS,
   QUICK_SCHEDULE,
   TRIGGER_LABELS,
   classifyShortcutToken,
+  emptySuggestionIndex,
+  explainSuggestion,
   extractTitleShortcuts,
   formatDistance,
   formatScheduleHint,
@@ -74,6 +77,7 @@ import {
   resolveQuickSchedule,
   searchPlaces,
   suggestFacets,
+  suggestedDayLabel,
   type Coordinates,
   type CreateTaskInput,
   type FacetSuggestions,
@@ -93,6 +97,9 @@ import {
   shortDateLabel,
 } from './TaskEditModalV2';
 import { QuickScheduleIcon } from './PhosphorIcon';
+
+/** Stands in for a history that has not loaded, so the urgency words still work. */
+const EMPTY_INDEX = emptySuggestionIndex();
 
 /** Which chip's popover is open, if any. */
 export type QuickAddMenu =
@@ -451,21 +458,31 @@ export function useQuickAddFields(
   };
 
   /**
-   * Scored against the title as it stands, which on this platform is already
-   * shortcut-free: `absorbTags` strips every `#token` on the way in, so unlike
-   * web there is no parse to run first. A stray date word ("friday") costs
-   * nothing either — the parser strips those before a task is saved, so no
-   * historical title carries one and the token matches nothing.
+   * Scored against the title the parser produces. `absorbTags` has already
+   * stripped every `#token`, but a date word ("friday") is still in the text,
+   * and it has to come out for two reasons: it would be fed in as a word, and
+   * it is an answer to the date question that the Date chip does not show
+   * until submit. So a typed date also suppresses the date suggestion.
+   *
+   * The urgency words ("urgent", "asap") work without a history, so this runs
+   * even before the index has loaded.
    */
   const suggestionsFor = (title: string): FacetSuggestions => {
-    const none: FacetSuggestions = { project_id: null, duration_minutes: null };
-    if (!suggestionIndex || !title.trim()) return none;
-    const scored = suggestFacets(title, suggestionIndex, {
-      projectIds: projects?.map((p) => p.id),
-    });
+    if (!title.trim()) return NO_SUGGESTIONS;
+    const parsed = parseTaskInput(title.trim(), undefined, { projects });
+    const scored = suggestFacets(
+      parsed.title || title,
+      suggestionIndex ?? EMPTY_INDEX,
+      { projectIds: projects?.map((p) => p.id) }
+    );
     return {
       project_id: projectId == null ? scored.project_id : null,
       duration_minutes: duration == null ? scored.duration_minutes : null,
+      priority: priority == null && !parsed.priority ? scored.priority : null,
+      scheduled_date:
+        scheduledDate == null && !parsed.scheduled_date
+          ? scored.scheduled_date
+          : null,
     };
   };
 
@@ -1133,19 +1150,31 @@ export function QuickAddSuggestionRow({
 }) {
   // Scored once per change to what it reads, not on every render of the
   // composer: a recording re-renders it as the transcript lands.
-  const { suggestionsFor, projectId, duration, projects, suggestionIndex } = fields;
+  const {
+    suggestionsFor,
+    projectId,
+    duration,
+    priority: chipPriority,
+    scheduledDate,
+    projects,
+    suggestionIndex,
+  } = fields;
   const suggestions = useMemo(
     () => suggestionsFor(title),
     // `suggestionsFor` is rebuilt every render; these are what it reads.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [title, projectId, duration, projects, suggestionIndex]
+    [title, projectId, duration, chipPriority, scheduledDate, projects, suggestionIndex]
   );
   const project = suggestions.project_id
     ? fields.projects?.find((p) => p.id === suggestions.project_id!.value) ?? null
     : null;
   const minutes = suggestions.duration_minutes?.value ?? null;
+  const priority = suggestions.priority?.value ?? null;
+  const date = suggestions.scheduled_date;
 
-  if (!project && minutes == null) return null;
+  if (!project && minutes == null && !priority && !date) return null;
+
+  const from = explainSuggestion;
 
   return (
     <Animated.View
@@ -1161,7 +1190,7 @@ export function QuickAddSuggestionRow({
           onPress={() => fields.setProjectId(project.id)}
           accessibilityRole="button"
           accessibilityLabel={`File in ${project.name}`}
-          accessibilityHint={`Suggested from ${suggestions.project_id!.because.join(', ')} in past tasks`}
+          accessibilityHint={from(suggestions.project_id!)}
           hitSlop={4}
         >
           <View
@@ -1172,13 +1201,39 @@ export function QuickAddSuggestionRow({
           </Text>
         </Pressable>
       ) : null}
+      {date ? (
+        <Pressable
+          style={styles.suggestChip}
+          onPress={() => fields.setScheduledDate(date.value)}
+          accessibilityRole="button"
+          accessibilityLabel={`Schedule for ${suggestedDayLabel(date.value)}`}
+          accessibilityHint={from(date)}
+          hitSlop={4}
+        >
+          <Ionicons name="calendar-outline" size={13} color="#6b7280" />
+          <Text style={styles.suggestChipText}>{suggestedDayLabel(date.value)}</Text>
+        </Pressable>
+      ) : null}
+      {priority ? (
+        <Pressable
+          style={styles.suggestChip}
+          onPress={() => fields.setPriority(priority)}
+          accessibilityRole="button"
+          accessibilityLabel={`Priority ${PRIORITY_CONFIG[priority].label}`}
+          accessibilityHint={from(suggestions.priority!)}
+          hitSlop={4}
+        >
+          <Ionicons name="flag" size={12} color={PRIORITY_COLORS[priority]} />
+          <Text style={styles.suggestChipText}>{PRIORITY_CONFIG[priority].label}</Text>
+        </Pressable>
+      ) : null}
       {minutes != null ? (
         <Pressable
           style={styles.suggestChip}
           onPress={() => fields.setDuration(minutes)}
           accessibilityRole="button"
           accessibilityLabel={`Estimate ${durationLabel(minutes)}`}
-          accessibilityHint={`Suggested from ${suggestions.duration_minutes!.because.join(', ')} in past tasks`}
+          accessibilityHint={from(suggestions.duration_minutes!)}
           hitSlop={4}
         >
           <Ionicons name="time-outline" size={13} color="#6b7280" />

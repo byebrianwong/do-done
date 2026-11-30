@@ -505,10 +505,12 @@ export class TasksApi {
   /**
    * The past tasks a quick-add suggestion is inferred from.
    *
-   * Three narrow columns and no `*`: this is read once per session to build an
-   * index the composer then queries on every keystroke, and a row's title, its
-   * project and its estimate are the whole of what the index counts. Selecting
-   * the rest would multiply the payload for fields nothing reads.
+   * Six narrow columns and no `*`: this is read once per session to build an
+   * index the composer then queries on every keystroke. The index counts a
+   * row's title, project, estimate, priority and scheduled day, and uses
+   * `created_at` to weight recent rows and to measure how far ahead a task was
+   * scheduled. Selecting the rest would multiply the payload for fields
+   * nothing reads.
    *
    * Bounded and newest-first, unlike `listTags`, which has to sweep everything
    * because a tag it misses does not exist to the app at all. A suggestion has
@@ -521,7 +523,9 @@ export class TasksApi {
   async suggestionHistory(opts?: {
     limit?: number;
   }): Promise<{ data: SuggestionRow[]; error: Error | null }> {
-    let query = this.read("title, project_id, duration_minutes");
+    let query = this.read(
+      "title, project_id, duration_minutes, priority, scheduled_date, created_at"
+    );
     if (this.userId) query = query.eq("user_id", this.userId);
 
     const { data, error } = await query

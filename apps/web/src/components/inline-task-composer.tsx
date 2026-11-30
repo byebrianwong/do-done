@@ -193,6 +193,8 @@ export function InlineTaskComposer({
             projects={ctx.projects}
             onAcceptProject={composer.setProjectId}
             onAcceptDuration={composer.setDuration}
+            onAcceptPriority={composer.setPriority}
+            onAcceptDate={composer.setScheduledDate}
             className="mt-1.5"
           />
         </div>

@@ -1,7 +1,13 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { suggestFacets, type FacetSuggestions, type Task, type TaskPriority } from "@do-done/shared";
+import {
+  NO_SUGGESTIONS,
+  suggestFacets,
+  type FacetSuggestions,
+  type Task,
+  type TaskPriority,
+} from "@do-done/shared";
 import { useQuickAdd, type UseQuickAddOptions } from "./use-quick-add";
 import { useQuickAddContext } from "./quick-add-context";
 import { useSuggestionIndex } from "./suggestions";
@@ -106,7 +112,7 @@ export function useQuickAddComposer(
     () =>
       parsed?.title
         ? suggestFacets(parsed.title, suggestionIndex, { projectIds })
-        : { project_id: null, duration_minutes: null },
+        : NO_SUGGESTIONS,
     [parsed?.title, suggestionIndex, projectIds]
   );
 
@@ -117,12 +123,17 @@ export function useQuickAddComposer(
     () => ({
       project_id: projectId == null ? scored.project_id : null,
       duration_minutes: duration == null ? scored.duration_minutes : null,
+      priority: priority == null ? scored.priority : null,
+      scheduled_date: scheduledDate == null ? scored.scheduled_date : null,
     }),
-    [scored, projectId, duration]
+    [scored, projectId, duration, priority, scheduledDate]
   );
 
   const hasSuggestion =
-    suggestions.project_id != null || suggestions.duration_minutes != null;
+    suggestions.project_id != null ||
+    suggestions.duration_minutes != null ||
+    suggestions.priority != null ||
+    suggestions.scheduled_date != null;
 
   /**
    * Take every suggestion currently on offer. Returns whether there was one,
@@ -138,6 +149,10 @@ export function useQuickAddComposer(
         : {}),
       ...(suggestions.duration_minutes
         ? { duration_minutes: suggestions.duration_minutes.value }
+        : {}),
+      ...(suggestions.priority ? { priority: suggestions.priority.value } : {}),
+      ...(suggestions.scheduled_date
+        ? { scheduled_date: suggestions.scheduled_date.value }
         : {}),
     }));
     return true;

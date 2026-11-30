@@ -354,6 +354,9 @@ class DemoTasksApiImpl {
           title: t.title,
           project_id: t.project_id,
           duration_minutes: t.duration_minutes,
+          priority: t.priority,
+          scheduled_date: t.scheduled_date,
+          created_at: t.created_at,
         }))
     );
   }
