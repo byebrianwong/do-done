@@ -60,7 +60,7 @@ const ICON = {
   flame: "M12 3c.5 3.5 4 4.5 4 8a4 4 0 11-8 0c0-1.2.5-2.2 1.2-3 .3 1 .9 1.6 1.8 1.8C10.5 7.5 10.8 5 12 3z",
   folder: "M3 7a2 2 0 012-2h4l2 2h6a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2V7z",
   link: "M10 14a3.5 3.5 0 005 0l3-3a3.5 3.5 0 00-5-5l-1 1M14 10a3.5 3.5 0 00-5 0l-3 3a3.5 3.5 0 005 5l1-1",
-  trash: "M4 7h16M9 7V5a2 2 0 012-2h2a2 2 0 012 2v2m-1 0v12a1 1 0 01-1 1H9a1 1 0 01-1-1V7",
+  trash: "M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 002 2h6a2 2 0 002-2l1-12M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3",
   chevron: "M9 5l7 7-7 7",
 } as const;
 
@@ -184,12 +184,16 @@ function MenuRow({
   );
 }
 
-const PILL_BASE =
-  "rounded-md px-2 py-1 text-xs font-medium transition-colors";
-function pillClass(selected: boolean) {
+const PILL_BASE = "rounded-md py-1 text-xs font-medium transition-colors";
+/**
+ * `fill` drops the side padding for pills laid out in an equal-width grid.
+ * The six estimate pills only fit on one line of this 256px menu that way.
+ */
+function pillClass(selected: boolean, fill = false) {
+  const base = `${PILL_BASE} ${fill ? "px-0 text-center" : "px-2"}`;
   return selected
-    ? `${PILL_BASE} bg-indigo-500 text-white`
-    : `${PILL_BASE} bg-neutral-100 text-neutral-700 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700`;
+    ? `${base} bg-indigo-500 text-white`
+    : `${base} bg-neutral-100 text-neutral-700 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700`;
 }
 
 const DATE_INPUT_CLASS =
@@ -417,7 +421,7 @@ export function TaskContextMenu({
       </div>
 
       <SectionLabel>Estimate</SectionLabel>
-      <div className="flex flex-wrap gap-1 px-1.5">
+      <div className="grid grid-cols-6 gap-1 px-1.5">
         {ESTIMATE_OPTIONS.map((opt, i) => (
           <button
             key={opt.minutes}
@@ -425,7 +429,7 @@ export function TaskContextMenu({
             role="menuitem"
             title={opt.label}
             onClick={() => pickEstimate(opt.minutes)}
-            className={pillClass(i === activeEstimate)}
+            className={pillClass(i === activeEstimate, true)}
           >
             {opt.short}
           </button>
