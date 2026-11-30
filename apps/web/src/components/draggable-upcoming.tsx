@@ -18,11 +18,9 @@ import {
 } from "@/lib/dnd-sensors";
 import {
   SortableContext,
-  useSortable,
   arrayMove,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
 import type {
   CalendarEvent,
   Task,
@@ -40,14 +38,13 @@ import { commitPlacement } from "@/lib/task-order";
 import { buildRescheduleInput } from "@/lib/reschedule";
 import { seedFromUpcomingDate } from "@/lib/quick-add";
 import { SectionOpenProvider, useIsCompact } from "@/lib/task-row-behavior";
-import { TaskItem } from "./task-item";
 import {
   STICKY_SECTION_HEADER,
   SectionCaret,
   SectionCount,
   sectionHeaderClass,
 } from "./section-header";
-import { NO_LINK_NAV_WHILE_DRAGGING } from "./linkified-text";
+import { SortableTaskRow } from "./sortable-task-row";
 import { TaskDragOverlay } from "./task-drag-overlay";
 import { InlineTaskComposer } from "./inline-task-composer";
 import { CalendarEventList } from "./calendar-event-item";
@@ -68,64 +65,6 @@ export interface DraggableUpcomingProps {
   /** Collapsed day keys (g.date) — persisted in the view's config. */
   collapsed?: string[];
   onToggleCollapse?: (key: string) => void;
-}
-
-/** Right-pointing chevron that rotates down when the day is expanded. */
-function SortableRow({
-  task,
-  projects,
-}: {
-  task: Task;
-  projects?: Project[];
-}) {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id: task.id });
-  const style: React.CSSProperties = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-    opacity: isDragging ? 0.4 : 1,
-  };
-  return (
-    <div
-      ref={setNodeRef}
-     
-      suppressHydrationWarning
-      {...attributes}
-      {...listeners}
-      className={`group/row flex touch-manipulation items-stretch ${
-        isDragging ? NO_LINK_NAV_WHILE_DRAGGING : ""
-      }`}
-    >
-      <DragHandleIndicator />
-      <div className="min-w-0 flex-1">
-        <TaskItem task={task} projects={projects} />
-      </div>
-    </div>
-  );
-}
-
-function DragHandleIndicator() {
-  return (
-    <div
-      aria-hidden
-      className="flex w-5 items-center justify-center text-neutral-300 opacity-0 transition-opacity group-hover/row:opacity-100 dark:text-neutral-700"
-    >
-      <svg className="h-3.5 w-3.5" fill="currentColor" viewBox="0 0 20 20">
-        <circle cx="7" cy="5" r="1.5" />
-        <circle cx="13" cy="5" r="1.5" />
-        <circle cx="7" cy="10" r="1.5" />
-        <circle cx="13" cy="10" r="1.5" />
-        <circle cx="7" cy="15" r="1.5" />
-        <circle cx="13" cy="15" r="1.5" />
-      </svg>
-    </div>
-  );
 }
 
 /**
@@ -300,7 +239,7 @@ function DateGroup({
                 {taskIds.map((id) => {
                   const t = tasks.get(id);
                   if (!t) return null;
-                  return <SortableRow key={id} task={t} projects={projects} />;
+                  return <SortableTaskRow key={id} task={t} projects={projects} />;
                 })}
               </SectionOpenProvider>
             </div>

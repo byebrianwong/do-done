@@ -18,11 +18,9 @@ import {
 } from "@/lib/dnd-sensors";
 import {
   SortableContext,
-  useSortable,
   arrayMove,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
 import {
   applyDisplay,
   isCollapsed,
@@ -57,7 +55,7 @@ import {
   SectionDot,
   sectionHeaderClass,
 } from "./section-header";
-import { NO_LINK_NAV_WHILE_DRAGGING } from "./linkified-text";
+import { SortableTaskRow } from "./sortable-task-row";
 import { TaskDragOverlay } from "./task-drag-overlay";
 import { InlineTaskComposer } from "./inline-task-composer";
 
@@ -479,11 +477,11 @@ function GroupSection({
         </div>
       ) : null}
       {/* The section is what knows whether a completion empties it, so the
-          count is published here rather than threaded through SortableRow. */}
+          count is published here rather than threaded through SortableTaskRow. */}
       <SectionOpenProvider tasks={group.tasks}>
         {group.tasks.map((t) =>
           sortableIds ? (
-            <SortableRow
+            <SortableTaskRow
               key={t.id}
               task={t}
               projects={projects}
@@ -560,49 +558,3 @@ function GroupSection({
   );
 }
 
-function SortableRow({
-  task,
-  projects,
-  hideStatusBadge,
-}: {
-  task: Task;
-  projects?: Project[];
-  hideStatusBadge: boolean;
-}) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
-    useSortable({ id: task.id });
-  const style: React.CSSProperties = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-    opacity: isDragging ? 0.4 : 1,
-  };
-  return (
-    <div
-      ref={setNodeRef}
-     
-      suppressHydrationWarning
-      {...attributes}
-      {...listeners}
-      className={`group/row flex touch-manipulation items-stretch ${
-        isDragging ? NO_LINK_NAV_WHILE_DRAGGING : ""
-      }`}
-    >
-      <div
-        aria-hidden
-        className="flex w-5 items-center justify-center text-neutral-300 opacity-0 transition-opacity group-hover/row:opacity-100 dark:text-neutral-700"
-      >
-        <svg className="h-3.5 w-3.5" fill="currentColor" viewBox="0 0 20 20">
-          <circle cx="7" cy="5" r="1.5" />
-          <circle cx="13" cy="5" r="1.5" />
-          <circle cx="7" cy="10" r="1.5" />
-          <circle cx="13" cy="10" r="1.5" />
-          <circle cx="7" cy="15" r="1.5" />
-          <circle cx="13" cy="15" r="1.5" />
-        </svg>
-      </div>
-      <div className="min-w-0 flex-1">
-        <TaskItem task={task} projects={projects} hideStatusBadge={hideStatusBadge} />
-      </div>
-    </div>
-  );
-}
