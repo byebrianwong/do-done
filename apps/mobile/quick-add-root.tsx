@@ -31,10 +31,15 @@ import {
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { Session } from '@supabase/supabase-js';
-import type { Project, SuggestionIndex, Task } from '@do-done/shared';
+import type { Location, Project, SuggestionIndex, Task } from '@do-done/shared';
 import { buildSuggestionIndex } from '@do-done/shared';
 
-import { getProjectsApi, getTasksApi, supabase } from '@/lib/supabase';
+import {
+  getLocationsApi,
+  getProjectsApi,
+  getTasksApi,
+  supabase,
+} from '@/lib/supabase';
 import { isVoiceLaunch } from '@/lib/quick-add-launch';
 import QuickAddComposer from '@/components/QuickAddComposer';
 
@@ -47,6 +52,7 @@ export default function QuickAddRoot() {
   // undefined = still loading the session, null = signed out, Session = signed in
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [projects, setProjects] = useState<Project[] | undefined>(undefined);
+  const [places, setPlaces] = useState<Location[] | undefined>(undefined);
   const [suggestionIndex, setSuggestionIndex] = useState<
     SuggestionIndex | undefined
   >(undefined);
@@ -133,6 +139,28 @@ export default function QuickAddRoot() {
     };
   }, [session]);
 
+  /**
+   * Saved places for the Place chip, read straight off LocationsApi for the
+   * same reason as the projects above. The chip searches without them, so a
+   * failed read leaves it on search alone.
+   */
+  useEffect(() => {
+    if (!session) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const api = await getLocationsApi();
+        const { data, error } = await api.list();
+        if (!cancelled && !error) setPlaces(data);
+      } catch {
+        // Optional, like the suggestion history.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [session]);
+
   const createProject = useCallback(
     async (name: string, color: string): Promise<Project | null> => {
       const api = await getProjectsApi();
@@ -168,6 +196,7 @@ export default function QuickAddRoot() {
               autoRecord={voiceLaunch}
               projects={projects}
               suggestionIndex={suggestionIndex}
+              places={places}
               onCreateProject={createProject}
               onExpand={openInApp}
               onCreated={dismiss}
