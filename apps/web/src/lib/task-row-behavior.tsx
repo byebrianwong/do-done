@@ -119,6 +119,34 @@ export function ProjectOpenProvider({
   );
 }
 
+// The day a row's section header already names, so the row need not repeat it.
+// Same reason it is a context as the count above: it belongs to the section,
+// and the rows are rendered from several components that do not take it.
+const SectionDayContext = createContext<string | null>(null);
+
+/**
+ * Publishes the one day a section's header names (YYYY-MM-DD): an Upcoming
+ * day column, or a "Today" / "Tomorrow" group. A row scheduled that day leaves
+ * the day out of its date and keeps the time, the same rule mobile's
+ * `hideScheduledDay` follows. Pass `null` for a section that names no day.
+ */
+export function SectionDayProvider({
+  day,
+  children,
+}: {
+  day: string | null;
+  children: ReactNode;
+}) {
+  return (
+    <SectionDayContext.Provider value={day}>{children}</SectionDayContext.Provider>
+  );
+}
+
+/** The day this row's section header names, or `null`. */
+export function useSectionDay(): string | null {
+  return useContext(SectionDayContext);
+}
+
 /** Open tasks left in this row's section, or `null` where nothing can tell. */
 export function useSectionOpenCount(): number | null {
   return useContext(SectionOpenContext);

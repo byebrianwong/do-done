@@ -3485,6 +3485,20 @@ Two shared-package additions make the split possible without duplicating rules:
   `hideStatusBadge`; mobile's `GroupedTaskList` passes `config.group ===
   'status'`, which it had never suppressed before.
 
+**A row under a header that names its day leaves the day out**, the rule
+mobile already follows with `hideScheduledDay`. `SectionDayProvider`
+(`lib/task-row-behavior.tsx`) publishes the day for each Upcoming day column
+and for the "Today" and "Tomorrow" date groups. The row's date then shows only
+the time. With no time it is hidden until the row is hovered, not removed,
+because it is still the button that reschedules the task.
+
+**"Today" and "Tomorrow" headers print their date too**, in muted text after
+the word, on both platforms and in both the Upcoming view and the Display
+menu's date grouping. Every other day header is a date, so without it the
+first two could not be read against a calendar. The grouping carries the day
+on `DisplayGroup.day`; each platform formats it the way its other day headers
+are written.
+
 **The quiet row drops the edit pencil and halves the action strip** (`w-12` →
 `w-6`). A click on the row already opens the editor, and so does the context
 menu. The strip still reserves a fixed width, and that part is not cosmetic:

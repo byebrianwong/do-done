@@ -470,6 +470,11 @@ describe("grouping", () => {
     // Overdue / this_week / no-date are read-only (ambiguous reschedule).
     expect(g.find((x) => x.key === "date:overdue")!.drop).toBeNull();
     expect(g.find((x) => x.key === "date:this_week")!.drop).toBeNull();
+    // Only the two buckets that are one day carry it, for the header to print.
+    expect(g.find((x) => x.key === "date:today")!.day).toBe(TODAY);
+    expect(g.find((x) => x.key === "date:tomorrow")!.day).toBe(addDaysLocalISO(1));
+    expect(g.find((x) => x.key === "date:this_week")!.day).toBeUndefined();
+    expect(g.find((x) => x.key === "date:overdue")!.day).toBeUndefined();
   });
 
   // Which headers a row may stop repeating. Only two of these buckets are one

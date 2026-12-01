@@ -55,6 +55,7 @@ import {
   useIsQuietRow,
   useKeepsCompleted,
   useProjectOpenCount,
+  useSectionDay,
   useSectionOpenCount,
 } from "@/lib/task-row-behavior";
 import { useOpenTask } from "@/lib/open-task";
@@ -472,12 +473,20 @@ function InlineScheduleEditor({
   deadlineTime,
   onChange,
   quiet = false,
+  headerDay = null,
 }: {
   scheduledDate: string | null;
   scheduledTime: string | null;
   deadlineDate: string | null;
   deadlineTime: string | null;
   onChange: (patch: SchedulePatch) => void;
+  /**
+   * The day the section header above the row already names. A task scheduled
+   * that day shows only its time, or, with no time, nothing until the row is
+   * hovered: the control is still the way to reschedule, so it is hidden
+   * rather than removed.
+   */
+  headerDay?: string | null;
   /**
    * Render as plain right-aligned text instead of a pill: the quiet row's date
    * column. Same button, same popover. Quiet is about what the row looks like
@@ -507,8 +516,16 @@ function InlineScheduleEditor({
   let chipClass = "";
   let title = "";
   const dateColor = quiet ? taskDateTextColor : taskDateColor;
+  const dayNamedAbove = !!scheduledDate && scheduledDate === headerDay;
+  // With no time to show, the label is drawn but kept out of sight until the
+  // row is hovered or the button is focused.
+  const hiddenAtRest = dayNamedAbove && !scheduledTime;
   if (scheduledDate) {
-    label = formatTaskDate(scheduledDate) + (scheduledTime ? ` ${formatTimeOfDay(scheduledTime)}` : "");
+    label =
+      dayNamedAbove && scheduledTime
+        ? formatTimeOfDay(scheduledTime)
+        : formatTaskDate(scheduledDate) +
+          (scheduledTime ? ` ${formatTimeOfDay(scheduledTime)}` : "");
     chipClass = dateColor(scheduledDate);
     title = scheduledTime ? `Scheduled for ${scheduledDate} at ${scheduledTime}` : `Scheduled for ${scheduledDate}`;
   } else if (deadlineDate) {
@@ -537,11 +554,15 @@ function InlineScheduleEditor({
         aria-haspopup="dialog"
         aria-expanded={open}
         title={`${title} — click to reschedule`}
-        className={
+        className={`${
           quiet
             ? `shrink-0 rounded px-1 py-0.5 text-xs font-medium capitalize tabular-nums transition-colors hover:bg-neutral-100 dark:hover:bg-neutral-800 ${chipClass}`
             : `shrink-0 rounded-full px-2 py-0.5 text-xs font-medium capitalize transition-shadow hover:ring-1 hover:ring-inset hover:ring-neutral-300 dark:hover:ring-neutral-700 ${chipClass}`
-        }
+        }${
+          hiddenAtRest && !open
+            ? " opacity-0 transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100"
+            : ""
+        }`}
       >
         {label}
       </button>
@@ -739,6 +760,7 @@ export function TaskItem({
   // empties its section or finishes its project. Both are null on surfaces with
   // no such notion, which simply means those rules can't fire there.
   const sectionOpen = useSectionOpenCount();
+  const sectionDay = useSectionDay();
   const projectOpen = useProjectOpenCount();
   const streak = useCompletionStreak();
   // Parent title for the "↳ parent" subtask reference. Prefer the prop the
@@ -1458,6 +1480,7 @@ export function TaskItem({
                   deadlineDate={task.deadline_date}
                   deadlineTime={task.deadline_time}
                   onChange={handleScheduleChange}
+                  headerDay={sectionDay}
                 />
               )}
             </div>
@@ -1634,6 +1657,7 @@ export function TaskItem({
                     deadlineDate={task.deadline_date}
                     deadlineTime={task.deadline_time}
                     onChange={handleScheduleChange}
+                    headerDay={sectionDay}
                   />
                   {scheduledDate && task.deadline_date && scheduledDate !== task.deadline_date && (
                     <span

@@ -12,6 +12,7 @@ import {
 } from "@do-done/shared";
 import { taskDate } from "@do-done/api-client";
 import { CuratedDisplayView } from "./curated-display-view";
+import { formatHeaderDay } from "./section-header";
 import { DraggableUpcoming } from "./draggable-upcoming-client";
 import {
   NO_DATE_KEY,
@@ -19,20 +20,14 @@ import {
   type UpcomingDateGroup,
 } from "./draggable-upcoming";
 
-function formatDayHeading(dateStr: string): string {
-  const date = new Date(dateStr + "T00:00:00");
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const tomorrow = new Date(today);
-  tomorrow.setDate(tomorrow.getDate() + 1);
-
-  if (date.getTime() === today.getTime()) return "Today";
-  if (date.getTime() === tomorrow.getTime()) return "Tomorrow";
-  return date.toLocaleDateString("en-US", {
-    weekday: "long",
-    month: "short",
-    day: "numeric",
-  });
+/**
+ * A day column's heading. Today and Tomorrow keep their word, and the header
+ * prints the date beside it (`day`). Every other day is named by its date.
+ */
+function formatDayHeading(dateStr: string): { label: string; day?: string } {
+  if (dateStr === addDaysLocalISO(0)) return { label: "Today", day: dateStr };
+  if (dateStr === addDaysLocalISO(1)) return { label: "Tomorrow", day: dateStr };
+  return { label: formatHeaderDay(dateStr) };
 }
 
 /** Per-day columns: an "Overdue" bucket (when present), a "No date" inbox, the
@@ -84,7 +79,7 @@ function buildDateGroups(
     const key = addDaysLocalISO(i);
     groups.push({
       date: key,
-      label: formatDayHeading(key),
+      ...formatDayHeading(key),
       tasks: byDate.get(key) ?? [],
       events: eventsByDay.get(key) ?? [],
     });
@@ -102,7 +97,7 @@ function buildDateGroups(
   for (const date of [...extraDays].sort()) {
     groups.push({
       date,
-      label: formatDayHeading(date),
+      ...formatDayHeading(date),
       tasks: byDate.get(date) ?? [],
       events: eventsByDay.get(date) ?? [],
     });

@@ -9,6 +9,7 @@ import { RowLift } from '@/components/RowLift';
 import {
   SectionCount,
   SectionHeaderButton,
+  headerDayLabel,
   sectionHeaderStyles,
 } from '@/components/SectionHeader';
 import SectionedDraggableList, {
@@ -154,7 +155,10 @@ function GroupedTaskList({
       data: g.tasks,
     }));
     const meta = new Map(
-      groups.map((g) => [g.key, { color: g.color, drop: g.drop, count: g.count }])
+      groups.map((g) => [
+        g.key,
+        { color: g.color, drop: g.drop, count: g.count, day: g.day },
+      ])
     );
     return { sections, meta };
   }, [tasks, config, projects, hideEmptyGroups]);
@@ -299,6 +303,12 @@ function GroupedTaskList({
           <View style={[sectionHeaderStyles.dot, { backgroundColor: color }]} />
           <Text style={sectionHeaderStyles.text} numberOfLines={1}>
             {section.title}
+            {/* "Today" and "Tomorrow" also print their date. */}
+            {m?.day ? (
+              <Text style={sectionHeaderStyles.date}>
+                {`  ${headerDayLabel(m.day)}`}
+              </Text>
+            ) : null}
           </Text>
           <SectionCount value={count} />
         </SectionHeaderButton>
