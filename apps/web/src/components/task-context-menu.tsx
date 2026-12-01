@@ -30,7 +30,16 @@ export interface TaskContextMenuProps {
   onEdit: () => void;
   /** Close the menu (after a decisive pick, Escape, or an outside click). */
   onClose: () => void;
-  /** Called after any successful mutation so the row can `router.refresh()`. */
+  /**
+   * Apply an edit to the task. The row passes its own, so the edit paints on
+   * the row at once and the list animates when the row moves. Without it the
+   * menu writes the edit itself and calls `onMutated`.
+   */
+  onApply?: (patch: UpdateTaskInput) => Promise<boolean> | void;
+  /**
+   * Called after a successful write the menu made itself (duplicate, or any
+   * edit when there is no `onApply`), so the row can refresh.
+   */
   onMutated?: () => void;
 }
 
@@ -210,6 +219,7 @@ export function TaskContextMenu({
   projects = [],
   onEdit,
   onClose,
+  onApply,
   onMutated,
 }: TaskContextMenuProps) {
   const { deleteTasks } = useDeleteTasks();
@@ -247,6 +257,10 @@ export function TaskContextMenu({
   }, [onClose, copyLinkFor, task.id]);
 
   async function mutate(patch: UpdateTaskInput) {
+    if (onApply) {
+      await onApply(patch);
+      return;
+    }
     try {
       const tasks = await getClientTasksApi();
       const { error } = await tasks.update(task.id, patch);

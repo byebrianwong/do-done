@@ -1,15 +1,15 @@
 "use client";
 
-import { useCallback, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useCallback, useState } from "react";
 import type { TaskPriority, UpdateTaskInput } from "@do-done/shared";
 import { getClientTasksApi } from "@/lib/supabase/tasks-client";
 import { useTaskSelection } from "@/lib/task-selection";
 import { useDeleteTasks } from "@/lib/use-delete-tasks";
+import { useRowMotion } from "@/lib/row-motion-context";
 
 export interface BulkActions {
   count: number;
-  /** True while a bulk write is in flight / the refresh transition is pending. */
+  /** True while a bulk write is in flight. */
   pending: boolean;
   setProject: (projectId: string | null) => Promise<void>;
   setPriority: (priority: TaskPriority) => Promise<void>;
@@ -30,20 +30,25 @@ export interface BulkActions {
  */
 export function useBulkActions(): BulkActions {
   const selection = useTaskSelection();
-  const router = useRouter();
+  // Rows a bulk edit moves out of the list fade, and the rest close the gap,
+  // the same as for one row. See `row-motion.ts`.
+  const motion = useRowMotion();
   // Deleting is the one bulk action with its own gesture and its own undo
   // window, and it is the same one a single row gets — see `useDeleteTasks`.
   const { deleteTasks, pending: deleting } = useDeleteTasks();
-  const [pending, startTransition] = useTransition();
+  const [writing, setWriting] = useState(false);
 
   const applyPatch = useCallback(
     async (patch: UpdateTaskInput) => {
       const ids = [...selection.selectedIds];
       if (ids.length === 0) return;
+      const end = motion.begin();
+      setWriting(true);
       const api = await getClientTasksApi();
       const { error, failedIds } = await api.bulkUpdate(
         ids.map((id) => ({ id, input: patch }))
       );
+      setWriting(false);
       if (error) {
         console.error(
           `Bulk update failed for ${failedIds.length}/${ids.length} tasks:`,
@@ -53,9 +58,9 @@ export function useBulkActions(): BulkActions {
       // A partial failure still wrote most of the batch, so clear and refresh
       // either way — bailing early left those writes invisible until a reload.
       selection.clear();
-      startTransition(() => router.refresh());
+      motion.refresh(end);
     },
-    [selection, router]
+    [selection, motion]
   );
 
   const remove = useCallback(async () => {
@@ -72,7 +77,7 @@ export function useBulkActions(): BulkActions {
 
   return {
     count: selection.count,
-    pending: pending || deleting,
+    pending: writing || deleting,
     setProject: (projectId) => applyPatch({ project_id: projectId }),
     setPriority: (priority) => applyPatch({ priority }),
     schedule: (date) =>

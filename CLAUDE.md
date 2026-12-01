@@ -3116,6 +3116,58 @@ rows below jumped up a row height.
   round trip. Every action on it takes a task off the card, so every action
   plays the exit.
 
+### A row that moves to another list (web)
+
+**An edit that moves a row animates the move.** Web lists come from the
+server, so every edit ends in `router.refresh()`. A rescheduled task used to sit
+unchanged for the length of the round trip, then vanish, and the rows below
+jumped up in one frame.
+
+Two parts, both started from `applyPatch` in `task-item.tsx`, which every row
+edit goes through: the right-click menu (`onApply`) and the inline chips.
+
+- **The row answers at once.** The new value paints on the row before the
+  write goes out. If the edit touches a field that can move the row
+  (`MOVING_FIELDS`: scheduled date, deadline, project, status), the row also
+  dims to 55% until the refreshed row arrives. A failed write puts the row back
+  and shows a toast.
+- **The list animates whatever the refresh changed** (`lib/row-motion.ts`).
+  The row cannot know whether it is leaving: Today drops a task moved to
+  tomorrow, Upcoming moves it to another day, All keeps it. Only the new render
+  knows. So `beginRowMotion` measures every `[data-task-shell]` once a frame
+  while the write is in flight. When the DOM changes it compares the last
+  measurement with the new layout:
+
+  | Row | What plays |
+  | --- | --- |
+  | Gone from the DOM | A copy fades out where it stood (`TASK_MOVE_FADE_MS`) |
+  | Same task id, new place | Glides there (`TASK_MOVE_COLLAPSE_MS`), after the fade if something left |
+  | New | Fades in |
+
+  These are mobile's move timings, so the two platforms close a gap the same
+  way. Rows match by task id, not by DOM node, so a row React remounts in
+  another group still glides.
+
+- **`RowMotionProvider` owns the refresh**, mounted in `(app)/layout.tsx` and
+  `DemoShell`. The watcher must run until the refreshed list is in the DOM, and
+  the component that made the edit is often the row that leaves, which never
+  sees its own transition end. Without the provider (Storybook, tests) nothing
+  animates and the edit still lands.
+- **It uses `Element.animate`**, which composes over the rows' inline styles
+  and CSS transitions without writing to them.
+- **A glide only restarts when the row's place in the layout changes.** One
+  edit produces several DOM changes (the paint, the write, the refresh, the
+  copy going in). Restarting on each one cut the hold short.
+- **It skips changes that are not edits**: a navigation (the path changed),
+  more than 8 rows leaving, or most of a list replaced.
+- **Reduce motion turns it off.**
+- **Bulk edits use it too** (`useBulkActions`). Completion and deletion keep
+  their own exits; the completion's Undo uses the watcher to fade the row back
+  in.
+- The task editor modal's edits do not go through it yet.
+- Not verified at real network speed: the demo writes instantly, so it was
+  checked there with a temporary delay added to the demo's `update`.
+
 ### "Show completed" marks the row done in place
 
 On a list that keeps done tasks, completing passes `keepInLists` to

@@ -45,11 +45,17 @@ import {
   rowSchedule,
   rowSubline,
 } from "@do-done/shared";
-import type { Task, Project, TaskPriority } from "@do-done/shared";
+import type {
+  Task,
+  Project,
+  TaskPriority,
+  UpdateTaskInput,
+} from "@do-done/shared";
 import { formatRrule } from "@do-done/task-engine";
 import { getClientTasksApi } from "@/lib/supabase/tasks-client";
 import { useRowExit } from "@/lib/use-row-exit";
 import { useTaskDeleting } from "@/lib/task-delete-events";
+import { useRowMotion } from "@/lib/row-motion-context";
 import {
   useIsCompact,
   useIsQuietRow,
@@ -719,6 +725,23 @@ function ContextMenuPositioner({
   );
 }
 
+/**
+ * Fields whose change can take a row out of its list or into another group:
+ * Today drops a task moved to tomorrow, a project page drops one filed
+ * elsewhere, Upcoming moves one to another day. While a write to one of these
+ * is in flight the row dims, so the user can see the edit was heard during the
+ * round trip, before the refreshed list moves the row.
+ */
+const MOVING_FIELDS: (keyof UpdateTaskInput)[] = [
+  "scheduled_date",
+  "deadline_date",
+  "project_id",
+  "status",
+];
+
+/** How far a row dims while a write that may move it is in flight. */
+const MOVE_PENDING_OPACITY = 0.55;
+
 export function TaskItem({
   task,
   projects,
@@ -748,6 +771,14 @@ export function TaskItem({
     onCancel: () => exit.cancel(),
   });
   const keepsCompleted = useKeepsCompleted();
+  // Animates the list when an edit moves this row, and owns the refresh that
+  // follows the edit. See `row-motion.ts`.
+  const motion = useRowMotion();
+  // True from the moment an edit that may move the row is made until the
+  // refreshed row arrives. A refresh hands every row a new `task` object, so a
+  // new object is the signal that the server's answer is on screen.
+  const [movePending, setMovePending] = useState(false);
+  useEffect(() => setMovePending(false), [task]);
   // Compact density trims the row's own padding and leading. It changes nothing
   // about what the row renders — every chip and control is still here — so the
   // only branches below are on spacing and type scale.
@@ -1025,11 +1056,14 @@ export function TaskItem({
       toast.show({
         message: `Completed “${task.title}”`,
         undo: async () => {
+          // The row comes back into the list, so the watcher fades it in and
+          // opens a gap for it rather than letting the rows below jump.
+          const end = motion.begin();
           const api = await getClientTasksApi();
           await api.reopen(task.id, priorStatus);
           setCompleted(false);
           exit.cancel();
-          startTransition(() => router.refresh());
+          motion.refresh(end);
         },
       });
     }
@@ -1038,58 +1072,69 @@ export function TaskItem({
     refreshWhenSettled();
   }
 
-  async function handlePriorityChange(next: TaskPriority) {
-    const prev = priority;
-    setPriority(next);
-    const tasks = await getClientTasksApi();
-    const { error } = await tasks.update(task.id, { priority: next });
-    if (error) {
-      setPriority(prev);
-      console.error("Failed to update priority:", error);
-      return;
-    }
-    startTransition(() => router.refresh());
-  }
-
-  async function handleDurationChange(next: number) {
-    const prev = duration;
-    setDuration(next);
-    const tasks = await getClientTasksApi();
-    const { error } = await tasks.update(task.id, { duration_minutes: next });
-    if (error) {
-      setDuration(prev);
-      console.error("Failed to update estimate:", error);
-      return;
-    }
-    startTransition(() => router.refresh());
-  }
-
-  async function handleProjectChange(next: string | null) {
-    const prev = projectId;
-    setProjectId(next);
-    const tasks = await getClientTasksApi();
-    const { error } = await tasks.update(task.id, { project_id: next });
-    if (error) {
-      setProjectId(prev);
-      console.error("Failed to update project:", error);
-      return;
-    }
-    startTransition(() => router.refresh());
-  }
-
-  async function handleScheduleChange(patch: SchedulePatch) {
-    const prev = { scheduled_date: scheduledDate, scheduled_time: scheduledTime };
+  /**
+   * The one path every edit made on the row takes: the inline chips and the
+   * right-click menu alike.
+   *
+   *   1. start the row watcher, so the layout the user is looking at is the
+   *      one any movement starts from;
+   *   2. paint the edit on the row at once, and dim the row if the edit may
+   *      move it — this is the acknowledgement, and it lands before the
+   *      network does;
+   *   3. write;
+   *   4. refresh, and let the watcher animate whatever the new render changed.
+   *
+   * A failed write puts the row back and says so.
+   */
+  async function applyPatch(patch: UpdateTaskInput): Promise<boolean> {
+    const prev = { priority, duration, scheduledDate, scheduledTime, projectId };
+    const end = motion.begin();
+    if (patch.priority) setPriority(patch.priority);
+    if ("duration_minutes" in patch) setDuration(patch.duration_minutes ?? null);
     if ("scheduled_date" in patch) setScheduledDate(patch.scheduled_date ?? null);
     if ("scheduled_time" in patch) setScheduledTime(patch.scheduled_time ?? null);
-    const tasks = await getClientTasksApi();
-    const { error } = await tasks.update(task.id, patch);
-    if (error) {
-      setScheduledDate(prev.scheduled_date);
-      setScheduledTime(prev.scheduled_time);
-      console.error("Failed to update schedule:", error);
-      return;
+    if ("project_id" in patch) setProjectId(patch.project_id ?? null);
+    if (MOVING_FIELDS.some((field) => field in patch)) setMovePending(true);
+
+    let error: unknown = null;
+    try {
+      const tasks = await getClientTasksApi();
+      ({ error } = await tasks.update(task.id, patch));
+    } catch (err) {
+      error = err;
     }
-    startTransition(() => router.refresh());
+
+    if (error) {
+      setPriority(prev.priority);
+      setDuration(prev.duration);
+      setScheduledDate(prev.scheduledDate);
+      setScheduledTime(prev.scheduledTime);
+      setProjectId(prev.projectId);
+      setMovePending(false);
+      end();
+      console.error("Failed to update task:", error);
+      toast.show({ message: `Couldn't update “${task.title}”` });
+      return false;
+    }
+
+    motion.refresh(end);
+    return true;
+  }
+
+  function handlePriorityChange(next: TaskPriority) {
+    void applyPatch({ priority: next });
+  }
+
+  function handleDurationChange(next: number) {
+    void applyPatch({ duration_minutes: next });
+  }
+
+  function handleProjectChange(next: string | null) {
+    void applyPatch({ project_id: next });
+  }
+
+  function handleScheduleChange(patch: SchedulePatch) {
+    void applyPatch(patch);
   }
 
   // Which exit is running, in the three numbers the shell needs. Read off
@@ -1118,6 +1163,8 @@ export function TaskItem({
           transitionDuration: `${collapseMs}ms`,
         }}
         aria-hidden={exit.collapsing || undefined}
+        /* What the row watcher measures and matches by task id. */
+        data-task-shell={task.id}
       >
       {/* Clipping is what turns the `0fr` track into a visibly shrinking row,
           but it must not be on while the row is idle: the inline priority,
@@ -1149,7 +1196,11 @@ export function TaskItem({
           transform: exit.collapsing
             ? `translateX(${slidePx}px) scale(${slideScale})`
             : undefined,
-          opacity: exit.deleting ? TASK_DELETE_DIM_OPACITY : 1,
+          opacity: exit.deleting
+            ? TASK_DELETE_DIM_OPACITY
+            : movePending
+              ? MOVE_PENDING_OPACITY
+              : 1,
           transitionDuration: `${collapseMs}ms, ${TASK_DELETE_HOLD_MS}ms`,
           transitionTimingFunction: "cubic-bezier(0.4, 0, 1, 1)",
         }}
@@ -1770,7 +1821,8 @@ export function TaskItem({
                 projects={allProjects}
                 onEdit={openEditor}
                 onClose={() => setMenuPos(null)}
-                onMutated={() => startTransition(() => router.refresh())}
+                onApply={applyPatch}
+                onMutated={() => motion.refresh(motion.begin())}
               />
             </ContextMenuPositioner>
           </div>,

@@ -9,6 +9,7 @@ import { CompletionStreakProvider } from "@/lib/completion-streak";
 import { BulkActionBar } from "@/components/bulk-action-bar";
 import { TaskEditorProvider } from "@/components/task-editor-provider";
 import { TaskSelectionProvider } from "@/lib/task-selection";
+import { RowMotionProvider } from "@/lib/row-motion-context";
 import { TaskEditingHoldProvider } from "@/lib/task-editing-hold";
 import { QuickAddProvider } from "@/lib/quick-add-context";
 import { SuggestionProvider } from "@/lib/suggestions";
@@ -34,6 +35,8 @@ export function DemoShell({ children }: { children: React.ReactNode }) {
     // the sandbox's own completion history.
     <CompletionStreakProvider>
       <UndoToastProvider>
+        {/* Animates the rows an edit moves. See `row-motion.ts`. */}
+        <RowMotionProvider>
         <TaskSelectionProvider>
           <TaskEditingHoldProvider>
             <QuickAddProvider projects={projects} userId={DEMO_USER_ID}>
@@ -59,6 +62,7 @@ export function DemoShell({ children }: { children: React.ReactNode }) {
           </TaskEditingHoldProvider>
           <BulkActionBar projects={projects} />
         </TaskSelectionProvider>
+        </RowMotionProvider>
       </UndoToastProvider>
     </CompletionStreakProvider>
   );
