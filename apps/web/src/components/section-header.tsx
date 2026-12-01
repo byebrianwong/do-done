@@ -105,3 +105,32 @@ export function SectionCaret({ collapsed }: { collapsed: boolean }) {
  */
 export const STICKY_SECTION_HEADER =
   "dd-section-sticky sticky z-10 bg-white/90 backdrop-blur dark:bg-neutral-950/90";
+
+/** A YYYY-MM-DD day the way a section header writes it: "Tuesday, Dec 1". */
+export function formatHeaderDay(iso: string): string {
+  return new Date(iso + "T00:00:00").toLocaleDateString("en-US", {
+    weekday: "long",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+/**
+ * A section's name, and the date beside it when the name is a word for a day.
+ *
+ * "Today" and "Tomorrow" are quicker to read than a date, but on their own
+ * they cannot be checked against a calendar, and every other day header is a
+ * date. So the word comes first and the date follows in muted text.
+ */
+export function SectionLabel({ label, day }: { label: string; day?: string }) {
+  return (
+    <span className="truncate">
+      {label}
+      {day ? (
+        <span className="ml-1.5 font-normal text-neutral-500 dark:text-neutral-400">
+          {formatHeaderDay(day)}
+        </span>
+      ) : null}
+    </span>
+  );
+}

@@ -43,6 +43,7 @@ import {
 } from "@/lib/task-order";
 import { seedFromDrop } from "@/lib/quick-add";
 import {
+  SectionDayProvider,
   SectionOpenProvider,
   TaskRowBehaviorProvider,
   useIsCompact,
@@ -53,6 +54,7 @@ import {
   SectionCaret,
   SectionCount,
   SectionDot,
+  SectionLabel,
   sectionHeaderClass,
 } from "./section-header";
 import { SortableTaskRow } from "./sortable-task-row";
@@ -479,6 +481,7 @@ function GroupSection({
       {/* The section is what knows whether a completion empties it, so the
           count is published here rather than threaded through SortableTaskRow. */}
       <SectionOpenProvider tasks={group.tasks}>
+        <SectionDayProvider day={group.day ?? null}>
         {group.tasks.map((t) =>
           sortableIds ? (
             <SortableTaskRow
@@ -493,6 +496,7 @@ function GroupSection({
             </div>
           )
         )}
+        </SectionDayProvider>
       </SectionOpenProvider>
     </div>
   );
@@ -502,7 +506,7 @@ function GroupSection({
     <>
       <SectionCaret collapsed={collapsed} />
       {group.color ? <SectionDot color={group.color} /> : null}
-      <span className="truncate">{group.label}</span>
+      <SectionLabel label={group.label} day={group.day} />
       <SectionCount value={group.count} />
     </>
   );

@@ -21,6 +21,7 @@ import GroupedTaskList from '@/components/GroupedTaskList';
 import {
   SectionCount,
   SectionHeaderButton,
+  headerDayLabel,
   sectionHeaderStyles,
 } from '@/components/SectionHeader';
 import { ListActionsMenu } from '@/components/ListActionsMenu';
@@ -65,14 +66,7 @@ import {
 
 const HORIZON_DAYS = 14;
 
-function dayLabel(iso: string): string {
-  const d = new Date(iso + 'T00:00:00');
-  return d.toLocaleDateString(undefined, {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-  });
-}
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 function effectiveDate(t: Task): string | null {
   return t.scheduled_date ?? t.deadline_date ?? null;
@@ -144,7 +138,7 @@ function buildSections(tasks: Task[], eventDays: string[]): DraggableSection[] {
   const out: DraggableSection[] = [];
   if (overdue.length) out.push({ key: 'overdue', title: 'Overdue', data: overdue });
   for (const k of [...byDate.keys()].sort()) {
-    const title = k === today ? 'Today' : k === tomorrow ? 'Tomorrow' : dayLabel(k);
+    const title = k === today ? 'Today' : k === tomorrow ? 'Tomorrow' : headerDayLabel(k);
     out.push({ key: k, title, data: byDate.get(k)! });
   }
   if (later.length) out.push({ key: 'later', title: 'Later', data: later });
@@ -271,6 +265,11 @@ export function UpcomingView() {
       // "(0)" over visible event rows reads as a bug — drop the count when
       // the day only has events.
       const showCount = count > 0 || dayEvents.length === 0;
+      // "Today" and "Tomorrow" still print their date, so the first two
+      // sections read the same way as the days after them. A day section is
+      // keyed by its date, and its title is that date unless it was renamed.
+      const dayDate = ISO_DAY.test(section.key) ? headerDayLabel(section.key) : null;
+      const relativeDayDate = dayDate && dayDate !== section.title ? dayDate : null;
       return (
         <View>
           <SectionHeaderButton
@@ -292,6 +291,9 @@ export function UpcomingView() {
               numberOfLines={1}
             >
               {section.title}
+              {relativeDayDate ? (
+                <Text style={sectionHeaderStyles.date}>{`  ${relativeDayDate}`}</Text>
+              ) : null}
             </Text>
             {showCount ? <SectionCount value={count} /> : null}
           </SectionHeaderButton>

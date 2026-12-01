@@ -37,11 +37,16 @@ import { getClientTasksApi } from "@/lib/supabase/tasks-client";
 import { commitPlacement } from "@/lib/task-order";
 import { buildRescheduleInput } from "@/lib/reschedule";
 import { seedFromUpcomingDate } from "@/lib/quick-add";
-import { SectionOpenProvider, useIsCompact } from "@/lib/task-row-behavior";
+import {
+  SectionDayProvider,
+  SectionOpenProvider,
+  useIsCompact,
+} from "@/lib/task-row-behavior";
 import {
   STICKY_SECTION_HEADER,
   SectionCaret,
   SectionCount,
+  SectionLabel,
   sectionHeaderClass,
 } from "./section-header";
 import { SortableTaskRow } from "./sortable-task-row";
@@ -53,6 +58,8 @@ import { CalendarEventList } from "./calendar-event-item";
 export interface UpcomingDateGroup {
   date: string;
   label: string;
+  /** The day a relative label ("Today", "Tomorrow") stands for, printed beside it. */
+  day?: string;
   tasks: Task[];
   /** Read-only Google Calendar events on this day, shown above the tasks. */
   events?: CalendarEvent[];
@@ -122,9 +129,12 @@ export const NO_DATE_KEY = "unscheduled";
 // single past date to assign. The drag handlers below block moves into it.
 export const OVERDUE_KEY = "overdue";
 
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
 function DateGroup({
   date,
   label,
+  day,
   taskIds,
   tasks,
   events = [],
@@ -138,6 +148,7 @@ function DateGroup({
 }: {
   date: string;
   label: string;
+  day?: string;
   taskIds: string[];
   tasks: Map<string, Task>;
   events?: CalendarEvent[];
@@ -166,7 +177,7 @@ function DateGroup({
   const headingInner = (
     <>
       <SectionCaret collapsed={collapsed} />
-      <span className="truncate">{label}</span>
+      <SectionLabel label={label} day={day} />
       {taskIds.length > 0 ? <SectionCount value={taskIds.length} /> : null}
     </>
   );
@@ -236,11 +247,15 @@ function DateGroup({
                   .map((id) => tasks.get(id))
                   .filter((t): t is Task => !!t)}
               >
-                {taskIds.map((id) => {
-                  const t = tasks.get(id);
-                  if (!t) return null;
-                  return <SortableTaskRow key={id} task={t} projects={projects} />;
-                })}
+                {/* A day column's header names its day, so its rows print
+                    only their time. Overdue and No date name no day. */}
+                <SectionDayProvider day={ISO_DAY.test(date) ? date : null}>
+                  {taskIds.map((id) => {
+                    const t = tasks.get(id);
+                    if (!t) return null;
+                    return <SortableTaskRow key={id} task={t} projects={projects} />;
+                  })}
+                </SectionDayProvider>
               </SectionOpenProvider>
             </div>
           </SortableContext>
@@ -568,6 +583,7 @@ export function DraggableUpcoming({
             key={g.date}
             date={g.date}
             label={g.label}
+            day={g.day}
             taskIds={byDate.get(g.date) ?? []}
             tasks={tasks}
             events={g.events}

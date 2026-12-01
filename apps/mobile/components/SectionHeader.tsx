@@ -39,7 +39,21 @@ export const sectionHeaderStyles = StyleSheet.create({
   /** For a section whose whole point is that it is late. */
   overdueText: {},
   dot: { width: 8, height: 8, borderRadius: 4 },
+  /**
+   * The date after "Today" or "Tomorrow". gray-600 rather than gray-500: on
+   * this band's #f3f4f6, gray-500 measures under 4.5:1 at 14px.
+   */
+  date: { fontWeight: '400', color: '#4b5563' },
 });
+
+/** A YYYY-MM-DD day the way a section header writes it: "Tue, Dec 1". */
+export function headerDayLabel(iso: string): string {
+  return new Date(iso + 'T00:00:00').toLocaleDateString(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  });
+}
 
 const countStyles = StyleSheet.create({
   pill: {

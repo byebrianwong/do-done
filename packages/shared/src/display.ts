@@ -422,6 +422,12 @@ export interface DisplayGroup {
   label: string;
   /** Header accent (status/priority/project colours), when the axis has one. */
   color?: string;
+  /**
+   * The one day this group stands for, as YYYY-MM-DD, when its label is a
+   * word rather than a date ("Today", "Tomorrow"). Headers print it beside
+   * the label, and rows under it can leave the day out.
+   */
+  day?: string;
   count: number;
   tasks: Task[];
   drop: GroupDropTarget | null;
@@ -614,6 +620,8 @@ interface RelativeDateBucket {
   label: string;
   /** Direct drop reschedules to this exact YYYY-MM-DD; null = read-only group. */
   dropDate: string | null;
+  /** The single day the bucket covers, when it covers exactly one. */
+  day?: string;
 }
 
 /** Bucket a task's effective date into Todoist-style relative windows. */
@@ -623,9 +631,10 @@ function dateBucketOf(task: Task, today: string): RelativeDateBucket {
     return { key: "date:none", label: "No date", dropDate: null };
   const tomorrow = addDaysLocalISO(1);
   if (eff < today) return { key: "date:overdue", label: "Overdue", dropDate: null };
-  if (eff === today) return { key: "date:today", label: "Today", dropDate: today };
+  if (eff === today)
+    return { key: "date:today", label: "Today", dropDate: today, day: today };
   if (eff === tomorrow)
-    return { key: "date:tomorrow", label: "Tomorrow", dropDate: tomorrow };
+    return { key: "date:tomorrow", label: "Tomorrow", dropDate: tomorrow, day: tomorrow };
   const weekEnd = addDaysLocalISO(6);
   if (eff <= weekEnd)
     return { key: "date:this_week", label: "This week", dropDate: null };
@@ -763,6 +772,7 @@ function groupTasks(
             b.label,
             b.dropDate ? { field: "scheduled_date", value: b.dropDate } : null
           );
+          if (b.day) g.day = b.day;
           if (b.key === "date:none") g.catchAll = true;
           groups.set(b.key, g);
         }
