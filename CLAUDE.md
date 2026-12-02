@@ -3164,9 +3164,41 @@ edit goes through: the right-click menu (`onApply`) and the inline chips.
 - **Bulk edits use it too** (`useBulkActions`). Completion and deletion keep
   their own exits; the completion's Undo uses the watcher to fade the row back
   in.
-- The task editor modal's edits do not go through it yet.
+- **The provider runs one refresh at a time.** A refresh asked for while one
+  is in flight runs once that one settles. Two that overlap while a history
+  traversal is settling make Next give up on the soft refresh and load the page
+  again, on the URL the first one started from. Closing the task editor did
+  exactly that: it pops its `?task=` entry with `history.back()` and refreshes,
+  and the save it flushes on the way out refreshes again. The page reloaded and
+  the editor opened again on the task just closed.
 - Not verified at real network speed: the demo writes instantly, so it was
   checked there with a temporary delay added to the demo's `update`.
+
+#### The task editor holds a move until it closes
+
+**An editor edit that moves the row is shown on the list when the editor
+closes, not while it is open.** The editor sits over the list behind a blurred
+backdrop. A row that moved there was simply gone when the editor closed, and
+the rows around it had already jumped.
+
+- **While the editor is open, a save that leaves a moving field different from
+  the row the list shows does not refresh the list.** `movesRow` in
+  `lib/row-motion.ts` is the test, over the same `MOVING_FIELDS` the row uses.
+  Other saves refresh as they land, as before, so a renamed task still renames
+  under the editor.
+- **Closing plays the held move.** `closeNow` measures the list, dims the row
+  (`dimTaskRows`: the same 55% as a row's own pending edit, put on with
+  `Element.animate` because the edit was not made by the row), and then
+  refreshes. A row that leaves fades out from the dim; one that stays has the
+  dim lifted when the watch stops.
+- **A save still waiting at close plays the move instead of the close.** The
+  autosave flushes it as the editor unmounts. A refresh sent at close could read
+  the row before that save lands, so the close hands its watch to that save's
+  `onSaved`. If that save fails, the dim lifts when the watch times out (10s).
+- **A drill to another task does not play the move.** The list stays as it was
+  until the editor closes, and the close's refresh moves the row without a dim.
+- **The trade:** a task moved in the editor stays in place under it until close.
+  Mobile's editor makes the same trade (*The task editor sheet (mobile)*).
 
 ### "Show completed" marks the row done in place
 

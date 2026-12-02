@@ -56,6 +56,7 @@ import { getClientTasksApi } from "@/lib/supabase/tasks-client";
 import { useRowExit } from "@/lib/use-row-exit";
 import { useTaskDeleting } from "@/lib/task-delete-events";
 import { useRowMotion } from "@/lib/row-motion-context";
+import { MOVE_PENDING_OPACITY, MOVING_FIELDS } from "@/lib/row-motion";
 import {
   useIsCompact,
   useIsQuietRow,
@@ -725,22 +726,6 @@ function ContextMenuPositioner({
   );
 }
 
-/**
- * Fields whose change can take a row out of its list or into another group:
- * Today drops a task moved to tomorrow, a project page drops one filed
- * elsewhere, Upcoming moves one to another day. While a write to one of these
- * is in flight the row dims, so the user can see the edit was heard during the
- * round trip, before the refreshed list moves the row.
- */
-const MOVING_FIELDS: (keyof UpdateTaskInput)[] = [
-  "scheduled_date",
-  "deadline_date",
-  "project_id",
-  "status",
-];
-
-/** How far a row dims while a write that may move it is in flight. */
-const MOVE_PENDING_OPACITY = 0.55;
 
 export function TaskItem({
   task,

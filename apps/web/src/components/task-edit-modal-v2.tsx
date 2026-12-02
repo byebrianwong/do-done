@@ -6,7 +6,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import {
   PRIORITY_CONFIG,
   STATUS_CONFIG,
@@ -40,6 +39,8 @@ import { isCopyLinkShortcut } from "@/lib/task-link";
 import { useBackdropDismiss } from "@/lib/backdrop-dismiss";
 import { useCopyTaskLink } from "@/lib/use-copy-task-link";
 import { useDeleteTasks } from "@/lib/use-delete-tasks";
+import { movesRow } from "@/lib/row-motion";
+import { useRowMotion } from "@/lib/row-motion-context";
 import { ProjectPickerPopover } from "./project-picker";
 import { LinkifiedText } from "./linkified-text";
 import { AttachmentsSection } from "./task-attachments";
@@ -2606,7 +2607,6 @@ function TaskEditModalBody({
   /** Drill the modal to another task (a subtask, or this task's parent). */
   onNavigateTask: (task: Task) => void;
 }) {
-  const router = useRouter();
   const tasksApi = useMemo(() => getTasksApiFor(task.user_id), [task.user_id]);
   const { deleteTasks } = useDeleteTasks();
   const attachmentsApi = useMemo(
@@ -2637,6 +2637,23 @@ function TaskEditModalBody({
     };
   }, [task.parent_task_id, tasksApi]);
 
+  // An edit that moves the row (a new date, project or status) is held back
+  // from the list until the editor closes, and then played as a move. While
+  // the editor is open the list is under a blurred backdrop, so a row that
+  // moved there would just be gone when the editor closed. Other edits refresh
+  // the list as they save, as before.
+  const motion = useRowMotion();
+  const editorOpen = useRef(true);
+  // The row the list was showing when the editor opened. The list keeps
+  // showing it while a move is held.
+  const listRow = useRef(task);
+  // The task as of the last render, read by `onSaved`, which runs outside a
+  // render.
+  const latest = useRef(task);
+  // The watch the close started for a move whose save had not landed yet.
+  // The save's `onSaved` refreshes into it.
+  const closingMove = useRef<(() => void) | null>(null);
+
   const {
     task: current,
     setField,
@@ -2651,8 +2668,31 @@ function TaskEditModalBody({
     // Re-run the server components so the list views pick up the row that was
     // just saved. Fires after the PATCH commits, so it never re-reads the stale
     // row the way a close-time refresh did.
-    onSaved: () => router.refresh(),
+    onSaved: () => {
+      if (editorOpen.current && movesRow(listRow.current, latest.current)) {
+        return;
+      }
+      const end = closingMove.current ?? motion.begin();
+      closingMove.current = null;
+      motion.refresh(end);
+    },
   });
+
+  useEffect(() => {
+    latest.current = current;
+  }, [current]);
+
+  // A save still waiting at close is flushed when the body unmounts, and its
+  // `onSaved` must then refresh rather than hold. The body is keyed on the
+  // task id, so this also runs when the editor drills to another task.
+  useEffect(() => {
+    // Set here as well as in the ref's initial value: Strict Mode runs this
+    // cleanup once on mount in development.
+    editorOpen.current = true;
+    return () => {
+      editorOpen.current = false;
+    };
+  }, []);
 
   const [titleDraft, setTitleDraft] = useState(current.title);
   useEffect(() => {
@@ -2660,7 +2700,7 @@ function TaskEditModalBody({
   }, [current.title]);
 
   // Projects created via the inline picker are merged locally so the Project
-  // field can show them immediately; router.refresh on close reconciles.
+  // field can show them immediately; the refresh on close reconciles.
   // Declared above `absorbTitle` because a typed `#name` is matched against
   // this list, inline-created projects included.
   const [createdProjects, setCreatedProjects] = useState<Project[]>([]);
@@ -2785,9 +2825,32 @@ function TaskEditModalBody({
     if (draft && !hasChanges) {
       void tasksApi.delete(task.id);
     }
+    // Measure the list before the editor leaves it, so a held move plays
+    // from the layout the user is about to see.
+    const end = motion.begin();
+    const moving = movesRow(listRow.current, current);
+    // The row stays where it was until the server answers, so dim it to say
+    // the edit was heard.
+    if (moving) motion.dim(task.id);
     onClose();
-    router.refresh();
-  }, [draft, hasChanges, tasksApi, task.id, onClose, router]);
+    if (moving && (saveStatus === "pending" || saveStatus === "saving")) {
+      // The last save goes out as the body unmounts. A refresh now could read
+      // the row before it lands, so that save's `onSaved` plays the move.
+      closingMove.current = end;
+      motion.refresh(motion.begin());
+    } else {
+      motion.refresh(end);
+    }
+  }, [
+    draft,
+    hasChanges,
+    tasksApi,
+    task.id,
+    onClose,
+    motion,
+    current,
+    saveStatus,
+  ]);
 
   // Closing, once the title has had its chance to absorb. Prompts instead when
   // an edit the server never took would go with the modal.

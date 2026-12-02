@@ -10,7 +10,7 @@ import {
   useTransition,
 } from "react";
 import { useRouter } from "next/navigation";
-import { beginRowMotion } from "@/lib/row-motion";
+import { beginRowMotion, dimTaskRows } from "@/lib/row-motion";
 
 export interface RowMotion {
   /**
@@ -23,9 +23,17 @@ export interface RowMotion {
    * DOM. Pass it the function `begin` returned.
    */
   refresh: (onSettled?: () => void) => void;
+  /**
+   * Dim the rows of one task until the watch stops. Call after `begin`, for an
+   * edit made somewhere other than the row itself.
+   */
+  dim: (taskId: string) => void;
 }
 
 const RowMotionContext = createContext<RowMotion | null>(null);
+
+/** How long a refresh may stay in flight before the next one stops waiting. */
+const REFRESH_STUCK_MS = 10_000;
 
 /**
  * Owns the refresh that follows an edit, so the row watcher knows when to stop.
@@ -39,24 +47,57 @@ export function RowMotionProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const waiting = useRef<(() => void)[]>([]);
+  // One refresh at a time. Two that overlap while a history traversal is
+  // settling make Next fall back to a full page load, back onto the URL the
+  // first one started from. Closing the task editor does exactly that: it
+  // pops its `?task=` entry and refreshes, and the save it flushes on the way
+  // out refreshes again.
+  const inFlight = useRef(false);
+  const again = useRef(false);
+  const stuck = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const start = useCallback(() => {
+    inFlight.current = true;
+    // A transition that never reports pending would otherwise hold every
+    // later refresh forever.
+    if (stuck.current) clearTimeout(stuck.current);
+    stuck.current = setTimeout(() => {
+      inFlight.current = false;
+    }, REFRESH_STUCK_MS);
+    startTransition(() => router.refresh());
+  }, [router]);
 
   const refresh = useCallback(
     (onSettled?: () => void) => {
       if (onSettled) waiting.current.push(onSettled);
-      startTransition(() => router.refresh());
+      if (inFlight.current) {
+        // The one in flight may have read the server before this write
+        // landed, so run one more after it. Further asks share that one.
+        again.current = true;
+        return;
+      }
+      start();
     },
-    [router]
+    [start]
   );
 
   useEffect(() => {
     if (isPending) return;
+    if (stuck.current) clearTimeout(stuck.current);
+    stuck.current = null;
+    inFlight.current = false;
+    if (again.current) {
+      again.current = false;
+      start();
+      return;
+    }
     const settled = waiting.current;
     waiting.current = [];
     for (const fn of settled) fn();
-  }, [isPending]);
+  }, [isPending, start]);
 
   const value = useMemo<RowMotion>(
-    () => ({ begin: beginRowMotion, refresh }),
+    () => ({ begin: beginRowMotion, refresh, dim: dimTaskRows }),
     [refresh]
   );
 
@@ -79,6 +120,7 @@ export function useRowMotion(): RowMotion {
   const fallback = useMemo<RowMotion>(
     () => ({
       begin: () => () => {},
+      dim: () => {},
       refresh: (onSettled) => {
         startTransition(() => router.refresh());
         onSettled?.();
