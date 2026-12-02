@@ -10,6 +10,7 @@ import {
   UserPrefsApi,
   LocationsApi,
 } from "@do-done/api-client";
+import { fetchWithTimeout } from "./fetch-timeout";
 
 const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL!;
 const SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY!;
@@ -30,6 +31,8 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     persistSession: isClient,
     detectSessionInUrl: false,
   },
+  // A stuck request must fail rather than wait forever. See fetch-timeout.ts.
+  global: { fetch: fetchWithTimeout(fetch) },
 });
 
 // ─── Cached current-user id ─────────────────────────────────────────────
