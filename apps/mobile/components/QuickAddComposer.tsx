@@ -62,6 +62,8 @@ import { getLocationsApi, getTasksApi } from '@/lib/supabase';
 import { afterLocationWrite } from '@/lib/location-queries';
 import { attachQuickAddPlace, type QuickAddPlace } from '@/lib/quick-add-place';
 import { hapticSuccess } from '@/lib/haptics';
+import { OFFLINE_MESSAGE, createFailureMessage, isOffline } from '@/lib/connectivity';
+import { currentConnectivity, startConnectivityWatch } from '@/lib/connectivity-watch';
 import { useVoiceQuickAdd } from '@/lib/use-voice-quick-add';
 import { QUICK_ADD_LAYOUT_MS, quickAddOpenAction } from '@/lib/quick-add-motion';
 import ParsePreview from './ParsePreview';
@@ -206,9 +208,15 @@ export default function QuickAddComposer({
   // tap in the same frame sees it, and rather than `editable={false}`, which
   // on Android can drop the keyboard mid-request and drop the card with it.
   const submittingRef = useRef(false);
-  // Shown under the title when a create fails. Without it a failed create
-  // looked the same as a tap that did nothing.
-  const [createFailed, setCreateFailed] = useState(false);
+  // Shown under the title when a create fails, or is skipped because the
+  // phone has no network. Without it a failed create looked the same as a tap
+  // that did nothing.
+  const [createError, setCreateError] = useState<string | null>(null);
+
+  // Read at the tap, so it has to be running before then.
+  useEffect(() => {
+    startConnectivityWatch();
+  }, []);
   const inputRef = useRef<TextInput>(null);
   const fields = useQuickAddFields(seed, projects, suggestionIndex, places);
 
@@ -288,9 +296,16 @@ export default function QuickAddComposer({
   async function create(): Promise<Task | null> {
     const trimmed = text.trim();
     if (!trimmed || submittingRef.current) return null;
+    // With no network the request cannot leave the phone, so say so now
+    // rather than after the request timeout. See lib/connectivity.ts for why
+    // only `isConnected` blocks a send.
+    if (isOffline(currentConnectivity())) {
+      setCreateError(OFFLINE_MESSAGE);
+      return null;
+    }
     submittingRef.current = true;
     setSubmitting(true);
-    setCreateFailed(false);
+    setCreateError(null);
 
     let created: Task | null = null;
     try {
@@ -302,7 +317,7 @@ export default function QuickAddComposer({
         })
       );
       if (error || !data) {
-        setCreateFailed(true);
+        setCreateError(createFailureMessage(currentConnectivity()));
         return null;
       }
       created = data;
@@ -317,7 +332,7 @@ export default function QuickAddComposer({
       if (created) return created;
       // A request that timed out can reject rather than return an error
       // (see lib/fetch-timeout.ts). Report it the same way.
-      setCreateFailed(true);
+      setCreateError(createFailureMessage(currentConnectivity()));
       return null;
     } finally {
       if (!created) submittingRef.current = false;
@@ -405,7 +420,7 @@ export default function QuickAddComposer({
                   value={text}
                   onChangeText={(v) => {
                     setText(fields.absorbTags(v));
-                    setCreateFailed(false);
+                    setCreateError(null);
                   }}
                   onSubmitEditing={handleSubmit}
                   // The field wraps so a long title can be read in full. A
@@ -477,10 +492,10 @@ export default function QuickAddComposer({
                 </Pressable>
               </Animated.View>
 
-              {createFailed ? (
+              {createError ? (
                 <Animated.View entering={ROW_ENTERING} exiting={ROW_EXITING} layout={LAYOUT}>
                   <Text style={styles.createError} accessibilityRole="alert">
-                    Couldn't add the task. Check your connection and try again.
+                    {createError}
                   </Text>
                 </Animated.View>
               ) : null}

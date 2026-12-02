@@ -323,6 +323,38 @@ Metro bundle pass.
   under the system setting, the route's dim clears at once, and the meter jumps to
   each reading.
 
+### A quick-add that cannot reach the server says so (mobile)
+
+**A create either finishes or shows a red line under the title.** It used to
+be able to spin forever. Two pieces, and they cover different failures:
+
+| Failure | What catches it | How fast |
+| --- | --- | --- |
+| No network at all (airplane mode, no signal) | NetInfo, before the request is sent | At once |
+| A dead connection the phone still thinks is fine | The request timeout | 20s, up to about a minute if a token refresh is stuck too |
+
+- **Every Supabase request has a time limit** (`lib/fetch-timeout.ts`, passed
+  to `createClient` as `global.fetch`): 20s, or 120s for Storage. React Native
+  fetch has none, and on Android a socket that died while the phone slept never
+  reports it. One stuck token refresh holds auth-js's session lock, and every
+  later request waits behind it, so the timeout is what frees the client.
+- **Only `isConnected === false` skips a send** (`lib/connectivity.ts`).
+  `isInternetReachable === false` changes only the wording of a failure,
+  because Android's internet check can fail on a network that still reaches
+  Supabase. Blocking on it could refuse a create that would have worked.
+- **NetInfo is required lazily** (`lib/connectivity-watch.ts`). Its JS throws
+  on import when the native module is missing, and this bundle reaches older
+  builds over OTA. On those the state stays null, which reads as connected, and
+  the timeout still works. That is why the app version did not change.
+- **The state is read at the tap, not awaited.** The composer starts the
+  listener on mount and reads the last value. The failure message reads it
+  again when the request fails, since the connection can drop during a 20s
+  wait.
+- **A retry after a timeout can add the task twice** if the insert reached
+  the server and only the reply was lost. The message cannot tell those apart.
+- **NetInfo needs a fresh `eas build`.** Until one is installed, only the
+  timeout half works. Neither half has been seen on a device.
+
 ### Every composer's plus does something
 
 A `+` is a button everywhere else in DoDone: the mobile add button (which is
