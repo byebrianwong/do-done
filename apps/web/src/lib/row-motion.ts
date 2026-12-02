@@ -3,6 +3,7 @@
 import {
   TASK_MOVE_COLLAPSE_MS,
   TASK_MOVE_FADE_MS,
+  type Task,
 } from "@do-done/shared";
 import { prefersReducedMotion } from "@/lib/use-row-exit";
 
@@ -54,6 +55,32 @@ const MAX_GHOSTS = 8;
 /** A watch that is never ended still stops, so a lost signal costs nothing. */
 const MAX_WATCH_MS = 10_000;
 
+/**
+ * Fields whose change can take a row out of its list or into another group:
+ * Today drops a task moved to tomorrow, a project page drops one filed
+ * elsewhere, Upcoming moves one to another day.
+ */
+export const MOVING_FIELDS = [
+  "scheduled_date",
+  "deadline_date",
+  "project_id",
+  "status",
+] as const satisfies readonly (keyof Task)[];
+
+/** True when `after` differs from `before` in a field that can move its row. */
+export function movesRow(before: Task, after: Task): boolean {
+  return MOVING_FIELDS.some((field) => before[field] !== after[field]);
+}
+
+/**
+ * How far a row dims while an edit that may move it is waiting on the server.
+ * The row in `task-item.tsx` uses the same value for its own edits.
+ */
+export const MOVE_PENDING_OPACITY = 0.55;
+
+/** How long a dim takes to set in, and to lift if the row stays. */
+const DIM_MS = 120;
+
 interface Sample {
   el: HTMLElement;
   id: string;
@@ -74,6 +101,8 @@ let maxTimer: ReturnType<typeof setTimeout> | null = null;
 let lastSample: Sample[] = [];
 let lastPath = "";
 const glides = new WeakMap<HTMLElement, Animation>();
+/** Rows dimmed by `dimTaskRows`, so a ghost can start from the dim. */
+const dims = new Map<HTMLElement, Animation>();
 
 /**
  * The row's layout box: its drawn box less the glide's translation. A glide is
@@ -242,8 +271,12 @@ function ghost(before: Sample) {
     pointerEvents: "none",
     zIndex: GHOST_Z_INDEX,
   });
+  // A dimmed row fades from its dim. Starting from 1 would flash it bright.
+  const from = dims.has(el) ? MOVE_PENDING_OPACITY : 1;
+  dims.get(el)?.cancel();
+  dims.delete(el);
   document.body.appendChild(el);
-  const fade = el.animate([{ opacity: 1 }, { opacity: 0 }], {
+  const fade = el.animate([{ opacity: from }, { opacity: 0 }], {
     duration: TASK_MOVE_FADE_MS,
     easing: "ease-out",
     fill: "forwards",
@@ -329,6 +362,46 @@ function teardown() {
   dirty = false;
   stopping = false;
   lastSample = [];
+  // Whatever the dims were waiting on has landed, or never will.
+  for (const el of [...dims.keys()]) undim(el);
+}
+
+function undim(el: HTMLElement) {
+  const anim = dims.get(el);
+  if (!anim) return;
+  dims.delete(el);
+  if (!el.isConnected) {
+    anim.cancel();
+    return;
+  }
+  anim.reverse();
+  anim.finished.then(
+    () => anim.cancel(),
+    () => {}
+  );
+}
+
+/**
+ * Dim every row of one task while an edit that may move it waits on the
+ * server. Only works inside a watch: the dims lift when the watch stops, and a
+ * row that leaves fades out from the dim.
+ *
+ * For edits the row did not make itself, like the task editor's. A row's own
+ * edits dim it through React state instead.
+ */
+export function dimTaskRows(taskId: string) {
+  if (!observer) return;
+  for (const el of document.querySelectorAll<HTMLElement>(SELECTOR)) {
+    if (el.getAttribute(SHELL_ATTR) !== taskId || dims.has(el)) continue;
+    dims.set(
+      el,
+      el.animate([{ opacity: 1 }, { opacity: MOVE_PENDING_OPACITY }], {
+        duration: DIM_MS,
+        easing: "ease-out",
+        fill: "forwards",
+      })
+    );
+  }
 }
 
 /**
