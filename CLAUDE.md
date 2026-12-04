@@ -1400,6 +1400,12 @@ the web pages from one function.
   problem. Same shape as the sidebar's "Couldn't load projects" on web. It has
   no Retry button: pull-to-refresh already refetches it, and a button there
   would sit above a list that is not the thing that failed.
+- **Every route the phone calls must be in `PUBLIC_PATHS`** (`proxy-helper.ts`).
+  The phone sends a Bearer token and no cookie, so the auth proxy redirects any
+  other route to `/login`. `fetch` follows that redirect and gets the login
+  page's HTML with a 200. `/api/calendar/events` and `/api/calendar/list` were
+  missing, so the phone reported "couldn't load" on every launch. The routes
+  check the token themselves through `authenticateRequest`.
 - **Events are read-only here.** A row opens Google Calendar, which is where
   events are edited. Connecting the account is a web-only flow, and both the
   Settings row and the Calendars screen say so.
