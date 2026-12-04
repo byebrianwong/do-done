@@ -43,6 +43,7 @@ import {
   TextInput,
   Pressable,
   StyleSheet,
+  Text,
   ActivityIndicator,
   Alert,
 } from 'react-native';
@@ -205,6 +206,9 @@ export default function QuickAddComposer({
   // tap in the same frame sees it, and rather than `editable={false}`, which
   // on Android can drop the keyboard mid-request and drop the card with it.
   const submittingRef = useRef(false);
+  // Shown under the title when a create fails. Without it a failed create
+  // looked the same as a tap that did nothing.
+  const [createFailed, setCreateFailed] = useState(false);
   const inputRef = useRef<TextInput>(null);
   const fields = useQuickAddFields(seed, projects, suggestionIndex, places);
 
@@ -286,6 +290,7 @@ export default function QuickAddComposer({
     if (!trimmed || submittingRef.current) return null;
     submittingRef.current = true;
     setSubmitting(true);
+    setCreateFailed(false);
 
     let created: Task | null = null;
     try {
@@ -296,13 +301,24 @@ export default function QuickAddComposer({
           description: voiceQuickAdd.description,
         })
       );
-      if (error || !data) return null;
+      if (error || !data) {
+        setCreateFailed(true);
+        return null;
+      }
+      created = data;
       // Nothing to attach a recording or a place to until the task exists.
       await voiceQuickAdd.flush(data.id);
       if (fields.place) await attachPlace(data.id, fields.place);
       hapticSuccess();
-      created = data;
       return data;
+    } catch {
+      // The task exists, so a failure attaching to it is not a failed create.
+      // Saying otherwise would invite a retry that adds the task twice.
+      if (created) return created;
+      // A request that timed out can reject rather than return an error
+      // (see lib/fetch-timeout.ts). Report it the same way.
+      setCreateFailed(true);
+      return null;
     } finally {
       if (!created) submittingRef.current = false;
       setSubmitting(false);
@@ -387,7 +403,10 @@ export default function QuickAddComposer({
                   placeholder="Add a task…"
                   placeholderTextColor="#9ca3af"
                   value={text}
-                  onChangeText={(v) => setText(fields.absorbTags(v))}
+                  onChangeText={(v) => {
+                    setText(fields.absorbTags(v));
+                    setCreateFailed(false);
+                  }}
                   onSubmitEditing={handleSubmit}
                   // The field wraps so a long title can be read in full. A
                   // dictated title runs up to VOICE_TITLE_MAX_CHARS, and on one
@@ -457,6 +476,14 @@ export default function QuickAddComposer({
                   )}
                 </Pressable>
               </Animated.View>
+
+              {createFailed ? (
+                <Animated.View entering={ROW_ENTERING} exiting={ROW_EXITING} layout={LAYOUT}>
+                  <Text style={styles.createError} accessibilityRole="alert">
+                    Couldn't add the task. Check your connection and try again.
+                  </Text>
+                </Animated.View>
+              ) : null}
 
               <DictatedNote
                 description={voiceQuickAdd.description}
@@ -553,6 +580,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   micBtnActive: { backgroundColor: '#eef2ff' },
+  createError: {
+    fontSize: 13,
+    color: '#b91c1c',
+    paddingTop: 6,
+  },
   // Popovers, preview, recorder and card, stacked from the bottom. The arrival
   // animation lives here so the lift transform on `wrapper` is left alone.
   stack: {
