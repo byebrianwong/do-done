@@ -47,6 +47,7 @@ import { AttachmentsSection } from "./task-attachments";
 import { LocationSection } from "./task-locations";
 import { ProjectIcon } from "@/components/project-icon";
 import { QuickScheduleIcon } from "@/components/phosphor-icon";
+import { playPickPop, usePopOnChange } from "@/lib/happy-motion";
 
 // ─── Constants ─────────────────────────────────────────────
 
@@ -284,9 +285,12 @@ function StatusField({
   useClickOutside(ref, () => setOpen(false));
   const cfg = STATUS_CONFIG[value];
 
+  // Pops when the value changes. See `lib/happy-motion.ts`.
+  const popRef = usePopOnChange<HTMLButtonElement>(value, playPickPop);
   return (
     <div ref={ref} className="relative">
       <button
+        ref={popRef}
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="listbox"
@@ -309,7 +313,7 @@ function StatusField({
           // Hung from the right edge: the chip sits at the right of the title
           // row, and a left-anchored panel would run past the modal's own
           // `overflow-hidden` and be cut in half.
-          className="absolute right-0 top-full z-30 mt-1 w-44 overflow-hidden rounded-lg border border-neutral-200 bg-white shadow-lg dark:border-neutral-800 dark:bg-neutral-950"
+          className="dd-pop-in dd-pop-tr absolute right-0 top-full z-30 mt-1 w-44 overflow-hidden rounded-lg border border-neutral-200 bg-white shadow-lg dark:border-neutral-800 dark:bg-neutral-950"
         >
           {STATUS_ORDER.map((s) => {
             const c = STATUS_CONFIG[s];
@@ -540,9 +544,12 @@ function CoverProjectPill({
   const ref = useRef<HTMLDivElement | null>(null);
   useClickOutside(ref, () => setOpen(false));
 
+  // Pops when the value changes. See `lib/happy-motion.ts`.
+  const popRef = usePopOnChange<HTMLButtonElement>(project?.id ?? null, playPickPop);
   return (
     <div ref={ref} className="relative min-w-0">
       <button
+        ref={popRef}
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="listbox"
@@ -704,9 +711,12 @@ function CoverPriorityWord({
   useClickOutside(ref, () => setOpen(false));
   const loud = priority === "p1" || priority === "p2";
 
+  // Pops when the value changes. See `lib/happy-motion.ts`.
+  const popRef = usePopOnChange<HTMLButtonElement>(priority, playPickPop);
   return (
     <div ref={ref} className="relative ml-auto shrink-0">
       <button
+        ref={popRef}
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="listbox"
@@ -759,9 +769,12 @@ function EstimateRail({
 
   const activeIdx = estimateBarIndex(value);
 
+  // Pops when the value changes. See `lib/happy-motion.ts`.
+  const popRef = usePopOnChange<HTMLButtonElement>(value, playPickPop);
   return (
     <div ref={ref} className="relative">
       <button
+        ref={popRef}
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="listbox"
@@ -855,8 +868,8 @@ export function PickerPopover({
     <div
       role="listbox"
       aria-label={ariaLabel}
-      className={`absolute top-full z-40 mt-2 overflow-hidden rounded-lg border border-neutral-200 bg-white shadow-[0_12px_24px_rgba(17,24,39,0.10),0_2px_6px_rgba(17,24,39,0.05)] dark:border-neutral-800 dark:bg-neutral-950 ${
-        align === "right" ? "right-0" : "left-0"
+      className={`dd-pop-in absolute top-full z-40 mt-2 overflow-hidden rounded-lg border border-neutral-200 bg-white shadow-[0_12px_24px_rgba(17,24,39,0.10),0_2px_6px_rgba(17,24,39,0.05)] dark:border-neutral-800 dark:bg-neutral-950 ${
+        align === "right" ? "dd-pop-tr right-0" : "left-0"
       } ${hasHint ? "min-w-[240px]" : "min-w-[180px]"}`}
     >
       {options.map((opt) => (
@@ -1042,7 +1055,7 @@ function TaskMenu({
         <div
           role="menu"
           aria-label="Task actions"
-          className="absolute right-0 top-full z-40 mt-1 w-44 overflow-hidden rounded-lg border border-neutral-200 bg-white py-1 shadow-lg dark:border-neutral-800 dark:bg-neutral-950"
+          className="dd-pop-in dd-pop-tr absolute right-0 top-full z-40 mt-1 w-44 overflow-hidden rounded-lg border border-neutral-200 bg-white py-1 shadow-lg dark:border-neutral-800 dark:bg-neutral-950"
         >
           <button
             type="button"
@@ -2127,9 +2140,12 @@ function DeadlineDateField({
   const quickOptions = deadlineQuickOptions(new Date(), scheduledDate);
 
   const active = !!value;
+  // Pops when the value changes. See `lib/happy-motion.ts`.
+  const popRef = usePopOnChange<HTMLButtonElement>(value, playPickPop);
   return (
     <div ref={ref} className="relative">
       <button
+        ref={popRef}
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="dialog"
@@ -2152,7 +2168,7 @@ function DeadlineDateField({
         <div
           role="dialog"
           aria-label="Deadline"
-          className="absolute right-0 top-full z-20 mt-2 w-60 rounded-lg border border-neutral-200 bg-white p-3 shadow-[0_12px_24px_rgba(17,24,39,0.10),0_2px_6px_rgba(17,24,39,0.05)] dark:border-neutral-800 dark:bg-neutral-950"
+          className="dd-pop-in dd-pop-tr absolute right-0 top-full z-20 mt-2 w-60 rounded-lg border border-neutral-200 bg-white p-3 shadow-[0_12px_24px_rgba(17,24,39,0.10),0_2px_6px_rgba(17,24,39,0.05)] dark:border-neutral-800 dark:bg-neutral-950"
         >
           <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-neutral-400">
             <CheckeredFlagIcon className="h-3 w-3" /> Deadline
@@ -2301,9 +2317,12 @@ export function ScheduledTimeField({
   }, [open, anchorSlot]);
 
   const active = !!value;
+  // Pops when the value changes. See `lib/happy-motion.ts`.
+  const popRef = usePopOnChange<HTMLButtonElement>(value, playPickPop);
   return (
     <div ref={ref} className="relative">
       <button
+        ref={popRef}
         type="button"
         onClick={() => {
           // Collapse the precise input each time we (re)open.
@@ -2326,7 +2345,7 @@ export function ScheduledTimeField({
         <div
           role="dialog"
           aria-label="Do time"
-          className="absolute left-0 top-full z-20 mt-2 w-44 rounded-lg border border-neutral-200 bg-white p-2 shadow-[0_12px_24px_rgba(17,24,39,0.10),0_2px_6px_rgba(17,24,39,0.05)] dark:border-neutral-800 dark:bg-neutral-950"
+          className="dd-pop-in absolute left-0 top-full z-20 mt-2 w-44 rounded-lg border border-neutral-200 bg-white p-2 shadow-[0_12px_24px_rgba(17,24,39,0.10),0_2px_6px_rgba(17,24,39,0.05)] dark:border-neutral-800 dark:bg-neutral-950"
         >
           <div className="mb-1.5 flex items-center gap-1.5 px-1 text-[10px] font-bold uppercase tracking-wider text-neutral-400">
             <ClockIcon className="h-3 w-3" /> Time

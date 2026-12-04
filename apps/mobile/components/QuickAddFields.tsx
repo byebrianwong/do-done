@@ -97,6 +97,7 @@ import {
   shortDateLabel,
 } from './TaskEditModalV2';
 import { QuickScheduleIcon } from './PhosphorIcon';
+import { usePopInEntering, usePopOnChange } from '@/lib/use-happy-pop';
 
 /** Stands in for a history that has not loaded, so the urgency words still work. */
 const EMPTY_INDEX = emptySuggestionIndex();
@@ -539,8 +540,10 @@ export function useQuickAddFields(
  * skip the animation under Reduce Motion, so the popover lands as it did
  * before.
  */
-const POPOVER_ENTERING = FadeIn.duration(140);
 const POPOVER_EXITING = FadeOut.duration(100);
+
+/** A chip is a Pressable that can carry the pop's animated scale. */
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 /**
  * A chip's options, floating directly above the card and anchored to the chip
@@ -556,10 +559,13 @@ function Popover({
   items: MenuItem[];
   onSelect: (key: string) => void;
 }) {
+  // Grows in on the gentle spring rather than only fading. See
+  // `lib/use-happy-pop.ts`.
+  const entering = usePopInEntering();
   return (
     <Animated.View
       style={[styles.popover, { marginLeft: left }]}
-      entering={POPOVER_ENTERING}
+      entering={entering}
       exiting={POPOVER_EXITING}
     >
       <ScrollView
@@ -612,6 +618,7 @@ function NewProjectForm({
   /** Returns true once the project exists; false leaves the form up. */
   onSubmit: (name: string, color: string) => Promise<boolean>;
 }) {
+  const entering = usePopInEntering();
   const [name, setName] = useState('');
   const [color, setColor] = useState<string>(COMPACT_PROJECT_COLORS[0]);
   const [saving, setSaving] = useState(false);
@@ -630,7 +637,7 @@ function NewProjectForm({
   return (
     <Animated.View
       style={[styles.popover, styles.newProject, { marginLeft: left }]}
-      entering={POPOVER_ENTERING}
+      entering={entering}
       exiting={POPOVER_EXITING}
     >
       <TextInput
@@ -720,6 +727,7 @@ function PlacePicker({
   /** Close the popover and hand focus back to the title. */
   onDone: () => void;
 }) {
+  const entering = usePopInEntering();
   const { place, places, setPlace } = fields;
   const [trigger, setTrigger] = useState<TriggerType>(
     place?.trigger ?? DEFAULT_TRIGGER
@@ -809,7 +817,7 @@ function PlacePicker({
   return (
     <Animated.View
       style={[styles.popover, styles.placePopover]}
-      entering={POPOVER_ENTERING}
+      entering={entering}
       exiting={POPOVER_EXITING}
     >
       <View style={styles.triggerRow} accessibilityRole="radiogroup">
@@ -1004,13 +1012,17 @@ function Chip({
   maxLabelWidth?: number;
 }) {
   const tint = active ? color ?? '#4338ca' : '#6b7280';
+  // Pops when the chip takes a value or its value changes; clearing it does
+  // not. See `lib/happy-motion.ts`.
+  const popStyle = usePopOnChange(active ? label : null, 'pick');
   return (
-    <Pressable
+    <AnimatedPressable
       style={[
         styles.chip,
         active && styles.chipActive,
         open && styles.chipOpen,
         disabled && styles.chipPending,
+        popStyle,
       ]}
       onPress={onPress}
       onLayout={onLayout}
@@ -1032,7 +1044,7 @@ function Chip({
       >
         {label}
       </Text>
-    </Pressable>
+    </AnimatedPressable>
   );
 }
 

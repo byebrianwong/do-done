@@ -153,7 +153,7 @@ export function BulkActionMenu({
     <div
       role="menu"
       aria-label={`Actions for ${count} tasks`}
-      className="w-60 select-none overflow-hidden rounded-xl border border-neutral-200 bg-white p-1.5 text-[13px] shadow-[0_12px_28px_rgba(17,24,39,0.14),0_3px_8px_rgba(17,24,39,0.08)] dark:border-neutral-800 dark:bg-neutral-950"
+      className="dd-pop-in w-60 select-none overflow-hidden rounded-xl border border-neutral-200 bg-white p-1.5 text-[13px] shadow-[0_12px_28px_rgba(17,24,39,0.14),0_3px_8px_rgba(17,24,39,0.08)] dark:border-neutral-800 dark:bg-neutral-950"
     >
       <div className="px-2 pb-1 pt-1 text-[13px] font-semibold text-neutral-800 dark:text-neutral-100">
         {count} tasks selected

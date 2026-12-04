@@ -17,6 +17,9 @@ import {
   type AnimatedStyle,
 } from 'react-native-reanimated';
 import {
+  ARRIVE_RING_DELAY_MS,
+  ARRIVE_RING_FROM_SCALE,
+  HAPPY_SPRING,
   SPARK_MS,
   TASK_COMPLETE_ANTICIPATE_MS,
   TASK_COMPLETE_ANTICIPATE_SCALE,
@@ -231,7 +234,10 @@ export function useRowExit(
   const slidePx = useSharedValue(arriving ? 0 : TASK_COMPLETE_SLIDE_PX);
   const slideScale = useSharedValue(arriving ? 1 : TASK_COMPLETE_SLIDE_SCALE);
   const checkScale = useSharedValue(initiallyChecked ? 1 : 0);
-  const ringScale = useSharedValue(1);
+  // An arriving row's ring starts small and pops up as the row opens. The
+  // height does not overshoot (it would push the rows below down and back);
+  // the ring moves nothing else, so it is the part that bounces.
+  const ringScale = useSharedValue(arriving ? ARRIVE_RING_FROM_SCALE : 1);
   const halo = useSharedValue(0);
   const sparkProgress = useSharedValue(0);
   // An arriving row starts cropped: its shell is clamped shut until it opens.
@@ -304,6 +310,10 @@ export function useRowExit(
           duration: ROW_ARRIVE_MS,
           easing: Easing.out(Easing.quad),
         });
+        ringScale.value = withDelay(
+          ARRIVE_RING_DELAY_MS,
+          withSpring(1, { ...HAPPY_SPRING })
+        );
         // Uncrop once it is open, so the swipe panels are not clipped.
         arriveTimer.current = setTimeout(() => {
           arriveTimer.current = null;
@@ -311,7 +321,7 @@ export function useRowExit(
         }, ROW_ARRIVE_MS);
       }
     },
-    [naturalHeight, progress, arriving]
+    [naturalHeight, progress, ringScale, arriving]
   );
 
   const depart = useCallback(() => {

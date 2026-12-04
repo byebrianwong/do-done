@@ -105,7 +105,7 @@ export function DisplayMenu({
         <div
           role="dialog"
           aria-label="Display options"
-          className="absolute right-0 top-full z-30 mt-2 w-[300px] overflow-hidden rounded-xl border border-neutral-200 bg-white p-3.5 shadow-[0_12px_24px_rgba(17,24,39,0.10),0_2px_6px_rgba(17,24,39,0.05)] dark:border-neutral-800 dark:bg-neutral-950"
+          className="dd-pop-in dd-pop-tr absolute right-0 top-full z-30 mt-2 w-[300px] overflow-hidden rounded-xl border border-neutral-200 bg-white p-3.5 shadow-[0_12px_24px_rgba(17,24,39,0.10),0_2px_6px_rgba(17,24,39,0.05)] dark:border-neutral-800 dark:bg-neutral-950"
         >
           <Section label="Group by">
             <div className="flex flex-wrap items-center gap-1.5">

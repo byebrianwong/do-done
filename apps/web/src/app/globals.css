@@ -723,3 +723,56 @@ body {
     transition: none;
   }
 }
+
+/*
+ * Menus and popovers open with a small overshoot.
+ *
+ * They used to appear in one frame. Now each one scales up from 94% and moves
+ * 4px toward its anchor, past its resting size by about 5% and back. The
+ * curve and the duration come from `packages/shared/src/happy-motion.ts`;
+ * `happy-motion-css.test.ts` checks these custom properties against it.
+ *
+ * Two details keep it from fighting the panel's own layout:
+ * - It animates the individual `scale` property and `transform`. Tailwind 4's
+ *   translate utilities write the separate `translate` property, so a panel
+ *   centred with `-translate-x-1/2` keeps its centring during the animation.
+ * - The fill mode is `backwards`, not `both`. After the animation the panel's
+ *   own styles apply again, rather than a frozen final keyframe.
+ *
+ * `.dd-pop-in` grows from the top-left corner. Add `.dd-pop-tr` for a panel
+ * hung from the right edge, or `.dd-pop-up` for one that opens above its
+ * control.
+ */
+:root {
+  --dd-happy-ease: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --dd-pop-in-ms: 220ms;
+  --dd-pop-in-from-scale: 0.94;
+}
+
+@keyframes dd-pop-in {
+  from {
+    opacity: 0;
+    scale: var(--dd-pop-in-from-scale);
+    transform: translateY(var(--dd-pop-dy, -4px));
+  }
+}
+
+.dd-pop-in {
+  transform-origin: var(--dd-pop-origin, top left);
+  animation: dd-pop-in var(--dd-pop-in-ms) var(--dd-happy-ease) backwards;
+}
+
+.dd-pop-tr {
+  --dd-pop-origin: top right;
+}
+
+.dd-pop-up {
+  --dd-pop-origin: bottom center;
+  --dd-pop-dy: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dd-pop-in {
+    animation: none;
+  }
+}

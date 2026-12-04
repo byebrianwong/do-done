@@ -49,6 +49,23 @@ import type {
 import { useTabBarMinimize } from '@/lib/tab-bar-minimize';
 import { prefersReducedMotion } from '@/lib/use-row-exit';
 import { hapticSelection } from '@/lib/haptics';
+import { usePopOnChange } from '@/lib/use-happy-pop';
+
+/**
+ * A tab's badge. Bumps when its number changes, so a task triaged out of the
+ * Inbox visibly takes one off the count. Its own component because the pop is
+ * a hook and the badge is only drawn while there is something to count.
+ */
+function TabBadge({ value, style }: { value: string; style?: StyleProp<ViewStyle> }) {
+  const popStyle = usePopOnChange(value, 'count');
+  return (
+    <Animated.View style={[styles.badge, style, popStyle]} pointerEvents="none">
+      <Text style={styles.badgeText} numberOfLines={1} allowFontScaling={false}>
+        {value}
+      </Text>
+    </Animated.View>
+  );
+}
 import {
   TAB_ICON_SIZE,
   tabBarHeight,
@@ -203,14 +220,10 @@ function TabBarItem({
         {options.tabBarBadge !== undefined &&
         options.tabBarBadge !== null &&
         options.tabBarBadge !== '' ? (
-          <View
-            style={[styles.badge, options.tabBarBadgeStyle as StyleProp<ViewStyle>]}
-            pointerEvents="none"
-          >
-            <Text style={styles.badgeText} numberOfLines={1} allowFontScaling={false}>
-              {String(options.tabBarBadge)}
-            </Text>
-          </View>
+          <TabBadge
+            value={String(options.tabBarBadge)}
+            style={options.tabBarBadgeStyle as StyleProp<ViewStyle>}
+          />
         ) : null}
       </Animated.View>
       <Animated.Text
