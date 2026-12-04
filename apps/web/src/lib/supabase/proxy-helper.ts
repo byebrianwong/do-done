@@ -23,6 +23,14 @@ type CookieToSet = { name: string; value: string; options?: CookieOptions };
 //     back to the same authorization request. A blind proxy redirect would
 //     drop the OAuth parameters and strand the user on /inbox.
 //
+// /api/calendar/events and /api/calendar/list are called by the mobile app,
+// which has no cookies. It sends the Supabase access token as a Bearer header,
+// and both routes check it through `authenticateRequest` and answer 401
+// themselves. When they were not listed here, every call from the phone was
+// redirected to /login. fetch followed the redirect, got the login page's HTML
+// with a 200, and failed to parse it, so the phone always said it could not
+// load calendar events.
+//
 // `/demo` is the app itself, running against an in-memory sandbox — see
 // `lib/demo/mode.ts`. It reaches Supabase for nothing, so there is no session
 // for it to need, and bouncing it to /login would defeat the entire point of
@@ -37,6 +45,8 @@ const PUBLIC_PATHS = [
   "/auth/signout",
   "/api/calendar/worker",
   "/api/calendar/webhook",
+  "/api/calendar/events",
+  "/api/calendar/list",
   "/api/mcp",
   "/.well-known",
   "/oauth/authorize",
