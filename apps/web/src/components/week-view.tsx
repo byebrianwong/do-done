@@ -394,7 +394,11 @@ function DayColumn({
     <div
       ref={setNodeRef}
       style={{ gridColumn: column, gridRow: "1 / span 2" }}
-      className={`relative grid grid-rows-subgrid border-r border-neutral-200 transition-colors dark:border-neutral-800 ${
+      // `grid-cols-[minmax(0,1fr)]`: without a column template this grid's one
+      // column is `auto`, which grows to the widest word inside it. A long URL
+      // in a task title then made the column wider than its day, and the chips
+      // spilled over the next day instead of wrapping.
+      className={`relative grid grid-cols-[minmax(0,1fr)] grid-rows-subgrid border-r border-neutral-200 transition-colors dark:border-neutral-800 ${
         isOver
           ? "bg-indigo-50/40 dark:bg-indigo-950/30"
           : isToday
