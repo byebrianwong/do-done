@@ -1,6 +1,9 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { BaseButton } from 'react-native-gesture-handler';
+import Animated from 'react-native-reanimated';
+
+import { usePopOnChange } from '@/lib/use-happy-pop';
 
 /**
  * How a list names one of its sections, on every mobile list screen.
@@ -81,10 +84,13 @@ const countStyles = StyleSheet.create({
  * count differently.
  */
 export function SectionCount({ value }: { value: number }) {
+  // Bumps when the number changes, so a tick or an add visibly lands in the
+  // section's total. Mounting does not bump. See `lib/happy-motion.ts`.
+  const popStyle = usePopOnChange(value, 'count');
   return (
-    <View style={countStyles.pill}>
+    <Animated.View style={[countStyles.pill, popStyle]}>
       <Text style={countStyles.text}>{value}</Text>
-    </View>
+    </Animated.View>
   );
 }
 

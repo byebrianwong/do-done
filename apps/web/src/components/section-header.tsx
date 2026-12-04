@@ -1,5 +1,7 @@
 "use client";
 
+import { playCountBump, usePopOnChange } from "@/lib/happy-motion";
+
 /**
  * How a list names one of its sections.
  *
@@ -42,11 +44,17 @@ export function sectionHeaderClass(
  * where a "6" did.
  */
 export function SectionCount({ value }: { value: number }) {
+  // Bumps when the number changes, so a tick or an add visibly lands in the
+  // section's total. A page load does not bump. `inline-block` is required:
+  // a transform does nothing on an inline span.
+  const ref = usePopOnChange<HTMLSpanElement>(value, playCountBump);
   // neutral-600 in light rather than the neutral-500 the muted text uses:
   // 500 on a neutral-100 pill measures 4.35:1, which is under the bar for 11px
   // text. Dark keeps 400 on neutral-800, which measures 6:1 already.
   return (
-    <span className="rounded-full bg-neutral-100 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400">
+    <span
+      ref={ref}
+      className="inline-block rounded-full bg-neutral-100 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400">
       {value}
     </span>
   );

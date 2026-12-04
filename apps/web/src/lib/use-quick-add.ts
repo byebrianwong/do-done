@@ -1,7 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useCallback, useMemo, useState } from "react";
 import { parseTaskInput } from "@do-done/task-engine";
 import type { ParsedTask, Task } from "@do-done/shared";
 import { getClientTasksApi } from "@/lib/supabase/tasks-client";
@@ -12,6 +11,8 @@ import {
   type QuickAddSeed,
 } from "./quick-add";
 import { useQuickAddContext } from "./quick-add-context";
+import { useRowMotion } from "./row-motion-context";
+import { markArrival } from "./happy-motion";
 
 export interface UseQuickAddOptions {
   /** After a successful create, clear the input for rapid multi-add instead of
@@ -55,12 +56,11 @@ export function useQuickAdd(
   seed: QuickAddSeed = {},
   opts: UseQuickAddOptions = {}
 ): UseQuickAdd {
-  const router = useRouter();
+  const motion = useRowMotion();
   const { projects } = useQuickAddContext();
   const [input, setInput] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [, startTransition] = useTransition();
 
   // The parse needs the project list to read `#groceries` as the project rather
   // than a tag; without a provider (Storybook, tests) the list is empty and it
@@ -97,10 +97,15 @@ export function useQuickAdd(
       if (opts.keepOpen) setInput("");
       // The draggable views hold prop-synced local copies and reconcile on
       // refresh; let the server re-render place the new task in its section.
-      if (!submitOpts.skipRefresh) startTransition(() => router.refresh());
+      // The refresh goes through the row watcher, so the rows below glide
+      // down to make room, and the new row bounces in (`markArrival`).
+      // A handoff to the editor skips the refresh here; the editor refreshes
+      // when it closes, and the row still bounces in then.
+      if (data) markArrival(data.id);
+      if (!submitOpts.skipRefresh) motion.refresh(motion.begin());
       return data;
     },
-    [input, submitting, seed, projects, opts.keepOpen, router]
+    [input, submitting, seed, projects, opts.keepOpen, motion]
   );
 
   return { input, setInput, parsed, submitting, error, submit, reset };

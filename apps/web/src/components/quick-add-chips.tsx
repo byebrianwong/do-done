@@ -24,6 +24,7 @@ import {
   useClickOutside,
 } from "./task-edit-modal-v2";
 import { ProjectPickerPopover } from "./project-picker";
+import { playPickPop, usePopOnChange } from "@/lib/happy-motion";
 import { ProjectLabel } from "@/components/project-icon";
 
 export const PRIORITY_DOT: Record<TaskPriority, string> = {
@@ -57,6 +58,8 @@ const ICON = {
 } as const;
 
 /** Shared pill button for a quick-add attribute selector. */
+function noPop() {}
+
 export function ChipButton({
   active,
   onClick,
@@ -68,8 +71,20 @@ export function ChipButton({
   icon?: React.ReactNode;
   children: React.ReactNode;
 }) {
+  // The chip pops when it takes a value, or when its value changes (a typed
+  // "friday" moving it to Fri). Clearing it does not pop: that is the chip
+  // going quiet, not something arriving.
+  const shown =
+    typeof children === "string" || typeof children === "number"
+      ? String(children)
+      : "set";
+  const ref = usePopOnChange<HTMLButtonElement>(
+    active ? shown : null,
+    active ? playPickPop : noPop
+  );
   return (
     <button
+      ref={ref}
       type="button"
       onClick={onClick}
       className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
@@ -221,7 +236,7 @@ export function ScheduleChip({
               setPicking(false);
             }
           }}
-          className="absolute left-0 top-full z-20 mt-2 overflow-hidden rounded-lg border border-neutral-200 bg-white shadow-[0_12px_24px_rgba(17,24,39,0.10),0_2px_6px_rgba(17,24,39,0.05)] dark:border-neutral-800 dark:bg-neutral-950"
+          className="dd-pop-in absolute left-0 top-full z-20 mt-2 overflow-hidden rounded-lg border border-neutral-200 bg-white shadow-[0_12px_24px_rgba(17,24,39,0.10),0_2px_6px_rgba(17,24,39,0.05)] dark:border-neutral-800 dark:bg-neutral-950"
         >
           <div className="flex items-center justify-between px-3 pt-2 pb-1">
             <button

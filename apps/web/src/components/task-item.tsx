@@ -87,6 +87,7 @@ import {
 } from "./task-edit-modal-v2";
 import { ProjectPickerPopover } from "./project-picker";
 import { TaskContextMenu } from "./task-context-menu";
+import { claimArrival, playArrival } from "@/lib/happy-motion";
 import { BulkActionMenu } from "./bulk-action-menu";
 import { useUndoToast } from "./undo-toast";
 import {
@@ -577,7 +578,7 @@ function InlineScheduleEditor({
         <div
           role="dialog"
           aria-label="Reschedule"
-          className="absolute right-0 top-full z-30 mt-2 w-60 rounded-lg border border-neutral-200 bg-white p-2.5 shadow-[0_12px_24px_rgba(17,24,39,0.10),0_2px_6px_rgba(17,24,39,0.05)] dark:border-neutral-800 dark:bg-neutral-950"
+          className="dd-pop-in dd-pop-tr absolute right-0 top-full z-30 mt-2 w-60 rounded-lg border border-neutral-200 bg-white p-2.5 shadow-[0_12px_24px_rgba(17,24,39,0.10),0_2px_6px_rgba(17,24,39,0.05)] dark:border-neutral-800 dark:bg-neutral-950"
         >
           <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-neutral-400">
             Date
@@ -759,6 +760,15 @@ export function TaskItem({
   // Animates the list when an edit moves this row, and owns the refresh that
   // follows the edit. See `row-motion.ts`.
   const motion = useRowMotion();
+  // A task the user just created bounces in rather than appearing in one
+  // frame. Only a create marks the id, so a page load or a scroll animates
+  // nothing. See `lib/happy-motion.ts`.
+  const shellRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (claimArrival(task.id)) playArrival(task.id, shellRef.current);
+    // Mount only: a row asks once, as it arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // True from the moment an edit that may move the row is made until the
   // refreshed row arrives. A refresh hands every row a new `task` object, so a
   // new object is the signal that the server's answer is on screen.
@@ -1150,6 +1160,7 @@ export function TaskItem({
         aria-hidden={exit.collapsing || undefined}
         /* What the row watcher measures and matches by task id. */
         data-task-shell={task.id}
+        ref={shellRef}
       >
       {/* Clipping is what turns the `0fr` track into a visibly shrinking row,
           but it must not be on while the row is idle: the inline priority,

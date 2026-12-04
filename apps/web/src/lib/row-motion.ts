@@ -1,5 +1,6 @@
 "use client";
 
+import { isArriving } from "./happy-motion";
 import {
   TASK_MOVE_COLLAPSE_MS,
   TASK_MOVE_FADE_MS,
@@ -332,7 +333,9 @@ function play(before: Sample[]) {
   const delay = visibleDeparted.length > 0 ? TASK_MOVE_FADE_MS : 0;
 
   for (const { to, dx, dy } of moved) glide(to.el, dx, dy, delay);
-  for (const a of arrived) fadeIn(a.el, delay);
+  // A row the user just created plays its own bounce (`playArrival`, from
+  // `TaskItem`). Fading it here too would replace that animation's opacity.
+  for (const a of arrived) if (!isArriving(a.id)) fadeIn(a.el, delay);
 }
 
 function tick() {

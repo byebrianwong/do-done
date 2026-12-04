@@ -94,7 +94,7 @@ export function ScheduleButton({
       </button>
 
       {open && (
-        <div className="absolute right-0 z-20 mt-1 w-64 rounded-lg border border-neutral-200 bg-white p-2 shadow-lg dark:border-neutral-800 dark:bg-neutral-900">
+        <div className="dd-pop-in dd-pop-tr absolute right-0 z-20 mt-1 w-64 rounded-lg border border-neutral-200 bg-white p-2 shadow-lg dark:border-neutral-800 dark:bg-neutral-900">
           <div className="mb-1 px-2 py-1 text-xs font-medium text-neutral-500">
             Suggested slots ({durationMinutes}m)
           </div>

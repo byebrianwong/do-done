@@ -2201,6 +2201,67 @@ that text's contrast (`color-contrast` skips anything with a background-image), 
 pre-existing findings on completed titles went quiet without the rendering changing. Noted
 in `globals.css` — that contrast is ours to watch now, not axe's.
 
+## Everyday moments settle with a small overshoot
+
+**A menu opening, a chip taking a value, a new task landing and a count
+changing each go about 5% past their end value and come back.** They used to
+appear in one frame or fade in on ease-out. That was correct, but nothing
+showed that an action had landed except the end state.
+
+The overshoot is small on purpose. These happen dozens of times a session, and
+a bigger bounce would become something to wait out, the same reason the sparks
+are gated (see *When the sparks fire*). Every one finishes inside 500ms.
+
+`packages/shared/src/happy-motion.ts` holds the curve, the spring and every
+scale and duration. `happy-motion.test.ts` checks that the web curve and the
+mobile spring overshoot within two points of each other, and that each moment
+finishes inside the completion envelope.
+
+| Moment | Web | Mobile |
+| --- | --- | --- |
+| A menu or popover opens | `.dd-pop-in` in `globals.css`: scales up from 94% and moves 4px toward its anchor | Chip popovers: `popInEntering`. Bottom sheets rise 8pt past rest and settle |
+| A chip takes a value | `playPickPop`: dips to 92%, pops to 106%, settles | `usePopOnChange(…, 'pick')`, the same three steps |
+| A task the user just added | `playArrival`: the row drops 6px into place and its ring pops up from 50% | The ring pops up from 50% as `useRowExit`'s arrive mode opens the row |
+| A count changes | `playCountBump` on `SectionCount` | `usePopOnChange(…, 'count')` on `SectionCount` and the tab badge |
+
+- **Only the user's own change animates.** Every pop skips the first render, so
+  a page load, a remount or a scroll shows nothing. A chip pops when it takes
+  or changes a value, never when it is cleared: clearing is the chip going
+  quiet, not something arriving.
+- **A new row's height does not overshoot; its ring does.** A height that went
+  past its size would push the rows below down and back. The ring moves
+  nothing else.
+- **Web arrivals are marked by the create** (`markArrival` in
+  `lib/happy-motion.ts`), the same idea as mobile's `lib/row-arrival.ts`. A
+  mark waits 8s for its row and lasts 600ms once claimed, so a task showing in
+  two lists arrives in both. Quick-add now refreshes through the row watcher
+  (`useRowMotion`), so the rows below glide down to make room instead of
+  jumping. The watcher skips its own fade-in for an arriving row, or the two
+  animations would fight over its opacity.
+- **A web row that remounts mid-arrival continues the bounce.** React re-keys
+  rows as the refresh lands, and StrictMode runs mount effects twice in
+  development. Without the guard in `playArrival` the row bounced twice.
+- **Web menus animate `scale` and `transform`, never `translate`.** Tailwind
+  4's translate utilities write the separate `translate` property, so the bulk
+  bar's menu keeps its `-translate-x-1/2` centring during the animation. The
+  fill mode is `backwards`, so the panel's own styles apply afterwards.
+- **`globals.css` repeats the curve and duration as custom properties**
+  (`--dd-happy-ease`, `--dd-pop-in-ms`). `happy-motion-css.test.ts` fails if
+  they drift from the shared constants.
+- **The sheet overshoot is a fixed 8pt, not a spring from the bottom.** A
+  spring's overshoot grows with its travel, which on a tall sheet would be a
+  30pt bounce. While the sheet is above rest, a white strip behind its lower
+  edge (`skirtOpacity`) fills the gap that would show the backdrop. Only
+  `BottomSheet` opts in. `ProjectFormSheet` sits on the keyboard, where the gap
+  would open above the keys, so it keeps its plain rise. The task editor's
+  sheet is unchanged.
+- **Reduce Motion skips all of it** and shows the end state.
+- **Checked on the iOS simulator and in `/demo`, not on Android.** On iOS, a
+  screen recording measured frame by frame showed each of the four: the sheet
+  rising 8pt past rest with no gap under it, the popover growing in, the chip
+  dipping and popping, the new ring overshooting by about 5% and the count pill
+  growing about 14%. On web each animation fires once per action.
+
 ## Shopping lists
 
 A list of things to buy is not a project and not a note. People keep them in

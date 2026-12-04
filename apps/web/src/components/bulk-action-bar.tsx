@@ -101,7 +101,7 @@ function PopoverAction({
         <div
           role="menu"
           aria-label={label}
-          className="absolute bottom-full left-1/2 mb-2 w-56 -translate-x-1/2 rounded-xl border border-neutral-200 bg-white p-1.5 shadow-[0_12px_28px_rgba(17,24,39,0.16),0_3px_8px_rgba(17,24,39,0.08)] dark:border-neutral-800 dark:bg-neutral-950"
+          className="dd-pop-in dd-pop-up absolute bottom-full left-1/2 mb-2 w-56 -translate-x-1/2 rounded-xl border border-neutral-200 bg-white p-1.5 shadow-[0_12px_28px_rgba(17,24,39,0.16),0_3px_8px_rgba(17,24,39,0.08)] dark:border-neutral-800 dark:bg-neutral-950"
         >
           {children}
         </div>

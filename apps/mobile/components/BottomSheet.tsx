@@ -49,6 +49,7 @@ import Reanimated, {
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
+  withSequence,
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
@@ -72,6 +73,8 @@ import {
   shouldDismiss,
 } from '@/lib/sheet-motion';
 import { prefersReducedMotion } from '@/lib/use-row-exit';
+import { HAPPY_SPRING } from '@do-done/shared';
+import { SHEET_OVERSHOOT_PX, skirtOpacity } from '@/lib/happy-motion';
 
 /** Where the sheet waits before its first layout: far below any screen. */
 const OFFSCREEN = 4000;
@@ -119,7 +122,13 @@ interface Props {
 export function useSheetMotion(
   visible: boolean,
   onExited: () => void,
-  extraExitTravel?: () => number
+  extraExitTravel?: () => number,
+  /**
+   * Rise {@link SHEET_OVERSHOOT_PX} past rest and settle back, rather than
+   * easing straight into place. Only for a sheet that draws `skirtStyle`
+   * behind its lower edge, or the backdrop shows through the gap.
+   */
+  overshoot = false
 ) {
   const translateY = useSharedValue(OFFSCREEN);
   const sheetHeight = useSharedValue(0);
@@ -142,12 +151,17 @@ export function useSheetMotion(
       translateY.value = 0;
       return;
     }
-    translateY.value = withTiming(0, {
-      duration: SHEET_OPEN_MS,
-      // Fast off the mark and easing into place, like the task editor.
-      easing: Easing.out(Easing.cubic),
-    });
-  }, [translateY]);
+    // Fast off the mark and easing into place, like the task editor.
+    const ease = { duration: SHEET_OPEN_MS, easing: Easing.out(Easing.cubic) };
+    translateY.value = overshoot
+      ? // A little past rest, then the gentle spring back. See
+        // `lib/happy-motion.ts` for why the overshoot is a fixed distance.
+        withSequence(
+          withTiming(-SHEET_OVERSHOOT_PX, ease),
+          withSpring(0, { ...HAPPY_SPRING })
+        )
+      : withTiming(0, ease);
+  }, [translateY, overshoot]);
 
   const finishExit = useCallback(() => {
     // Re-opened while it was leaving: the rise took over already.
@@ -217,8 +231,19 @@ export function useSheetMotion(
   const backdropStyle = useAnimatedStyle(() => ({
     opacity: backdropOpacity(translateY.value, sheetHeight.value),
   }));
+  const skirtStyle = useAnimatedStyle(() => ({
+    opacity: skirtOpacity(translateY.value),
+  }));
 
-  return { translateY, sheetHeight, onLayout, releaseWith, sheetStyle, backdropStyle };
+  return {
+    translateY,
+    sheetHeight,
+    onLayout,
+    releaseWith,
+    sheetStyle,
+    backdropStyle,
+    skirtStyle,
+  };
 }
 
 export function BottomSheet({
@@ -254,8 +279,15 @@ export function BottomSheet({
     return () => cancelAnimationFrame(frame);
   }, [mounted]);
 
-  const { translateY, sheetHeight, onLayout, releaseWith, sheetStyle, backdropStyle } =
-    useSheetMotion(visible, onExited);
+  const {
+    translateY,
+    sheetHeight,
+    onLayout,
+    releaseWith,
+    sheetStyle,
+    backdropStyle,
+    skirtStyle,
+  } = useSheetMotion(visible, onExited, undefined, true);
 
   const handleDismiss = useCallback(() => {
     onDismiss?.();
@@ -316,6 +348,12 @@ export function BottomSheet({
             disabled={!visible}
             accessibilityRole="button"
             accessibilityLabel={closeLabel}
+          />
+          {/* Fills the gap under the sheet while it rises past rest. Behind
+              the sheet, so at rest it is covered. */}
+          <Reanimated.View
+            pointerEvents="none"
+            style={[styles.skirt, skirtStyle]}
           />
           <Reanimated.View
             onLayout={onLayout}
@@ -380,6 +418,14 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFillObject,
     // Opaque: the dimming is `backdropOpacity`. An alpha here would multiply.
     backgroundColor: '#111827',
+  },
+  skirt: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 2 * SHEET_OVERSHOOT_PX,
+    backgroundColor: '#fff',
   },
   sheet: {
     flexShrink: 1,

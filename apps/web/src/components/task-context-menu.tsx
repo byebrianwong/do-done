@@ -357,7 +357,7 @@ export function TaskContextMenu({
     <div
       role="menu"
       aria-label={`Actions for ${task.title}`}
-      className="w-64 select-none overflow-hidden rounded-xl border border-neutral-200 bg-white p-1.5 text-[13px] shadow-[0_12px_28px_rgba(17,24,39,0.14),0_3px_8px_rgba(17,24,39,0.08)] dark:border-neutral-800 dark:bg-neutral-950"
+      className="dd-pop-in w-64 select-none overflow-hidden rounded-xl border border-neutral-200 bg-white p-1.5 text-[13px] shadow-[0_12px_28px_rgba(17,24,39,0.14),0_3px_8px_rgba(17,24,39,0.08)] dark:border-neutral-800 dark:bg-neutral-950"
     >
       <MenuRow
         icon={<Icon d={ICON.edit} />}
