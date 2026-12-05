@@ -30,6 +30,11 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     autoRefreshToken: isClient,
     persistSession: isClient,
     detectSessionInUrl: false,
+    // PKCE, so Google sign-in returns a one-time code rather than the tokens
+    // themselves. On Android any app can register the `dodone://` scheme, and
+    // a code is useless to it without the verifier this client stored. See
+    // lib/google-sign-in.ts.
+    flowType: 'pkce',
   },
   // A stuck request must fail rather than wait forever. See fetch-timeout.ts.
   global: { fetch: fetchWithTimeout(fetch) },
