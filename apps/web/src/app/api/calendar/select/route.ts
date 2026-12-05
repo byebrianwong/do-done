@@ -1,18 +1,17 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { createServerSupabase } from "@/lib/supabase/server";
+import { authenticateRequest } from "@/lib/api-auth";
 import { createServiceSupabase } from "@/lib/supabase/service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
-  const supabase = await createServerSupabase();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) {
+  // Cookie session on web, `Authorization: Bearer` from the mobile app.
+  const { supabase, userId } = await authenticateRequest(request);
+  if (!supabase || !userId) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
+  const user = { id: userId };
 
   const body = await request.json().catch(() => null);
   const calendarId = body?.calendar_id;

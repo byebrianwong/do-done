@@ -1579,8 +1579,98 @@ the web pages from one function.
   missing, so the phone reported "couldn't load" on every launch. The routes
   check the token themselves through `authenticateRequest`.
 - **Events are read-only here.** A row opens Google Calendar, which is where
-  events are edited. Connecting the account is a web-only flow, and both the
-  Settings row and the Calendars screen say so.
+  events are edited.
+
+### Connecting, syncing and Find a time (mobile)
+
+**The phone can now connect Google Calendar, manage the connection, and use
+Find a time.** Settings → Google Calendar (`app/google-calendar.tsx`) connects,
+picks the calendar synced tasks are added to, runs Sync now, shows when it last
+synced, and disconnects. The task editor has a **Find a time** chip under its
+calendar. All of these used to be web-only.
+
+Every call goes through the web app with the Bearer token, the same way events
+do (`lib/calendar-actions.ts`). `select`, `sync`, `disconnect` and
+`suggest-slots` now authenticate through `authenticateRequest`, so they take a
+cookie or a Bearer token, and they are in `PUBLIC_PATHS`. `disconnect` answers
+a Bearer caller with JSON and a form post with the 303 web expects.
+
+**Connecting from the phone keeps Google's one registered redirect URI.**
+Google Cloud Console has only `/api/calendar/callback` registered, so the
+phone's flow goes through that callback too:
+
+1. The app posts to `/api/calendar/connect/app` with its Bearer token. The
+   server signs an OAuth `state` holding the user id, a 10-minute expiry, the
+   redirect URI and the SHA-256 of a random verifier. It returns the Google URL,
+   the state and the verifier.
+2. The app opens the URL with `expo-web-browser`'s `openAuthSessionAsync`.
+   After consent, Google redirects to the web callback. The callback sees a
+   phone state (`app1.` prefix), checks the signature and expiry, and redirects
+   to `dodone://calendar/connected` with Google's code and the state.
+3. The app checks the state is the one it started with, then posts the code,
+   the state and the verifier to `/api/calendar/connect/app/finish` with its
+   Bearer token. The server exchanges the code only if the state is valid, its
+   user is the token's user, and the verifier's hash matches.
+
+Why it is built this way:
+
+- **The callback cannot exchange the code itself.** The in-app browser has no
+  DoDone session, so the callback does not know whose connection it is. The
+  signed state says so, but trusting it alone would let someone send a victim a
+  link signed for their own account and receive the victim's calendar. The
+  finish step closes that: the code lands on the victim's phone, and the
+  victim's token names a different user than the state.
+- **The access token never goes in a URL.** Only Google's code does, and it is
+  useless without the client secret. The verifier comes back in a JSON body and
+  stays in memory.
+- **The redirect target is a constant** (`APP_RETURN_URL` in
+  `apps/web/src/lib/calendar-app-connect.ts`). Nothing in the request chooses
+  it, so the callback is not an open redirect. A web-started flow, whose state
+  is a bare user id, behaves exactly as before.
+- **The state is signed with a key derived from `GOOGLE_CLIENT_SECRET`**, so no
+  new environment variable is needed.
+- **The callback and the connect/app routes are in `PUBLIC_PATHS`.** The
+  callback still checks for a cookie session itself on a web-started flow.
+- **`+native-intent.tsx` ignores `dodone://calendar/connected`.** The auth
+  session already receives that URL. On Android the OS also hands it to the
+  running app, and without this the router would open a screen that does not
+  exist.
+- `saveCalendarConnection` (`apps/web/src/lib/calendar-connection.ts`) stores
+  the tokens and queues the first push for both the web callback and the phone's
+  finish route.
+
+**`expo-web-browser` was already in the native build** (a dependency since the
+app was scaffolded), so connecting ships over OTA. It is still required lazily
+inside `connectGoogleCalendar`, so screens that import the module for other
+calls do not load it.
+
+**Find a time** is the web's `schedule-button.tsx` on the phone
+(`components/FindTimeSheet.tsx`). It shows up to three free slots from
+`/api/calendar/suggest-slots`, which counts Google events when connected and
+the user's own timed tasks either way.
+
+- **Each slot now carries its wall-clock `date` and `time` in the user's
+  timezone.** A task stores its scheduled day and time as wall-clock values in
+  that zone, and the server computes slots in that zone too. The phone applies
+  those fields as they are (`slotSchedule` in `lib/find-a-time.ts`). For an
+  older server without them, it reads `start` in the device's zone, which is
+  what web does.
+- **A picked slot goes through the editor's `setField`**, not `updateTask`. The
+  editor's autosave holds the row as it last saw it, and a separate write would
+  race it. It sets the day, the time and the estimate, because the slot was
+  sized for that estimate (30 minutes when the task had none).
+- **The editor sends its current estimate**, which may not be saved yet, so the
+  slots match what the editor shows.
+
+**What has been checked, and what has not.** Node tests cover the state
+signing and checking, the return-URL reading and the slot handling. The routes
+and the callback's redirects were exercised against a local web app. The
+screens have not been looked at on a simulator or a device: the simulator's app
+was signed out, and they were merged on typecheck alone. The real Google
+consent and code exchange have not run end to end either: Google only
+redirects to the registered callback, which is production (or port 3000
+locally), and production only had these routes after merge. Android's handling
+of the return URL has not been seen on a device.
 
 ## Cold start (mobile)
 

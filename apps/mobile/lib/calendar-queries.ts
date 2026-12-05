@@ -53,6 +53,11 @@ const WEB_APP_URL: string =
   (Constants.expoConfig?.extra?.webAppUrl as string | undefined) ||
   PRODUCTION_WEB_APP_URL;
 
+/** The web app's base URL, without a trailing slash. */
+export function webAppBase(): string {
+  return WEB_APP_URL.replace(/\/$/, '');
+}
+
 export const calendarKeys = {
   all: ['calendar'] as const,
   events: (start: string, end: string) =>
@@ -138,9 +143,13 @@ export interface CalendarListResponse {
   calendars: CalendarOption[];
   /** Ids switched off for display; null = never configured. */
   hidden: string[] | null;
+  /** The calendar synced tasks are written to. */
+  selected: string;
+  /** When the last full reconcile ran (ISO), or null. */
+  syncedAt: string | null;
 }
 
-/** Raised when the user hasn't connected Google Calendar (web-only flow). */
+/** Raised when the user hasn't connected Google Calendar. */
 export class CalendarNotConnectedError extends Error {
   constructor() {
     super('not_connected');
@@ -162,14 +171,19 @@ export async function fetchCalendarList(): Promise<CalendarListResponse> {
   const res = await fetch(`${base}/api/calendar/list`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  // 400 here means exactly one thing (no calendar_sync row) and the screen
-  // renders a "connect on web" explanation for it rather than a raw error.
+  // 400 here means exactly one thing (no calendar_sync row) and the screens
+  // render a Connect button for it rather than a raw error.
   if (res.status === 400) throw new CalendarNotConnectedError();
   if (!res.ok) throw new Error(`calendar list fetch failed: ${res.status}`);
   const body = (await res.json()) as Partial<CalendarListResponse>;
+  const raw = body as Partial<CalendarListResponse> & {
+    synced_at?: string | null;
+  };
   return {
-    calendars: body.calendars ?? [],
-    hidden: Array.isArray(body.hidden) ? body.hidden : null,
+    calendars: raw.calendars ?? [],
+    hidden: Array.isArray(raw.hidden) ? raw.hidden : null,
+    selected: typeof raw.selected === 'string' ? raw.selected : 'primary',
+    syncedAt: typeof raw.synced_at === 'string' ? raw.synced_at : null,
   };
 }
 

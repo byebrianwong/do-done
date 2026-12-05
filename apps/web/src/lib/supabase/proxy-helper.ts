@@ -47,6 +47,17 @@ const PUBLIC_PATHS = [
   "/api/calendar/webhook",
   "/api/calendar/events",
   "/api/calendar/list",
+  // Called by the mobile app with a Bearer token and no cookie. Each route
+  // checks the token itself through `authenticateRequest`.
+  "/api/calendar/select",
+  "/api/calendar/sync",
+  "/api/calendar/disconnect",
+  "/api/calendar/suggest-slots",
+  // The phone's connect flow: the start and finish routes (Bearer), and the
+  // Google callback, which the in-app browser reaches without a session. The
+  // callback checks for a session itself on a web-started flow.
+  "/api/calendar/connect/app",
+  "/api/calendar/callback",
   "/api/mcp",
   "/.well-known",
   "/oauth/authorize",
