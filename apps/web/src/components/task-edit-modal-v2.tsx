@@ -48,6 +48,7 @@ import { LocationSection } from "./task-locations";
 import { ProjectIcon } from "@/components/project-icon";
 import { QuickScheduleIcon } from "@/components/phosphor-icon";
 import { playPickPop, usePopOnChange } from "@/lib/happy-motion";
+import { repeatButtonLabel, repeatChoices } from "@/lib/repeat-options";
 
 // ─── Constants ─────────────────────────────────────────────
 
@@ -849,15 +850,21 @@ export function PickerPopover({
    *  `overflow-hidden` clips it. */
   align?: "left" | "right";
 }) {
+  // Esc closes this list and nothing else. The editor's own Esc-to-close
+  // handler is also on `window`, so stopping propagation in the bubble phase
+  // never reached it, and Esc closed the whole editor. Listening in the
+  // capture phase runs first and stops the event there, as the delete
+  // confirmation does.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        e.preventDefault();
         e.stopPropagation();
         onClose();
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
 
   // Date pickers carry a resolved-date hint per row; give them extra room so the
@@ -1415,6 +1422,8 @@ function ScheduleCalendar({
   onPickDate,
   onChangeScheduledTime,
   onChangeDeadlineDate,
+  recurrenceRule,
+  onChangeRecurrenceRule,
 }: {
   scheduledDate: string | null;
   scheduledTime: string | null;
@@ -1423,6 +1432,8 @@ function ScheduleCalendar({
   onPickDate: (date: string) => void;
   onChangeScheduledTime: (v: string | null) => void;
   onChangeDeadlineDate: (v: string | null) => void;
+  recurrenceRule: string | null;
+  onChangeRecurrenceRule: (rule: string | null) => void;
 }) {
   // Near the weekend (Thu–Sat), default to the two-week view so the next
   // week is visible at a glance; otherwise start collapsed to one week.
@@ -1682,6 +1693,10 @@ function ScheduleCalendar({
             onChange={onChangeScheduledTime}
           />
         ) : null}
+        <RepeatField
+          value={recurrenceRule}
+          onChange={onChangeRecurrenceRule}
+        />
         <DeadlineDateField
           value={deadlineDate}
           scheduledDate={scheduledDate}
@@ -2234,6 +2249,115 @@ function DeadlineDateField({
             </button>
           ) : null}
         </div>
+      ) : null}
+    </div>
+  );
+}
+
+function RepeatIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      fill="none"
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+      strokeWidth={2}
+      aria-hidden
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M17 2l4 4-4 4M3 11V9a3 3 0 013-3h15M7 22l-4-4 4-4m14-1v2a3 3 0 01-3 3H3"
+      />
+    </svg>
+  );
+}
+
+/**
+ * How the task repeats. Sits in the schedule's action row with the time and
+ * the deadline, because a repeat is a statement about when.
+ *
+ * The options are `repeatChoices` (`lib/repeat-options.ts`), built on the
+ * shared `RECURRENCE_PRESETS` that mobile's Repeat row uses. Picking one
+ * writes `recurrence_rule` through the editor's autosave like any other field;
+ * "Does not repeat" writes null.
+ *
+ * Opening the list moves focus to the selected row, so a keyboard user can
+ * Tab or Shift-Tab through the choices from where they already are. Escape
+ * closes the list and puts focus back on the button.
+ */
+function RepeatField({
+  value,
+  onChange,
+}: {
+  value: string | null;
+  onChange: (rule: string | null) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement | null>(null);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+  useClickOutside(ref, () => setOpen(false));
+
+  useEffect(() => {
+    if (!open) return;
+    const selected = ref.current?.querySelector<HTMLButtonElement>(
+      '[role="option"][aria-selected="true"]'
+    );
+    selected?.focus();
+  }, [open]);
+
+  const close = useCallback(() => {
+    setOpen(false);
+    buttonRef.current?.focus();
+  }, []);
+
+  const active = !!value;
+  const label = repeatButtonLabel(value);
+  const popRef = usePopOnChange<HTMLButtonElement>(value, playPickPop);
+  const options: PickerOption[] = repeatChoices(value).map((c) => ({
+    key: c.key,
+    code: "",
+    label: c.label,
+    selected: c.selected,
+    onSelect: () => {
+      if (c.rule !== value) onChange(c.rule);
+      close();
+    },
+    accentClass:
+      c.rule === null
+        ? "bg-neutral-300 dark:bg-neutral-700"
+        : "bg-[rgb(var(--dd-accent))]",
+  }));
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        ref={(el) => {
+          buttonRef.current = el;
+          popRef.current = el;
+        }}
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={active ? `Repeats: ${label}` : "Repeat"}
+        title={active ? `Repeats ${label.toLowerCase()}` : "Make this task repeat"}
+        className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors ${
+          active
+            ? "bg-[rgb(var(--dd-accent)/0.1)] text-[rgb(var(--dd-accent-ink))] ring-1 ring-[rgb(var(--dd-accent)/0.25)] hover:bg-[rgb(var(--dd-accent)/0.18)] dark:bg-[rgb(var(--dd-accent)/0.22)] dark:text-[rgb(var(--dd-accent-ink-dark))]"
+            : "bg-neutral-50 text-neutral-500 hover:bg-white hover:ring-1 hover:ring-neutral-200 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800"
+        }`}
+      >
+        <RepeatIcon className="h-3.5 w-3.5" />
+        <span>{label}</span>
+      </button>
+      {open ? (
+        <PickerPopover
+          options={options}
+          onClose={close}
+          ariaLabel="Repeat options"
+          align="right"
+        />
       ) : null}
     </div>
   );
@@ -3251,6 +3375,10 @@ function TaskEditModalBody({
               onPickDate={onPickDate}
               onChangeScheduledTime={(v) => setField("scheduled_time", v)}
               onChangeDeadlineDate={(v) => setField("deadline_date", v)}
+              recurrenceRule={current.recurrence_rule}
+              onChangeRecurrenceRule={(rule) =>
+                setField("recurrence_rule", rule)
+              }
             />
           </div>
 
