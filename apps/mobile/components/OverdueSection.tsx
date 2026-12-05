@@ -18,6 +18,7 @@ import {
 } from '@do-done/shared';
 import type { Task, UpdateTaskInput } from '@do-done/shared';
 import { hapticLight } from '@/lib/haptics';
+import { makeStyles, useLift } from '@/lib/use-theme';
 import { bulkRescheduleTasks, updateTask } from '@/lib/task-queries';
 import { prefersReducedMotion, useRowExit, type RowExit } from '@/lib/use-row-exit';
 import { LinkifiedText } from './LinkifiedText';
@@ -74,6 +75,7 @@ export default function OverdueSection({ tasks }: { tasks: Task[] }) {
 }
 
 function OverdueCard({ tasks }: { tasks: Task[] }) {
+  const styles = useStyles();
   const [collapsed, setCollapsed] = useState(false);
   const [bulkPending, setBulkPending] = useState(false);
   const card = useRowExit(false);
@@ -195,6 +197,8 @@ function OverdueRow({
   onApply: (task: Task, target: Target, row: RowExit) => void;
   disabled: boolean;
 }) {
+  const styles = useStyles();
+  const lift = useLift();
   const exit = useRowExit(false);
   const apply = (target: Target) => {
     if (!disabled) onApply(t, target, exit);
@@ -209,7 +213,7 @@ function OverdueRow({
           <View
             style={[
               styles.dot,
-              { backgroundColor: PRIORITY_CONFIG[t.priority].color },
+              { backgroundColor: lift(PRIORITY_CONFIG[t.priority].color) },
             ]}
           />
           <LinkifiedText text={t.title} style={styles.title} numberOfLines={2} />
@@ -252,6 +256,7 @@ function BulkBtn({
   emphasis?: boolean;
   disabled?: boolean;
 }) {
+  const styles = useStyles();
   return (
     <Pressable
       onPress={onPress}
@@ -284,6 +289,7 @@ function Chip({
   onPress: () => void;
   emphasis?: boolean;
 }) {
+  const styles = useStyles();
   return (
     <Pressable
       onPress={onPress}
@@ -297,100 +303,107 @@ function Chip({
   );
 }
 
-const styles = StyleSheet.create({
-  wrap: {
-    backgroundColor: '#fef2f2',
-    borderColor: '#fecaca',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 12,
-    marginHorizontal: 16,
-    marginBottom: 12,
-    padding: 12,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 6,
-  },
-  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  // The count pill every other section header uses, in this one's red.
-  headerCount: {
-    borderRadius: 999,
-    backgroundColor: '#fee2e2',
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-  },
-  headerCountText: {
-    fontSize: 11,
-    fontWeight: '500',
-    color: '#b91c1c',
-    fontVariant: ['tabular-nums'],
-  },
-  headerCaret: { color: '#b91c1c', fontSize: 10 },
-  // Sentence case at the list's heading size, matching every other section
-  // header. Red stays: this section's whole identity is that it is late.
-  headerTitle: {
-    color: '#b91c1c',
-    fontSize: 14,
-    fontWeight: '600',
-    letterSpacing: -0.1,
-  },
-  bulkRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 8,
-  },
-  bulkRowLabel: {
-    color: '#b91c1c',
-    fontSize: 12,
-    fontWeight: '600',
-    marginRight: 2,
-  },
-  bulkBtn: {
-    borderRadius: 999,
-    paddingVertical: 5,
-    paddingHorizontal: 10,
-  },
-  bulkBtnEmphasis: { backgroundColor: OVERDUE_COLOR },
-  bulkBtnSoft: {
-    backgroundColor: '#fee2e2',
-    borderColor: '#fecaca',
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  bulkBtnBusy: { opacity: 0.5 },
-  bulkLabel: { fontSize: 12, fontWeight: '700' },
-  bulkLabelEmphasis: { color: '#fff' },
-  bulkLabelSoft: { color: '#b91c1c' },
-  // The spacing between rows is padding inside each row rather than a `gap`
-  // on the list, so a row that closes takes its spacing with it.
-  row: {
-    flexDirection: 'column',
-    gap: 6,
-    paddingVertical: 7,
-  },
-  exitShell: { overflow: 'hidden' as const },
-  titleLine: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  dot: { width: 8, height: 8, borderRadius: 4 },
-  title: { fontSize: 14, color: '#111827', flex: 1 },
-  chipRow: { gap: 4, paddingRight: 4 },
-  chip: {
-    backgroundColor: '#fff',
-    borderColor: '#e5e7eb',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 999,
-    paddingVertical: 4,
-    paddingHorizontal: 10,
-  },
-  chipEmphasis: {
-    backgroundColor: '#eef2ff',
-    borderColor: '#c7d2fe',
-  },
-  chipLabel: { fontSize: 12, color: '#374151', fontWeight: '600' },
-  chipLabelEmphasis: { color: '#4338ca' },
+const useStyles = makeStyles((c) => {
+  // The count pill and the soft buttons are one step redder than the card
+  // they sit on (red-100 in light), because `dangerSoft` is the card.
+  const dangerPill = c.dangerSoftStrong;
+  return {
+    wrap: {
+      backgroundColor: c.dangerSoft,
+      borderColor: c.dangerBorder,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderRadius: 12,
+      marginHorizontal: 16,
+      marginBottom: 12,
+      padding: 12,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: 6,
+    },
+    headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    // The count pill every other section header uses, in this one's red.
+    headerCount: {
+      borderRadius: 999,
+      backgroundColor: dangerPill,
+      paddingHorizontal: 6,
+      paddingVertical: 1,
+    },
+    headerCountText: {
+      fontSize: 11,
+      fontWeight: '500',
+      color: c.dangerStrong,
+      fontVariant: ['tabular-nums'],
+    },
+    headerCaret: { color: c.dangerStrong, fontSize: 10 },
+    // Sentence case at the list's heading size, matching every other section
+    // header. Red stays: this section's whole identity is that it is late.
+    headerTitle: {
+      color: c.dangerStrong,
+      fontSize: 14,
+      fontWeight: '600',
+      letterSpacing: -0.1,
+    },
+    bulkRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      marginBottom: 8,
+    },
+    bulkRowLabel: {
+      color: c.dangerStrong,
+      fontSize: 12,
+      fontWeight: '600',
+      marginRight: 2,
+    },
+    bulkBtn: {
+      borderRadius: 999,
+      paddingVertical: 5,
+      paddingHorizontal: 10,
+    },
+    // A fill behind white text, so the overdue red is not lifted on dark: a
+    // lighter red would lose contrast with the label. It equals `dangerFill`.
+    bulkBtnEmphasis: { backgroundColor: OVERDUE_COLOR },
+    bulkBtnSoft: {
+      backgroundColor: dangerPill,
+      borderColor: c.dangerBorder,
+      borderWidth: StyleSheet.hairlineWidth,
+    },
+    bulkBtnBusy: { opacity: 0.5 },
+    bulkLabel: { fontSize: 12, fontWeight: '700' },
+    bulkLabelEmphasis: { color: c.onAccent },
+    bulkLabelSoft: { color: c.dangerStrong },
+    // The spacing between rows is padding inside each row rather than a `gap`
+    // on the list, so a row that closes takes its spacing with it.
+    row: {
+      flexDirection: 'column',
+      gap: 6,
+      paddingVertical: 7,
+    },
+    exitShell: { overflow: 'hidden' as const },
+    titleLine: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    dot: { width: 8, height: 8, borderRadius: 4 },
+    title: { fontSize: 14, color: c.text, flex: 1 },
+    chipRow: { gap: 4, paddingRight: 4 },
+    chip: {
+      backgroundColor: c.surface,
+      borderColor: c.border,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderRadius: 999,
+      paddingVertical: 4,
+      paddingHorizontal: 10,
+    },
+    chipEmphasis: {
+      backgroundColor: c.accentSoft,
+      borderColor: c.accentBorder,
+    },
+    chipLabel: { fontSize: 12, color: c.textSecondary, fontWeight: '600' },
+    chipLabelEmphasis: { color: c.accentText },
+  };
 });

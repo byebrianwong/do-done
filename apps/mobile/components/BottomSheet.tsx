@@ -73,6 +73,7 @@ import {
   shouldDismiss,
 } from '@/lib/sheet-motion';
 import { prefersReducedMotion } from '@/lib/use-row-exit';
+import { makeStyles } from '@/lib/use-theme';
 import { HAPPY_SPRING } from '@do-done/shared';
 import { SHEET_OVERSHOOT_PX, skirtOpacity } from '@/lib/happy-motion';
 
@@ -256,6 +257,7 @@ export function BottomSheet({
   children,
 }: Props) {
   const insets = useSafeAreaInsets();
+  const styles = useStyles();
   const [mounted, setMounted] = useState(visible);
   const onClosedRef = useRef(onClosed);
   onClosedRef.current = onClosed;
@@ -412,12 +414,14 @@ export function useRunAfterDismiss() {
   return { runAfterDismiss, onDismiss };
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   root: { flex: 1, justifyContent: 'flex-end' },
   backdrop: {
     ...StyleSheet.absoluteFillObject,
-    // Opaque: the dimming is `backdropOpacity`. An alpha here would multiply.
-    backgroundColor: '#111827',
+    // Opaque: the dimming is `backdropOpacity`. An alpha here would multiply,
+    // which is why this is not `scrim` (an rgba). The same dark colour the
+    // scrim is made of: gray-900 in light, black in dark.
+    backgroundColor: c.backdrop,
   },
   skirt: {
     position: 'absolute',
@@ -425,11 +429,12 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     height: 2 * SHEET_OVERSHOOT_PX,
-    backgroundColor: '#fff',
+    // Must match the sheet's own colour, or the gap it fills shows as a band.
+    backgroundColor: c.surfaceRaised,
   },
   sheet: {
     flexShrink: 1,
-    backgroundColor: '#fff',
+    backgroundColor: c.surfaceRaised,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
   },
@@ -439,6 +444,6 @@ const styles = StyleSheet.create({
     width: 36,
     height: 4,
     borderRadius: 2,
-    backgroundColor: '#d1d5db',
+    backgroundColor: c.borderStrong,
   },
-});
+}));

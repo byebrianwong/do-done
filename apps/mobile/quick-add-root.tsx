@@ -41,6 +41,7 @@ import {
   supabase,
 } from '@/lib/supabase';
 import { isVoiceLaunch } from '@/lib/quick-add-launch';
+import { makeStyles } from '@/lib/use-theme';
 import QuickAddComposer from '@/components/QuickAddComposer';
 
 function dismiss() {
@@ -49,6 +50,7 @@ function dismiss() {
 
 
 export default function QuickAddRoot() {
+  const styles = useStyles();
   // undefined = still loading the session, null = signed out, Session = signed in
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [projects, setProjects] = useState<Project[] | undefined>(undefined);
@@ -221,36 +223,36 @@ export default function QuickAddRoot() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   // Transparent so the translucent activity reveals the home screen behind it.
   root: { flex: 1, backgroundColor: 'transparent' },
   fill: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'transparent' },
   backdrop: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(17, 24, 39, 0.4)',
+    backgroundColor: c.scrim,
   },
   signinCard: {
     position: 'absolute',
     bottom: 24,
     left: 12,
     right: 12,
-    backgroundColor: '#fff',
+    backgroundColor: c.surfaceRaised,
     borderRadius: 16,
     padding: 18,
     alignItems: 'center',
     gap: 12,
-    shadowColor: '#000',
+    shadowColor: c.shadow,
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.18,
     shadowRadius: 16,
     elevation: 8,
   },
-  signinText: { fontSize: 15, color: '#374151', fontWeight: '500' },
+  signinText: { fontSize: 15, color: c.textSecondary, fontWeight: '500' },
   signinBtn: {
-    backgroundColor: '#6366f1',
+    backgroundColor: c.accentFill,
     borderRadius: 12,
     paddingVertical: 10,
     paddingHorizontal: 20,
   },
-  signinBtnText: { color: '#fff', fontSize: 15, fontWeight: '700' },
-});
+  signinBtnText: { color: c.onAccent, fontSize: 15, fontWeight: '700' },
+}));

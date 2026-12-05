@@ -1,6 +1,8 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+
+import { makeStyles, useColors } from '@/lib/use-theme';
 
 /**
  * One line under a list's title bar saying the calendar fetch failed.
@@ -20,16 +22,18 @@ import { Ionicons } from '@expo/vector-icons';
  * list that is not the thing that failed.
  */
 export default function CalendarEventsNotice({ visible }: { visible: boolean }) {
+  const styles = useStyles();
+  const c = useColors();
   if (!visible) return null;
   return (
     <View style={styles.row}>
-      <Ionicons name="cloud-offline-outline" size={13} color="#6b7280" />
+      <Ionicons name="cloud-offline-outline" size={13} color={c.textTertiary} />
       <Text style={styles.text}>Couldn’t load calendar events</Text>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -38,7 +42,8 @@ const styles = StyleSheet.create({
     paddingTop: 4,
     paddingBottom: 6,
   },
-  // neutral-500 rather than the neutral-400 the app's chrome uses: this is a
-  // sentence you have to read, not a label you skim past.
-  text: { fontSize: 13, color: '#6b7280' },
-});
+  // textTertiary rather than the textFaint the app's chrome uses: this is a
+  // sentence you have to read, not a label you skim past. Not textMuted,
+  // because it sits on the screen's `background`, where gray-500 is under 4.5:1.
+  text: { fontSize: 13, color: c.textTertiary },
+}));

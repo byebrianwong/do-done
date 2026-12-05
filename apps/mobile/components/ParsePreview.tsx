@@ -6,7 +6,7 @@
  */
 
 import React, { useMemo } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, {
   FadeIn,
@@ -14,6 +14,7 @@ import Animated, {
   LinearTransition,
 } from 'react-native-reanimated';
 import { QUICK_ADD_LAYOUT_MS } from '@/lib/quick-add-motion';
+import { makeStyles, useColors, useLift } from '@/lib/use-theme';
 import { parseTaskInput } from '@do-done/task-engine';
 import {
   PRIORITY_CONFIG,
@@ -57,6 +58,11 @@ export default function ParsePreview({
    */
   projects?: readonly ProjectRef[];
 }) {
+  const styles = useStyles();
+  const c = useColors();
+  const lift = useLift();
+  // Recurrence keeps its own cyan so it reads apart from the indigo chips.
+  const repeatColor = c.info;
   const chips = useMemo<ChipSpec[]>(() => {
     const trimmed = text.trim();
     if (!trimmed) return [];
@@ -68,7 +74,7 @@ export default function ParsePreview({
         key: 'project',
         icon: 'folder-outline',
         label: parsed.project,
-        color: '#4338ca',
+        color: c.accentText,
       });
     }
 
@@ -77,7 +83,7 @@ export default function ParsePreview({
         key: 'scheduled',
         icon: 'calendar-outline',
         label: `${dateLabel(parsed.scheduled_date)}${parsed.scheduled_time ? ` ${parsed.scheduled_time}` : ''}`,
-        color: '#4338ca',
+        color: c.accentText,
       });
     }
     if (parsed.deadline_date) {
@@ -85,7 +91,7 @@ export default function ParsePreview({
         key: 'deadline',
         icon: 'flag-outline',
         label: `by ${dateLabel(parsed.deadline_date)}${parsed.deadline_time ? ` ${parsed.deadline_time}` : ''}`,
-        color: '#b45309',
+        color: c.warning,
       });
     }
     if (!omitChipFields && parsed.priority) {
@@ -93,7 +99,7 @@ export default function ParsePreview({
         key: 'pri',
         icon: 'flag',
         label: PRIORITY_CONFIG[parsed.priority].label,
-        color: PRIORITY_COLORS[parsed.priority],
+        color: lift(PRIORITY_COLORS[parsed.priority]),
       });
     }
     if (!omitChipFields && parsed.duration_minutes) {
@@ -101,7 +107,7 @@ export default function ParsePreview({
         key: 'dur',
         icon: 'time-outline',
         label: formatDuration(parsed.duration_minutes),
-        color: '#4338ca',
+        color: c.accentText,
       });
     }
     if (parsed.recurrence_rule) {
@@ -109,7 +115,7 @@ export default function ParsePreview({
         key: 'rec',
         icon: 'repeat',
         label: 'Repeats',
-        color: '#0e7490',
+        color: repeatColor,
       });
     }
     for (const tag of parsed.tags ?? []) {
@@ -117,11 +123,11 @@ export default function ParsePreview({
         key: `tag-${tag}`,
         icon: 'pricetag-outline',
         label: `#${tag}`,
-        color: '#4338ca',
+        color: c.accentText,
       });
     }
     return out;
-  }, [text, omitChipFields, projects]);
+  }, [text, omitChipFields, projects, c, lift, repeatColor]);
 
   if (chips.length === 0) return null;
 
@@ -139,10 +145,10 @@ export default function ParsePreview({
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.row}
       >
-        {chips.map((c) => (
-          <View key={c.key} style={styles.chip}>
-            <Ionicons name={c.icon} size={12} color={c.color} />
-            <Text style={[styles.chipLabel, { color: c.color }]}>{c.label}</Text>
+        {chips.map((chip) => (
+          <View key={chip.key} style={styles.chip}>
+            <Ionicons name={chip.icon} size={12} color={chip.color} />
+            <Text style={[styles.chipLabel, { color: chip.color }]}>{chip.label}</Text>
           </View>
         ))}
       </ScrollView>
@@ -150,7 +156,7 @@ export default function ParsePreview({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   row: {
     gap: 6,
     paddingHorizontal: 4,
@@ -161,7 +167,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: '#eef2ff',
+    backgroundColor: c.accentSoft,
     borderRadius: 999,
     paddingVertical: 4,
     paddingHorizontal: 9,
@@ -170,4 +176,4 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
-});
+}));

@@ -10,6 +10,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { prefersReducedMotion } from '../lib/use-row-exit';
+import { useColors } from '../lib/use-theme';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -68,6 +69,7 @@ export function ComposerActionGlyph({
   idleLabel: string;
   submitLabel: string;
 }) {
+  const c = useColors();
   const progress = useSharedValue(active ? 1 : 0);
 
   useEffect(() => {
@@ -120,7 +122,7 @@ export function ComposerActionGlyph({
       accessibilityLabel={active && armed ? submitLabel : idleLabel}
     >
       <Animated.View style={[styles.layer, plusStyle]}>
-        <Ionicons name="add" size={GLYPH_SIZE} color="#6366f1" />
+        <Ionicons name="add" size={GLYPH_SIZE} color={c.accent} />
       </Animated.View>
       <Animated.View style={[styles.layer, returnStyle]}>
         <Ionicons
@@ -128,7 +130,7 @@ export function ComposerActionGlyph({
           size={GLYPH_SIZE}
           // The placeholder's own grey, so the dim return key and the
           // placeholder beside it read as one empty state.
-          color={armed ? '#6366f1' : '#9ca3af'}
+          color={armed ? c.accent : c.textFaint}
         />
       </Animated.View>
     </AnimatedPressable>

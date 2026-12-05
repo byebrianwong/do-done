@@ -50,6 +50,7 @@ import { useTabBarMinimize } from '@/lib/tab-bar-minimize';
 import { prefersReducedMotion } from '@/lib/use-row-exit';
 import { hapticSelection } from '@/lib/haptics';
 import { usePopOnChange } from '@/lib/use-happy-pop';
+import { makeStyles, useColors } from '@/lib/use-theme';
 
 /**
  * A tab's badge. Bumps when its number changes, so a task triaged out of the
@@ -58,6 +59,7 @@ import { usePopOnChange } from '@/lib/use-happy-pop';
  */
 function TabBadge({ value, style }: { value: string; style?: StyleProp<ViewStyle> }) {
   const popStyle = usePopOnChange(value, 'count');
+  const styles = useStyles();
   return (
     <Animated.View style={[styles.badge, style, popStyle]} pointerEvents="none">
       <Text style={styles.badgeText} numberOfLines={1} allowFontScaling={false}>
@@ -82,12 +84,6 @@ import {
   rippleOpacity,
   rippleScale,
 } from '@/lib/tab-press-motion';
-
-const ACTIVE_TINT = '#6366f1';
-const INACTIVE_TINT = '#9ca3af';
-
-/** The ripple's colour. Its alpha is animated, so this one is opaque. */
-const RIPPLE_TINT = '#6366f1';
 
 /**
  * How far the tap target reaches past the row it is drawn in.
@@ -143,10 +139,12 @@ function TabBarItem({
   // by returning 0 at *both* ends.
   const ripple = useSharedValue(1);
   const pop = useSharedValue(1);
+  const styles = useStyles();
+  const c = useColors();
 
   const color = focused
-    ? options.tabBarActiveTintColor ?? ACTIVE_TINT
-    : options.tabBarInactiveTintColor ?? INACTIVE_TINT;
+    ? options.tabBarActiveTintColor ?? c.accent
+    : options.tabBarInactiveTintColor ?? c.textFaint;
 
   const handlePressIn = useCallback(() => {
     // Reduce Motion gets the `pressed` opacity below instead. The rule the app
@@ -246,6 +244,7 @@ export default function MinimizingTabBar({
   insets,
 }: BottomTabBarProps) {
   const minimize = useTabBarMinimize();
+  const styles = useStyles();
   // The bar is only ever rendered inside the provider; the fallback exists so
   // the hooks below are unconditional rather than to stand in for anything.
   const fallback = useSharedValue(0);
@@ -323,7 +322,7 @@ export default function MinimizingTabBar({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   badge: {
     position: 'absolute',
     top: -4,
@@ -332,12 +331,12 @@ const styles = StyleSheet.create({
     height: 16,
     borderRadius: 8,
     paddingHorizontal: 4,
-    backgroundColor: '#6366f1',
+    backgroundColor: c.accentFill,
     alignItems: 'center',
     justifyContent: 'center',
   },
   badgeText: {
-    color: '#ffffff',
+    color: c.onAccent,
     fontSize: 10,
     fontWeight: '700',
     lineHeight: 13,
@@ -348,9 +347,9 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: '#fff',
+    backgroundColor: c.surface,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#e5e7eb',
+    borderTopColor: c.border,
     // The labels are cut off by the shrinking row rather than laid out again,
     // which is what keeps the sweep to one animating height and no text
     // re-measurement. `tabLabelOpacity` has them gone before the clip reaches
@@ -381,7 +380,9 @@ const styles = StyleSheet.create({
     width: TAB_RIPPLE_SIZE,
     height: TAB_RIPPLE_SIZE,
     borderRadius: TAB_RIPPLE_SIZE / 2,
-    backgroundColor: RIPPLE_TINT,
+    // Opaque, because the ripple's alpha is animated. `accent`, so on dark it
+    // is the lifted indigo the active tab is drawn in.
+    backgroundColor: c.accent,
   },
   label: {
     fontSize: 11,
@@ -389,4 +390,4 @@ const styles = StyleSheet.create({
     lineHeight: 13,
     marginTop: 2,
   },
-});
+}));

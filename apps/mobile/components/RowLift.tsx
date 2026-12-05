@@ -1,9 +1,10 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 import Animated, { interpolate, useAnimatedStyle } from 'react-native-reanimated';
 import { useOnCellActiveAnimation } from 'react-native-draggable-flatlist';
 
 import { prefersReducedMotion } from '@/lib/use-row-exit';
+import { makeStyles, useColors } from '@/lib/use-theme';
 
 /**
  * The lift a task row gets when it is picked up to drag.
@@ -35,6 +36,8 @@ export function RowLift({
     animationConfig: LIFT_SPRING,
   });
   const reduce = prefersReducedMotion();
+  const styles = useStyles();
+  const shadow = useColors().shadow;
 
   const style = useAnimatedStyle(() => {
     if (reduce) return {};
@@ -42,13 +45,13 @@ export function RowLift({
     const lifted = p > 0.01;
     return {
       transform: [{ scale: interpolate(p, [0, 1], [1, LIFT_SCALE]) }],
-      shadowColor: '#111827',
+      shadowColor: shadow,
       shadowOpacity: p * 0.16,
       shadowRadius: 10,
       shadowOffset: { width: 0, height: 4 },
       elevation: lifted ? 6 : 0,
     };
-  }, [reduce]);
+  }, [reduce, shadow]);
 
   if (reduce) {
     return <View style={isActive ? styles.activeStatic : undefined}>{children}</View>;
@@ -56,6 +59,6 @@ export function RowLift({
   return <Animated.View style={style}>{children}</Animated.View>;
 }
 
-const styles = StyleSheet.create({
-  activeStatic: { opacity: 0.9, backgroundColor: '#f1f5f9' },
-});
+const useStyles = makeStyles((c) => ({
+  activeStatic: { opacity: 0.9, backgroundColor: c.fill },
+}));

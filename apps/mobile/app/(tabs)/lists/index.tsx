@@ -4,7 +4,6 @@ import {
   Text,
   Platform,
   Pressable,
-  StyleSheet,
   FlatList,
   RefreshControl,
 } from 'react-native';
@@ -26,6 +25,7 @@ import { useTabBarScrollSync } from '@/lib/tab-bar-minimize';
 import { usePullToRefresh, useRefreshOnFocus } from '@/lib/query-client';
 import { useScreenActive } from '@/lib/screen-activity';
 import { useListLoadState } from '@/lib/list-load-state';
+import { makeStyles, useColors, useLift } from '@/lib/use-theme';
 import {
   RESUME_HOLD_MAX_MS,
   hasResumeTried,
@@ -52,6 +52,9 @@ import { ProjectIcon } from '@/components/ProjectIcon';
 import QuickAddButton from '@/components/QuickAddButton';
 
 export default function ListsScreen() {
+  const styles = useStyles();
+  const c = useColors();
+  const lift = useLift();
   // Off view, its lists go inactive rather than refetching on every write.
   // See lib/screen-activity.ts.
   const active = useScreenActive();
@@ -207,8 +210,8 @@ export default function ListsScreen() {
         style={({ pressed }) => [styles.row, pressed && styles.pressed]}
         accessibilityRole="button"
       >
-        <View style={[styles.ring, { backgroundColor: '#6366f1' }]}>
-          <Ionicons name="cart" size={14} color="#ffffff" />
+        <View style={[styles.ring, { backgroundColor: c.accentFill }]}>
+          <Ionicons name="cart" size={14} color={c.onAccent} />
         </View>
         <View style={styles.info}>
           <Text style={styles.name}>{ALL_SHOPPING_NAME}</Text>
@@ -216,7 +219,7 @@ export default function ListsScreen() {
             {listSubline(allShoppingCounts(lists, counts ?? new Map()))}
           </Text>
         </View>
-        <Ionicons name="chevron-forward" size={18} color="#d1d5db" />
+        <Ionicons name="chevron-forward" size={18} color={c.borderStrong} />
       </Pressable>
     ) : null;
 
@@ -247,8 +250,8 @@ export default function ListsScreen() {
         }
         style={({ pressed }) => [styles.row, pressed && styles.pressed]}
       >
-        <View style={[styles.ring, { backgroundColor: item.color }]}>
-          <ProjectIcon icon={item.icon} size={13} color="#ffffff" />
+        <View style={[styles.ring, { backgroundColor: lift(item.color) }]}>
+          <ProjectIcon icon={item.icon} size={13} color={c.onAccent} />
         </View>
         <View style={styles.info}>
           <Text style={styles.name}>{item.name}</Text>
@@ -257,7 +260,7 @@ export default function ListsScreen() {
             {listSubline(count, { shopping: isShoppingList(item) })}
           </Text>
         </View>
-        <Ionicons name="chevron-forward" size={18} color="#d1d5db" />
+        <Ionicons name="chevron-forward" size={18} color={c.borderStrong} />
       </Pressable>
     );
   };
@@ -287,7 +290,7 @@ export default function ListsScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            tintColor="#6366f1"
+            tintColor={c.accent}
           />
         }
         ListEmptyComponent={
@@ -333,8 +336,8 @@ export default function ListsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f3f4f6' },
+const useStyles = makeStyles((c) => ({
+  container: { flex: 1, backgroundColor: c.background },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -343,13 +346,13 @@ const styles = StyleSheet.create({
     paddingBottom: 4,
   },
   titleSlot: { height: 36, justifyContent: 'center' },
-  topTitle: { fontSize: 22, fontWeight: '700', color: '#111827' },
+  topTitle: { fontSize: 22, fontWeight: '700', color: c.text },
   listContent: { paddingTop: 8 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: '#ffffff',
+    backgroundColor: c.surface,
     marginHorizontal: 12,
     marginBottom: 8,
     paddingHorizontal: 14,
@@ -365,15 +368,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   info: { flex: 1, gap: 2 },
-  name: { fontSize: 15, fontWeight: '600', color: '#111827' },
-  sub: { fontSize: 12, color: '#6b7280' },
+  name: { fontSize: 15, fontWeight: '600', color: c.text },
+  sub: { fontSize: 12, color: c.textMuted },
   empty: { alignItems: 'center', paddingTop: 64, paddingHorizontal: 32 },
-  emptyText: { fontSize: 15, fontWeight: '600', color: '#6b7280' },
+  // On the screen's background, so textTertiary rather than textMuted.
+  emptyText: { fontSize: 15, fontWeight: '600', color: c.textTertiary },
   emptyHint: {
     marginTop: 6,
     fontSize: 13,
-    color: '#9ca3af',
+    color: c.textFaint,
     textAlign: 'center',
     lineHeight: 19,
   },
-});
+}));

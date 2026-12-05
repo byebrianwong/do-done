@@ -2,7 +2,6 @@ import React, { useCallback, useMemo, useState } from 'react';
 import {
   Pressable,
   RefreshControl,
-  StyleSheet,
   Text,
   View,
 } from 'react-native';
@@ -36,11 +35,15 @@ import { saveResume } from '@/lib/tab-resume';
 import { useResumeArrival } from '@/lib/use-resume-arrival';
 import { useDisplayConfig } from '@/lib/use-display-config';
 import { useListLoadState } from '@/lib/list-load-state';
+import { makeStyles, useColors, useLift } from '@/lib/use-theme';
 import type { Task } from '@do-done/shared';
 import { ProjectIcon } from '@/components/ProjectIcon';
 import { openProjectForm } from '@/components/ProjectFormSheet';
 
 export default function ProjectDetailScreen() {
+  const styles = useStyles();
+  const c = useColors();
+  const lift = useLift();
   // Off view, its lists go inactive rather than refetching on every write.
   // See lib/screen-activity.ts.
   const active = useScreenActive();
@@ -97,10 +100,10 @@ export default function ProjectDetailScreen() {
       <RefreshControl
         refreshing={refreshing}
         onRefresh={onRefresh}
-        tintColor="#6366f1"
+        tintColor={c.accent}
       />
     ),
-    [refreshing, onRefresh]
+    [refreshing, onRefresh, c]
   );
   const emptyState = useMemo(
     () =>
@@ -114,7 +117,7 @@ export default function ProjectDetailScreen() {
           <Text style={styles.emptyHint}>Tap + to add one.</Text>
         </View>
       ),
-    [loadState.showSkeleton, loadState.showError, refetch]
+    [loadState.showSkeleton, loadState.showError, refetch, styles]
   );
 
   const title = project?.name ?? 'Project';
@@ -127,10 +130,17 @@ export default function ProjectDetailScreen() {
           headerTitle: () => (
             <View style={styles.headerTitle}>
               {project?.icon ? (
-                <ProjectIcon icon={project.icon} size={17} color={project.color} />
+                <ProjectIcon
+                  icon={project.icon}
+                  size={17}
+                  color={lift(project.color)}
+                />
               ) : project ? (
                 <View
-                  style={[styles.headerDot, { backgroundColor: project.color }]}
+                  style={[
+                    styles.headerDot,
+                    { backgroundColor: lift(project.color) },
+                  ]}
                 />
               ) : null}
               <Text style={styles.headerText}>{title}</Text>
@@ -143,7 +153,7 @@ export default function ProjectDetailScreen() {
                 hitSlop={8}
                 style={styles.iconBtn}
               >
-                <Ionicons name="options-outline" size={22} color="#6366f1" />
+                <Ionicons name="options-outline" size={22} color={c.accent} />
                 {!isDefault ? <View style={styles.activeDot} /> : null}
               </Pressable>
               {/* A project's name, colour and icon were only settable at the
@@ -220,12 +230,12 @@ export default function ProjectDetailScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f3f4f6' },
+const useStyles = makeStyles((c) => ({
+  container: { flex: 1, backgroundColor: c.background },
   headerTitle: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   headerIcon: { fontSize: 16 },
   headerDot: { width: 12, height: 12, borderRadius: 6 },
-  headerText: { fontSize: 17, fontWeight: '700', color: '#111827' },
+  headerText: { fontSize: 17, fontWeight: '700', color: c.text },
   listContent: { paddingBottom: 96, flexGrow: 1 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   iconBtn: { padding: 4 },
@@ -236,9 +246,10 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 4,
-    backgroundColor: '#6366f1',
+    backgroundColor: c.accent,
   },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: 80 },
-  emptyText: { fontSize: 16, color: '#6b7280', fontWeight: '600' },
-  emptyHint: { fontSize: 13, color: '#9ca3af', marginTop: 4 },
-});
+  // On the screen's background, so textTertiary rather than textMuted.
+  emptyText: { fontSize: 16, color: c.textTertiary, fontWeight: '600' },
+  emptyHint: { fontSize: 13, color: c.textFaint, marginTop: 4 },
+}));

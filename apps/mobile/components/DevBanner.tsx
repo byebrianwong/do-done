@@ -30,6 +30,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     zIndex: 9999,
   },
+  // A dark pill in both schemes, so its colours stay literal.
   pill: {
     backgroundColor: "rgba(17, 24, 39, 0.85)",
     paddingHorizontal: 10,
