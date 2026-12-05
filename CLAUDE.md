@@ -5602,6 +5602,12 @@ The flow, in `lib/google-sign-in.ts`:
   (Dashboard → Authentication → URL Configuration → Redirect URLs). If it is
   not, Supabase silently sends the browser to the Site URL instead, and the
   sheet never returns to the app.
+- **Google's OAuth client must list Supabase's callback.** Supabase sends
+  Google `https://qvglgxixiwoolsxnmsag.supabase.co/auth/v1/callback` as the
+  redirect URI, for the phone and the web alike. If that URL is not under
+  Authorized redirect URIs in Google Cloud Console, Google stops on
+  "Error 400: redirect_uri_mismatch" before any account is chosen. This was
+  the state when mobile sign-in was added.
 - **`app/+native-intent.tsx` rewrites the callback to `/`.** On Android the
   redirect also arrives as an ordinary deep link, and there is no route by that
   name.
