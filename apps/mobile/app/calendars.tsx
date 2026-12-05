@@ -19,7 +19,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Stack } from 'expo-router';
+import { Stack, router } from 'expo-router';
 import {
   MAX_DISPLAY_CALENDARS,
   isCalendarVisible,
@@ -100,7 +100,11 @@ export default function CalendarsScreen() {
           <Message
             icon="calendar-outline"
             title="Calendar not connected"
-            body="Connect Google Calendar from the DoDone web app. Once it's connected, your calendars will be listed here."
+            body="Connect Google Calendar first. Once it's connected, your calendars will be listed here."
+            action={{
+              label: 'Connect Google Calendar',
+              onPress: () => router.replace('/google-calendar' as never),
+            }}
           />
         ) : isLoading || !visibleIds ? (
           <View style={styles.centered}>

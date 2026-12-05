@@ -21,7 +21,11 @@ import {
 import { getUserPrefsApi, supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth-context';
 import { queryClient } from '@/lib/query-client';
-import { calendarKeys } from '@/lib/calendar-queries';
+import {
+  CalendarNotConnectedError,
+  calendarKeys,
+  useCalendarList,
+} from '@/lib/calendar-queries';
 import { describeNoUpdate } from '@/lib/update-check';
 import { canPreviewPullRequests, prFromChannel } from '@/lib/pr-preview';
 import { hasWatchApp } from '@/modules/dodone-wear';
@@ -165,6 +169,16 @@ export default function SettingsScreen() {
     }
   }
 
+  // The connection state, for the Google Calendar row. Nothing is shown
+  // while it loads or when it could not be read, rather than a guess.
+  const calendarList = useCalendarList();
+  const calendarStatus =
+    calendarList.error instanceof CalendarNotConnectedError
+      ? 'Not connected'
+      : calendarList.data
+        ? 'Connected'
+        : undefined;
+
   const version = Constants.expoConfig?.version ?? '1.0.0';
   const sha =
     (Constants.expoConfig?.extra?.git as { sha?: string } | undefined)?.sha ??
@@ -280,13 +294,8 @@ export default function SettingsScreen() {
         <SettingsRow
           icon="calendar-outline"
           label="Google Calendar"
-          value="Connect on web"
-          onPress={() =>
-            Alert.alert(
-              'Google Calendar',
-              'Connect your calendar from the DoDone web app. Once connected, scheduled tasks stay in sync and your calendar events show up in Today and Upcoming here.'
-            )
-          }
+          value={calendarStatus}
+          onPress={() => router.push('/google-calendar' as never)}
         />
         <View style={styles.row}>
           <Ionicons

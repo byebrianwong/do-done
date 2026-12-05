@@ -331,6 +331,10 @@ function RootLayoutNav() {
           options={{ title: 'Calendars to show' }}
         />
         <Stack.Screen
+          name="google-calendar"
+          options={{ title: 'Google Calendar' }}
+        />
+        <Stack.Screen
           name="status-sync"
           options={{ title: 'Status and schedule' }}
         />

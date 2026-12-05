@@ -95,6 +95,7 @@ import { BottomSheet, useRunAfterDismiss } from "./BottomSheet";
 import { LocationReminderSheet } from "./LocationReminderSheet";
 import { LinkifiedText } from "./LinkifiedText";
 import { AttachmentsSection } from "./TaskAttachments";
+import { FindTimeSheet, type SlotPick } from "./FindTimeSheet";
 import {
   Gesture,
   GestureDetector,
@@ -942,6 +943,7 @@ function ScheduleCalendarImpl({
   onPickDate,
   onChangeScheduledTime,
   onRangeChange,
+  onFindTime,
 }: {
   scheduledDate: string | null;
   /** Time of day for the chosen date. Omitted by callers that don't offer one
@@ -958,6 +960,8 @@ function ScheduleCalendarImpl({
    * (e.g. quick-add) can omit it.
    */
   onRangeChange?: (startDate: string, endDate: string) => void;
+  /** Opens "Find a time". Omitted by quick-add, which hides the chip. */
+  onFindTime?: () => void;
 }) {
   // View modes:
   //   "strip"  — the compact 1- or 2-week horizontal glance (default)
@@ -1268,6 +1272,18 @@ function ScheduleCalendarImpl({
         <Pressable onPress={openMonth} style={styles.monthChip}>
           <Text style={styles.monthChipText}>📅 Full calendar</Text>
         </Pressable>
+        {/* Picks a day and a time together, so it sits with the controls
+            that pick each of them on their own. */}
+        {onFindTime ? (
+          <Pressable
+            onPress={onFindTime}
+            style={styles.monthChip}
+            accessibilityRole="button"
+            accessibilityLabel="Find a time"
+          >
+            <Text style={styles.monthChipText}>✨ Find a time</Text>
+          </Pressable>
+        ) : null}
         {/* A time of day is only meaningful once there's a day to hang it off,
             so it appears with the date rather than standing empty — and here,
             beside the two ways of reaching further out, rather than under a
@@ -2555,7 +2571,12 @@ function KeyboardLift({ children }: { children: React.ReactNode }) {
  * `measureLayout` against the body fails for anything that is not inside it.
  */
 function revealFocusedField(
-  scroll: React.ComponentRef<typeof Reanimated.ScrollView> | null,
+  // Typed by what is used. `React.ComponentRef<typeof Reanimated.ScrollView>`
+  // resolves to `never` with the current Reanimated types, which made the
+  // `scrollTo` call below a type error.
+  scroll: {
+    scrollTo: (options: { y: number; animated?: boolean }) => void;
+  } | null,
   scrollOffset: SharedValue<number>,
   reduceMotion: boolean
 ) {
@@ -2925,8 +2946,22 @@ function Inner({
   const [statusPickerOpen, setStatusPickerOpen] = useState(false);
   const [locationSheetOpen, setLocationSheetOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [findTimeOpen, setFindTimeOpen] = useState(false);
 
   // Stable handlers for the memoised fields below.
+  const openFindTime = useCallback(() => setFindTimeOpen(true), []);
+  // A picked slot goes through `setField`, like every other edit here, so it
+  // reaches the server through the editor's own autosave. Writing it with
+  // `updateTask` instead would race that autosave, which holds the row as the
+  // editor last saw it.
+  const pickSlot = useCallback(
+    (p: SlotPick) => {
+      setField("scheduled_date", p.scheduled_date);
+      setField("scheduled_time", p.scheduled_time);
+      setField("duration_minutes", p.duration_minutes);
+    },
+    [setField]
+  );
   const openEstimatePicker = useCallback(() => setEstPickerOpen(true), []);
   const openStatusPicker = useCallback(() => setStatusPickerOpen(true), []);
   const onChangeNotes = useCallback(
@@ -3216,6 +3251,7 @@ function Inner({
             onPickDate={onPickDate}
             onChangeScheduledTime={onChangeScheduledTime}
             onRangeChange={fetchRange}
+            onFindTime={openFindTime}
           />
         </Reanimated.View>
 
@@ -3345,6 +3381,14 @@ function Inner({
           onSelect={(id) => setField("project_id", id)}
           onClose={() => setProjectPickerOpen(false)}
           onCreate={handleProjectCreate}
+        />
+
+        <FindTimeSheet
+          visible={findTimeOpen}
+          taskId={current.id}
+          durationMinutes={current.duration_minutes}
+          onPick={pickSlot}
+          onClose={() => setFindTimeOpen(false)}
         />
 
         {bodyReady ? (

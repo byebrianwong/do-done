@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { createServerSupabase } from "@/lib/supabase/server";
+import { authenticateRequest } from "@/lib/api-auth";
 import { TasksApi } from "@do-done/api-client";
-import { zonedClockToUtc } from "@do-done/shared";
+import { wallClockInZone, zonedClockToUtc } from "@do-done/shared";
 import { calendarClientFor } from "@/lib/google-calendar";
 import type { calendar_v3 } from "googleapis";
 
@@ -55,13 +55,12 @@ function todayInZone(timeZone: string): CalDay {
 }
 
 export async function POST(request: NextRequest) {
-  const supabase = await createServerSupabase();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) {
+  // Cookie session on web, `Authorization: Bearer` from the mobile app.
+  const { supabase, userId } = await authenticateRequest(request);
+  if (!supabase || !userId) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
+  const user = { id: userId };
 
   const body = (await request.json()) as SuggestRequest;
   const tasks = new TasksApi(supabase, user.id);
@@ -215,8 +214,16 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  // Each slot also carries its wall-clock day and time in the user's zone.
+  // A task stores `scheduled_date`/`scheduled_time` as wall-clock values in
+  // that zone, so the client applies these as they are rather than reading
+  // `start` in whatever zone the device happens to be in.
   return NextResponse.json({
     duration_minutes: durationMinutes,
-    slots,
+    time_zone: timeZone,
+    slots: slots.map((s) => ({
+      ...s,
+      ...wallClockInZone(new Date(s.start), timeZone),
+    })),
   });
 }
