@@ -17,7 +17,9 @@ import {
   hydrateViewModes,
   modeChangeCause,
   resetViewModes,
+  setAgendaLayout,
   setAgendaMode,
+  toggleAgendaLayout,
   setTasksMode,
   toggleAgendaMode,
   toggleTasksMode,
@@ -28,6 +30,7 @@ import {
 // to survive a relaunch anyway.
 const AGENDA = 'nav:mode:agenda';
 const TASKS = 'nav:mode:tasks';
+const LAYOUT = 'nav:layout:agenda';
 
 describe('view modes', () => {
   beforeEach(() => {
@@ -101,5 +104,40 @@ describe('view modes', () => {
     await hydrateViewModes();
     expect(modeChangeCause('agenda')).toBe('set');
   });
-});
 
+  describe('agenda layout', () => {
+    it('toggles between list and timeline and persists it', () => {
+      toggleAgendaLayout();
+      expect(store.get(LAYOUT)).toBe('timeline');
+      toggleAgendaLayout();
+      expect(store.get(LAYOUT)).toBe('list');
+    });
+
+    it('crossfades: a layout change is recorded as a swap on the agenda tab', () => {
+      setAgendaMode('upcoming');
+      expect(modeChangeCause('agenda')).toBe('set');
+      setAgendaLayout('timeline');
+      expect(modeChangeCause('agenda')).toBe('swap');
+    });
+
+    it('leaves the mode alone, so the swap still means Today ⟷ Upcoming', () => {
+      setAgendaLayout('timeline');
+      toggleAgendaMode();
+      expect(store.get(AGENDA)).toBe('upcoming');
+      expect(store.get(LAYOUT)).toBe('timeline');
+    });
+
+    it('restores the layout even when a deep link set the mode first', async () => {
+      // `dodone://upcoming` says which half, not how to draw it.
+      store.set(LAYOUT, 'timeline');
+      store.set(AGENDA, 'today');
+      const restoring = hydrateViewModes();
+      setAgendaMode('upcoming');
+      await restoring;
+      toggleAgendaLayout();
+      expect(store.get(LAYOUT)).toBe('list');
+      toggleAgendaMode();
+      expect(store.get(AGENDA)).toBe('today');
+    });
+  });
+});

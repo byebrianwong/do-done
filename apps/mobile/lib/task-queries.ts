@@ -13,7 +13,7 @@
  * directly.
  */
 
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import {
   UNDO_TOAST_TTL_MS,
   addDaysLocalISO,
@@ -57,6 +57,13 @@ export const taskKeys = {
   // "Everything" lives under lists() so a completion optimistically drops the
   // row from it too (same as today/inbox/project).
   everything: () => [...taskKeys.lists(), 'all'] as const,
+  /**
+   * The open tasks scheduled or with a deadline on one day, for the Agenda
+   * timeline. One cache per day, so a day already seen draws at once when the
+   * timeline is swiped back to it. Under lists() for the same reason as the
+   * others: the optimistic sweeps patch it.
+   */
+  day: (day: string) => [...taskKeys.lists(), 'day', day] as const,
   completed: () => [...taskKeys.all, 'completed'] as const,
   search: (q: string) => [...taskKeys.all, 'search', q] as const,
   // A tag list holds finished tasks too (the view's Display menu decides
@@ -203,6 +210,44 @@ export function useAllTasks(opts: ScreenQueryOptions = {}) {
     queryKey: taskKeys.everything(),
     queryFn: () => fetchTasks({ limit: 500, offset: 0 }),
   });
+}
+
+async function fetchDayTasks(day: string): Promise<Task[]> {
+  const api = await getTasksApi();
+  const { data, error } = await api.getDatedBetween(day, day);
+  if (error) throw error;
+  return data ?? [];
+}
+
+/**
+ * The open tasks on each of `days`, one query per day.
+ *
+ * A day-based view must not pick its rows out of `useAllTasks`: that is the
+ * first 500 rows in task order, done ones included, so a dated task past the
+ * cutoff would be missing from its own day. `getDatedBetween` asks for the day
+ * itself. Returns the per-day results in the order of `days`.
+ */
+export function useDayTasks(days: readonly string[], opts: ScreenQueryOptions = {}) {
+  return useQueries({
+    queries: days.map((day) => ({
+      ...opts,
+      queryKey: taskKeys.day(day),
+      queryFn: () => fetchDayTasks(day),
+    })),
+  });
+}
+
+/**
+ * Warm the cache for days just off screen, so a swipe to them draws at once.
+ * A no-op for a day whose cache is still fresh.
+ */
+export function prefetchDayTasks(days: readonly string[]): void {
+  for (const day of days) {
+    void queryClient.prefetchQuery({
+      queryKey: taskKeys.day(day),
+      queryFn: () => fetchDayTasks(day),
+    });
+  }
 }
 
 /** Full-text task search; disabled until the query is non-empty. */

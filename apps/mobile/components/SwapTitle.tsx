@@ -137,17 +137,25 @@ const useStyles = makeStyles((c) => ({
 /**
  * The Agenda tab's title. Reads the mode itself so each of the two views it
  * fronts stays a one-line change from what it was.
+ *
+ * On the timeline the same two halves are named for their range: "Day" and
+ * "3 days". "Today" would be wrong there as soon as the day view is swiped to
+ * another day, and the date row under the title already says which days.
  */
 export function AgendaTitle() {
-  const { agenda } = useViewMode();
-  // The view this title sits in, not the store: see `useShownMode`.
-  const today = (useShownMode() ?? agenda) === 'today';
+  const { agenda, agendaLayout } = useViewMode();
+  // The view this title sits in, not the store: see `useShownMode`. The agenda
+  // tab's shown mode is the agenda mode, with `:timeline` on the timeline.
+  const shown = useShownMode() ?? (agendaLayout === 'timeline' ? `${agenda}:timeline` : agenda);
+  const today = shown.startsWith('today');
+  const timeline = shown.endsWith(':timeline');
+  const names = timeline ? (['Day', '3 days'] as const) : (['Today', 'Upcoming'] as const);
   return (
     <SwapTitle
       tab="agenda"
-      label={today ? 'Today' : 'Upcoming'}
+      label={today ? names[0] : names[1]}
       flipped={!today}
-      swapsTo={today ? 'Upcoming' : 'Today'}
+      swapsTo={today ? names[1] : names[0]}
       onSwap={toggleAgendaMode}
     />
   );
