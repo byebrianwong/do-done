@@ -19,9 +19,11 @@
  */
 
 import React, { memo } from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { Text } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { PHOSPHOR_VIEW_BOX, parseProjectIcon } from '@do-done/shared';
+
+import { makeStyles, useColors } from '@/lib/use-theme';
 
 /**
  * Memoised because the icon picker draws hundreds of these, and its props are
@@ -34,9 +36,15 @@ export const ProjectIcon = memo(function ProjectIcon({
 }: {
   icon?: string | null;
   size?: number;
-  /** The colour a *drawn* icon takes. Emoji ignore it — they have their own. */
+  /**
+   * The colour a *drawn* icon takes. Emoji ignore it — they have their own.
+   * Drawn as given: a caller showing a project's colour lifts it first, and the
+   * icon picker passes the raw colour on purpose.
+   */
   color?: string;
 }) {
+  const styles = useStyles();
+  const c = useColors();
   const parsed = parseProjectIcon(icon);
   if (parsed.kind === 'none') return null;
 
@@ -49,7 +57,7 @@ export const ProjectIcon = memo(function ProjectIcon({
   }
 
   const { paths, weight } = parsed;
-  const fill = color ?? '#111827';
+  const fill = color ?? c.text;
   return (
     <Svg width={size} height={size} viewBox={PHOSPHOR_VIEW_BOX}>
       {weight === 'duotone' ? (
@@ -66,6 +74,6 @@ export const ProjectIcon = memo(function ProjectIcon({
   );
 });
 
-const styles = StyleSheet.create({
-  glyph: { color: '#111827' },
-});
+const useStyles = makeStyles((c) => ({
+  glyph: { color: c.text },
+}));

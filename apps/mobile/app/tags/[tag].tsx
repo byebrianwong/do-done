@@ -2,7 +2,6 @@ import React, { useCallback, useMemo, useState } from 'react';
 import {
   Pressable,
   RefreshControl,
-  StyleSheet,
   Text,
   View,
 } from 'react-native';
@@ -27,6 +26,7 @@ import {
 import { useRefreshOnFocus, usePullToRefresh } from '@/lib/query-client';
 import { useDisplayConfig } from '@/lib/use-display-config';
 import { useListLoadState } from '@/lib/list-load-state';
+import { makeStyles, useColors } from '@/lib/use-theme';
 
 /**
  * Every task carrying one tag.
@@ -40,6 +40,8 @@ import { useListLoadState } from '@/lib/list-load-state';
  * time a new tag was coined.
  */
 export default function TagDetailScreen() {
+  const styles = useStyles();
+  const c = useColors();
   // Expo Router hands back the raw segment, still percent-encoded.
   const { tag: raw } = useLocalSearchParams<{ tag: string }>();
   const tag = decodeTagParam(raw ?? '');
@@ -75,10 +77,10 @@ export default function TagDetailScreen() {
       <RefreshControl
         refreshing={refreshing}
         onRefresh={onRefresh}
-        tintColor="#6366f1"
+        tintColor={c.accent}
       />
     ),
-    [refreshing, onRefresh]
+    [refreshing, onRefresh, c]
   );
   const emptyState = useMemo(
     () =>
@@ -94,7 +96,7 @@ export default function TagDetailScreen() {
           </Text>
         </View>
       ),
-    [loadState.showSkeleton, loadState.showError, refetch, tag]
+    [loadState.showSkeleton, loadState.showError, refetch, tag, styles]
   );
 
   return (
@@ -109,7 +111,7 @@ export default function TagDetailScreen() {
                 hitSlop={8}
                 style={styles.iconBtn}
               >
-                <Ionicons name="options-outline" size={22} color="#6366f1" />
+                <Ionicons name="options-outline" size={22} color={c.accent} />
                 {!isDefault ? <View style={styles.activeDot} /> : null}
               </Pressable>
               <ListActionsMenu />
@@ -155,8 +157,8 @@ export default function TagDetailScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f3f4f6' },
+const useStyles = makeStyles((c) => ({
+  container: { flex: 1, backgroundColor: c.background },
   listContent: { paddingBottom: 40, flexGrow: 1 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   iconBtn: { padding: 4 },
@@ -167,7 +169,7 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 4,
-    backgroundColor: '#6366f1',
+    backgroundColor: c.accent,
   },
   empty: {
     flex: 1,
@@ -175,6 +177,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingTop: 80,
   },
-  emptyText: { fontSize: 16, color: '#6b7280', fontWeight: '600' },
-  emptyHint: { fontSize: 13, color: '#9ca3af', marginTop: 4 },
-});
+  emptyText: { fontSize: 16, color: c.textTertiary, fontWeight: '600' },
+  emptyHint: { fontSize: 13, color: c.textFaint, marginTop: 4 },
+}));

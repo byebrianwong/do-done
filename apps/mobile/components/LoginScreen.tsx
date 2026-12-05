@@ -33,13 +33,15 @@ import {
   TextInput,
   Pressable,
   ScrollView,
-  StyleSheet,
   KeyboardAvoidingView,
   Alert,
 } from 'react-native';
 import { supabase } from '@/lib/supabase';
+import { makeStyles, useColors } from '@/lib/use-theme';
 
 export function LoginScreen() {
+  const styles = useStyles();
+  const c = useColors();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
@@ -95,7 +97,7 @@ export function LoginScreen() {
           testID="login-email"
           style={styles.input}
           placeholder="you@example.com"
-          placeholderTextColor="#9ca3af"
+          placeholderTextColor={c.textFaint}
           autoCapitalize="none"
           autoCorrect={false}
           keyboardType="email-address"
@@ -118,7 +120,7 @@ export function LoginScreen() {
           testID="login-password"
           style={styles.input}
           placeholder="••••••••"
-          placeholderTextColor="#9ca3af"
+          placeholderTextColor={c.textFaint}
           secureTextEntry
           autoCapitalize="none"
           autoCorrect={false}
@@ -160,10 +162,13 @@ export function LoginScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   container: {
     flex: 1,
-    backgroundColor: '#f9fafb',
+    // The screen behind the card. `background` (gray-100 in light, was
+    // gray-50) rather than `surfaceMuted`, so the card stays lighter than its
+    // ground in dark.
+    backgroundColor: c.background,
   },
   scrollContent: {
     flexGrow: 1,
@@ -172,10 +177,10 @@ const styles = StyleSheet.create({
     paddingVertical: 24,
   },
   card: {
-    backgroundColor: '#fff',
+    backgroundColor: c.surface,
     borderRadius: 16,
     padding: 24,
-    shadowColor: '#000',
+    shadowColor: c.shadow,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.06,
     shadowRadius: 8,
@@ -184,35 +189,35 @@ const styles = StyleSheet.create({
   logo: {
     fontSize: 32,
     fontWeight: '800',
-    color: '#6366f1',
+    color: c.accent,
     textAlign: 'center',
     marginBottom: 4,
   },
   subtitle: {
     fontSize: 14,
-    color: '#6b7280',
+    color: c.textMuted,
     textAlign: 'center',
     marginBottom: 28,
   },
   label: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#374151',
+    color: c.textSecondary,
     marginBottom: 6,
     marginTop: 12,
   },
   input: {
     height: 44,
     borderWidth: 1,
-    borderColor: '#d1d5db',
+    borderColor: c.borderStrong,
     borderRadius: 10,
     paddingHorizontal: 12,
     fontSize: 15,
-    color: '#111827',
-    backgroundColor: '#fff',
+    color: c.text,
+    backgroundColor: c.surface,
   },
   button: {
-    backgroundColor: '#6366f1',
+    backgroundColor: c.accentFill,
     height: 44,
     borderRadius: 10,
     alignItems: 'center',
@@ -223,14 +228,14 @@ const styles = StyleSheet.create({
     opacity: 0.8,
   },
   buttonText: {
-    color: '#fff',
+    color: c.onAccent,
     fontSize: 15,
     fontWeight: '600',
   },
   switchText: {
     textAlign: 'center',
-    color: '#6366f1',
+    color: c.accent,
     fontSize: 13,
     marginTop: 16,
   },
-});
+}));

@@ -1,7 +1,6 @@
 import React from 'react';
 import {
   Linking,
-  StyleSheet,
   Text,
   type NativeSyntheticEvent,
   type StyleProp,
@@ -9,6 +8,8 @@ import {
   type TextStyle,
 } from 'react-native';
 import { linkifyText } from '@do-done/shared';
+
+import { makeStyles } from '@/lib/use-theme';
 
 interface LinkifiedTextProps {
   /** The raw string (task title, notes, …) to render with URLs as links. */
@@ -42,6 +43,7 @@ export function LinkifiedText({
   numberOfLines,
   onTextLayout,
 }: LinkifiedTextProps) {
+  const styles = useStyles();
   const segments = linkifyText(text);
   return (
     <Text
@@ -70,9 +72,9 @@ export function LinkifiedText({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   link: {
-    color: '#6366f1',
+    color: c.accent,
     textDecorationLine: 'underline',
   },
-});
+}));

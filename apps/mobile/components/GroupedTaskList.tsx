@@ -10,8 +10,9 @@ import {
   SectionCount,
   SectionHeaderButton,
   headerDayLabel,
-  sectionHeaderStyles,
+  useSectionHeaderStyles,
 } from '@/components/SectionHeader';
+import { useColors, useLift } from '@/lib/use-theme';
 import SectionedDraggableList, {
   type DraggableSection,
 } from '@/components/SectionedDraggableList';
@@ -142,6 +143,9 @@ function GroupedTaskList({
   dropsReopened = false,
   inView,
 }: Props) {
+  const sectionHeaderStyles = useSectionHeaderStyles();
+  const c = useColors();
+  const lift = useLift();
   const { sections, meta } = useMemo(() => {
     const all = applyDisplay(tasks, config, { projects });
     // Filtered on the group's own tasks, not on what gets rendered: a
@@ -280,7 +284,8 @@ function GroupedTaskList({
     if (!section.title) return <View style={styles.noneHeader} />;
     const departing = isDepartingSection(section.key);
     const m = metaRef.current.get(section.key);
-    const color = m?.color ?? '#9ca3af';
+    // A group's colour (a project's, a status's) is data, so dark lifts it.
+    const color = m?.color ? lift(m.color) : c.textFaint;
     // Full count (not the rendered-rows count, which is 0 when collapsed).
     const count = m?.count ?? section.data.length;
     const collapsed = isCollapsed(configRef.current, section.key);
@@ -298,7 +303,7 @@ function GroupedTaskList({
           <Ionicons
             name={collapsed ? 'chevron-forward' : 'chevron-down'}
             size={14}
-            color="#9ca3af"
+            color={c.textFaint}
           />
           <View style={[sectionHeaderStyles.dot, { backgroundColor: color }]} />
           <Text style={sectionHeaderStyles.text} numberOfLines={1}>
@@ -314,7 +319,7 @@ function GroupedTaskList({
         </SectionHeaderButton>
       </FoldAway>
     );
-  }, [isDepartingSection]);
+  }, [isDepartingSection, sectionHeaderStyles, c, lift]);
 
   // With "show completed" on, a ticked-off task stays in this list, so its row
   // must not play the collapse-and-vanish completion exit.

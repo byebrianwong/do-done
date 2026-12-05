@@ -18,7 +18,6 @@ import {
   ActivityIndicator,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   View,
 } from "react-native";
@@ -43,6 +42,7 @@ import {
   meterBarHeight,
   recordingElapsed,
 } from "@/lib/quick-add-motion";
+import { makeStyles, useColors } from "@/lib/use-theme";
 
 /** Line height of the dictated note's text. */
 const NOTE_LINE_HEIGHT = 18;
@@ -66,6 +66,8 @@ function MeterBar({
   level: SharedValue<number>;
   active: boolean;
 }) {
+  const styles = useStyles();
+  const c = useColors();
   const style = useAnimatedStyle(() => ({
     height: active ? meterBarHeight(index, level.value) : METER_BAR_MIN,
   }));
@@ -73,7 +75,7 @@ function MeterBar({
     <Animated.View
       style={[
         styles.bar,
-        { backgroundColor: active ? "#6366f1" : "#d1d5db" },
+        { backgroundColor: active ? c.accent : c.borderStrong },
         style,
       ]}
     />
@@ -87,6 +89,7 @@ function LevelMeter({
   level: SharedValue<number>;
   active: boolean;
 }) {
+  const styles = useStyles();
   return (
     <View style={styles.meter} accessibilityElementsHidden importantForAccessibility="no">
       {Array.from({ length: METER_BAR_COUNT }, (_, i) => (
@@ -127,6 +130,8 @@ export default function VoiceRecorder({
   busy = false,
   onCancel,
 }: VoiceRecorderProps) {
+  const styles = useStyles();
+  const c = useColors();
   const elapsedMs = useRecordingClock(voice.startedAt, voice.recording);
   const remaining = VOICE_MAX_DURATION_MS - elapsedMs;
   const nearlyUp = remaining <= VOICE_WARN_REMAINING_MS;
@@ -174,10 +179,10 @@ export default function VoiceRecorder({
           hitSlop={4}
         >
           {busy ? (
-            <ActivityIndicator size="small" color="#fff" />
+            <ActivityIndicator size="small" color={c.onAccent} />
           ) : (
             <>
-              <Ionicons name="checkmark" size={16} color="#fff" />
+              <Ionicons name="checkmark" size={16} color={c.onAccent} />
               <Text style={styles.primaryText}>Done</Text>
             </>
           )}
@@ -208,6 +213,8 @@ export function DictatedNote({
   error: string | null;
   onClear: () => void;
 }) {
+  const styles = useStyles();
+  const c = useColors();
   if (!description && !pending && !error) return null;
 
   // Fades rather than popping: it sits inside the quick-add card, which
@@ -220,7 +227,7 @@ export function DictatedNote({
       layout={LinearTransition.duration(QUICK_ADD_LAYOUT_MS)}
     >
       <View style={styles.noteHead}>
-        <Ionicons name="mic" size={13} color="#4f46e5" />
+        <Ionicons name="mic" size={13} color={c.accentText} />
         <Text style={styles.noteLabel}>
           {pending ? "Voice note will be attached" : "Dictated"}
         </Text>
@@ -252,12 +259,12 @@ export function DictatedNote({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   card: {
-    backgroundColor: "#fff",
+    backgroundColor: c.surfaceRaised,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: "#eef2ff",
+    borderColor: c.accentSoft,
     paddingHorizontal: 14,
     paddingTop: 12,
     paddingBottom: 10,
@@ -268,34 +275,35 @@ const styles = StyleSheet.create({
     width: 9,
     height: 9,
     borderRadius: 5,
-    backgroundColor: "#ef4444",
+    backgroundColor: c.danger,
   },
   clock: {
     fontSize: 15,
     fontWeight: "700",
-    color: "#111827",
+    color: c.text,
     // Tabular figures: without them the clock jitters sideways every tick.
     fontVariant: ["tabular-nums"],
   },
-  clockWarn: { color: "#b45309" },
-  remaining: { fontSize: 11, fontWeight: "600", color: "#b45309" },
+  clockWarn: { color: c.warning },
+  remaining: { fontSize: 11, fontWeight: "600", color: c.warning },
   spacer: { flex: 1 },
 
   meter: { flexDirection: "row", alignItems: "center", gap: 3, height: 30 },
   bar: { width: 3, borderRadius: 2 },
 
-  transcript: { fontSize: 15, lineHeight: 21, color: "#111827" },
-  transcriptEmpty: { color: "#9ca3af" },
-  error: { fontSize: 12, color: "#ef4444" },
+  transcript: { fontSize: 15, lineHeight: 21, color: c.text },
+  transcriptEmpty: { color: c.textFaint },
+  error: { fontSize: 12, color: c.danger },
 
   actions: { flexDirection: "row", justifyContent: "flex-end", gap: 8 },
   secondary: {
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 10,
-    backgroundColor: "#f3f4f6",
+    backgroundColor: c.fill,
   },
-  secondaryText: { fontSize: 13, fontWeight: "600", color: "#6b7280" },
+  // textTertiary rather than textMuted: it sits on a fill.
+  secondaryText: { fontSize: 13, fontWeight: "600", color: c.textTertiary },
   primary: {
     flexDirection: "row",
     alignItems: "center",
@@ -303,23 +311,23 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 8,
     borderRadius: 10,
-    backgroundColor: "#6366f1",
+    backgroundColor: c.accentFill,
     minWidth: 88,
     justifyContent: "center",
   },
-  primaryText: { fontSize: 13, fontWeight: "700", color: "#fff" },
+  primaryText: { fontSize: 13, fontWeight: "700", color: c.onAccent },
   pressed: { opacity: 0.8 },
 
   note: {
-    backgroundColor: "#eef2ff",
+    backgroundColor: c.accentSoft,
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 8,
     gap: 4,
   },
   noteHead: { flexDirection: "row", alignItems: "center", gap: 6 },
-  noteLabel: { fontSize: 11, fontWeight: "700", color: "#4f46e5" },
-  noteClear: { fontSize: 17, lineHeight: 18, color: "#a5b4fc" },
+  noteLabel: { fontSize: 11, fontWeight: "700", color: c.accentText },
+  noteClear: { fontSize: 17, lineHeight: 18, color: c.accentBorder },
   noteScroll: { maxHeight: NOTE_MAX_HEIGHT },
-  noteBody: { fontSize: 13, lineHeight: NOTE_LINE_HEIGHT, color: "#374151" },
-});
+  noteBody: { fontSize: 13, lineHeight: NOTE_LINE_HEIGHT, color: c.textSecondary },
+}));

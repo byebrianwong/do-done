@@ -46,6 +46,8 @@ export default function PrPreviewBanner() {
 }
 
 const styles = StyleSheet.create({
+  // A dark pill in both schemes, so its colours (and the icon's white) stay
+  // literal.
   pill: {
     position: 'absolute',
     left: 12,

@@ -40,7 +40,7 @@
  */
 
 import React from 'react';
-import { Pressable, StyleSheet } from 'react-native';
+import { Pressable } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -51,6 +51,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTabBarMinimize } from '@/lib/tab-bar-minimize';
 import { TAB_BAR_ROW_HEIGHT, tabRowHeight } from '@/lib/tab-bar-motion';
+import { makeStyles, useColors } from '@/lib/use-theme';
 
 /** The button's gap from whatever is below it — the bar, or the screen edge. */
 const FAB_GAP = 16;
@@ -87,6 +88,8 @@ export default function QuickAddButton({
   onPress,
   accessibilityLabel = 'Add task',
 }: QuickAddButtonProps) {
+  const styles = useStyles();
+  const c = useColors();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const minimize = useTabBarMinimize();
@@ -134,14 +137,14 @@ export default function QuickAddButton({
         onLongPress={onPress ? undefined : () => open(true)}
         hitSlop={6}
       >
-        <Ionicons name="add" size={30} color="#fff" />
+        <Ionicons name="add" size={30} color={c.onAccent} />
       </Pressable>
     </Animated.View>
   );
 }
 
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   // The layer that does the moving. `bottom` is set from the safe area and the
   // expanded bar; the transform takes it down as the bar shrinks.
   anchor: {
@@ -153,10 +156,10 @@ const styles = StyleSheet.create({
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: '#6366f1',
+    backgroundColor: c.accentFill,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000',
+    shadowColor: c.shadow,
     shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.22,
     shadowRadius: 8,
@@ -166,4 +169,4 @@ const styles = StyleSheet.create({
     opacity: 0.85,
     transform: [{ scale: 0.96 }],
   },
-});
+}));

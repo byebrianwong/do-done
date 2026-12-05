@@ -35,6 +35,7 @@ import {
 import type { AttachmentsApi } from "@do-done/api-client";
 import { useVoiceCapture, type VoiceRecording } from "@/lib/voice-capture";
 import { attachVoiceNote } from "@/lib/voice-note";
+import { makeStyles, useColors } from "@/lib/use-theme";
 import { MarkdownView } from "./MarkdownView";
 import VoiceRecorder from "./VoiceRecorder";
 
@@ -61,6 +62,7 @@ const PREVIEW_MAX_HEIGHT = 220;
  * for every one of them.
  */
 function needsSignedUrl(attachment: TaskAttachment): boolean {
+  const styles = useStyles();
   const kind = attachmentKind(attachment.mime_type, attachment.file_name);
   return kind === "image" || kind === "audio";
 }
@@ -87,6 +89,7 @@ function TextPreview({
   kind: AttachmentKind;
   api: AttachmentsApi;
 }) {
+  const styles = useStyles();
   const [text, setText] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -139,6 +142,8 @@ function TextPreview({
 function AudioPlayerCard({ url }: { url: string | undefined }) {
   // `useAudioPlayer` accepts null and simply stays unloaded, which is what
   // holds the row's shape steady while the signed URL is still in flight.
+  const styles = useStyles();
+  const c = useColors();
   const player = useAudioPlayer(url ? { uri: url } : null);
   const status = useAudioPlayerStatus(player);
 
@@ -172,7 +177,7 @@ function AudioPlayerCard({ url }: { url: string | undefined }) {
         {status.isLoaded ? (
           <Text style={styles.playGlyph}>{status.playing ? "❚❚" : "▶"}</Text>
         ) : (
-          <ActivityIndicator size="small" color="#fff" />
+          <ActivityIndicator size="small" color={c.onAccent} />
         )}
       </Pressable>
 
@@ -204,6 +209,8 @@ function ImagePreview({
   fileName: string;
   onExpand: (src: string) => void;
 }) {
+  const styles = useStyles();
+  const c = useColors();
   const opacity = useSharedValue(0);
   const imageStyle = useAnimatedStyle(() => ({ opacity: opacity.value }));
   // The spinner goes once the image has loaded or failed. Left mounted, it
@@ -211,7 +218,7 @@ function ImagePreview({
   const [settled, setSettled] = useState(false);
   return (
     <View style={styles.imageBox}>
-      {settled ? null : <ActivityIndicator size="small" color="#9ca3af" />}
+      {settled ? null : <ActivityIndicator size="small" color={c.textFaint} />}
       {url ? (
         <Pressable
           onPress={() => onExpand(url)}
@@ -253,6 +260,7 @@ function AttachmentCard({
   onRemove: () => void;
   onExpandImage: (src: string) => void;
 }) {
+  const styles = useStyles();
   const kind = attachmentKind(attachment.mime_type, attachment.file_name);
 
   const openExternally = async () => {
@@ -337,6 +345,8 @@ function AttachmentsSectionImpl({
    */
   onTranscript?: (transcript: string) => void;
 }) {
+  const styles = useStyles();
+  const c = useColors();
   const [attachments, setAttachments] = useState<TaskAttachment[]>([]);
   const [urls, setUrls] = useState<Map<string, string>>(() => new Map());
   const [pending, setPending] = useState<PendingUpload[]>([]);
@@ -556,7 +566,7 @@ function AttachmentsSectionImpl({
             entering={TRAY_FADE_IN}
             style={styles.pendingRow}
           >
-            <ActivityIndicator size="small" color="#9ca3af" />
+            <ActivityIndicator size="small" color={c.textFaint} />
             <Text style={styles.pendingName} numberOfLines={1}>
               {p.fileName}
             </Text>
@@ -566,7 +576,7 @@ function AttachmentsSectionImpl({
 
         {savingNote ? (
           <View style={styles.pendingRow}>
-            <ActivityIndicator size="small" color="#9ca3af" />
+            <ActivityIndicator size="small" color={c.textFaint} />
             <Text style={styles.pendingName}>Voice note</Text>
             <Text style={styles.fileSize}>Uploading…</Text>
           </View>
@@ -645,7 +655,7 @@ const TRAY_LAYOUT = LinearTransition.duration(200).reduceMotion(
 const TRAY_FADE_IN = FadeIn.duration(180).reduceMotion(ReduceMotion.System);
 const TRAY_FADE_OUT = FadeOut.duration(120).reduceMotion(ReduceMotion.System);
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   rowHead: {
     flexDirection: "row",
     alignItems: "baseline",
@@ -655,14 +665,14 @@ const styles = StyleSheet.create({
   sectionLabel: {
     fontSize: 10,
     fontWeight: "700",
-    color: "#9ca3af",
+    color: c.textFaint,
     textTransform: "uppercase",
     letterSpacing: 1,
   },
-  sectionCount: { fontSize: 12, fontWeight: "600", color: "#6b7280" },
+  sectionCount: { fontSize: 12, fontWeight: "600", color: c.textMuted },
 
   container: {
-    backgroundColor: "#f9fafb",
+    backgroundColor: c.surfaceMuted,
     borderRadius: 12,
     padding: 8,
     gap: 8,
@@ -671,10 +681,10 @@ const styles = StyleSheet.create({
   // nothing draws a box around a section that is empty.
   containerEmpty: { gap: 8 },
   card: {
-    backgroundColor: "#fff",
+    backgroundColor: c.surface,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: "#f3f4f6",
+    borderColor: c.border,
     overflow: "hidden",
   },
   imageBox: {
@@ -682,7 +692,7 @@ const styles = StyleSheet.create({
     height: IMAGE_PREVIEW_H,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#f3f4f6",
+    backgroundColor: c.fill,
   },
   image: { width: "100%", height: IMAGE_PREVIEW_H },
   metaRow: {
@@ -692,29 +702,29 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 8,
   },
-  fileName: { flex: 1, fontSize: 13, fontWeight: "500", color: "#374151" },
-  fileSize: { fontSize: 11, color: "#9ca3af" },
-  removeGlyph: { fontSize: 18, lineHeight: 20, color: "#d1d5db" },
+  fileName: { flex: 1, fontSize: 13, fontWeight: "500", color: c.textSecondary },
+  fileSize: { fontSize: 11, color: c.textFaint },
+  removeGlyph: { fontSize: 18, lineHeight: 20, color: c.borderStrong },
 
   previewBody: {
     paddingHorizontal: 10,
     paddingBottom: 8,
     overflow: "hidden",
   },
-  previewNote: { paddingHorizontal: 10, paddingBottom: 8, fontSize: 12, color: "#9ca3af" },
+  previewNote: { paddingHorizontal: 10, paddingBottom: 8, fontSize: 12, color: c.textFaint },
   plainText: {
     fontFamily: "monospace",
     fontSize: 11.5,
     lineHeight: 17,
-    color: "#374151",
+    color: c.textSecondary,
   },
   moreRow: {
     borderTopWidth: 1,
-    borderTopColor: "#f3f4f6",
+    borderTopColor: c.border,
     paddingHorizontal: 10,
     paddingVertical: 7,
   },
-  moreText: { fontSize: 11.5, fontWeight: "600", color: "#4f46e5" },
+  moreText: { fontSize: 11.5, fontWeight: "600", color: c.accent },
 
   audioRow: {
     flexDirection: "row",
@@ -727,25 +737,25 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: "#6366f1",
+    backgroundColor: c.accentFill,
     alignItems: "center",
     justifyContent: "center",
   },
-  playButtonMuted: { backgroundColor: "#c7d2fe" },
+  playButtonMuted: { backgroundColor: c.accentBorder },
   // The glyphs are text, not icons: ▶ and ❚❚ need no font the app would
   // otherwise have to ship, and both sit on the baseline the same way.
-  playGlyph: { color: "#fff", fontSize: 12, lineHeight: 14 },
+  playGlyph: { color: c.onAccent, fontSize: 12, lineHeight: 14 },
   audioTrack: {
     flex: 1,
     height: 4,
     borderRadius: 2,
-    backgroundColor: "#e5e7eb",
+    backgroundColor: c.fillStrong,
     overflow: "hidden",
   },
-  audioFill: { height: 4, borderRadius: 2, backgroundColor: "#6366f1" },
+  audioFill: { height: 4, borderRadius: 2, backgroundColor: c.accent },
   audioTime: {
     fontSize: 12,
-    color: "#6b7280",
+    color: c.textMuted,
     fontVariant: ["tabular-nums"],
     minWidth: 34,
     textAlign: "right",
@@ -758,11 +768,11 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
     borderStyle: "dashed",
-    borderColor: "#e5e7eb",
+    borderColor: c.border,
     paddingHorizontal: 10,
     paddingVertical: 10,
   },
-  pendingName: { flex: 1, fontSize: 13, color: "#6b7280" },
+  pendingName: { flex: 1, fontSize: 13, color: c.textMuted },
 
   addRow: { flexDirection: "row", gap: 8 },
   addButton: {
@@ -770,15 +780,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderRadius: 8,
     paddingVertical: 9,
-    backgroundColor: "#fff",
+    backgroundColor: c.surface,
     borderWidth: 1,
-    borderColor: "#f3f4f6",
+    borderColor: c.border,
   },
-  addButtonBare: { backgroundColor: "#f9fafb", borderColor: "#e5e7eb" },
-  addButtonText: { fontSize: 12.5, fontWeight: "600", color: "#6b7280" },
+  addButtonBare: { backgroundColor: c.surfaceMuted, borderColor: c.border },
+  addButtonText: { fontSize: 12.5, fontWeight: "600", color: c.textMuted },
 
-  error: { marginTop: 6, fontSize: 12, color: "#ef4444" },
+  error: { marginTop: 6, fontSize: 12, color: c.danger },
 
+  // A near-black photo viewer in both schemes, so this stays literal.
   lightbox: {
     flex: 1,
     backgroundColor: "rgba(10,10,10,0.92)",
@@ -787,4 +798,4 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   lightboxImage: { width: "100%", height: "100%" },
-});
+}));

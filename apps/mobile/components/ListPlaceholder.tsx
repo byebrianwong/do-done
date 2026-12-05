@@ -35,12 +35,10 @@ import Animated, {
 
 import { isLocalReconcile } from '@/lib/local-write';
 import { prefersReducedMotion } from '@/lib/use-row-exit';
+import { makeStyles } from '@/lib/use-theme';
 
 /** How long the bar takes to fade out once the refresh is over. */
 const BAR_FADE_MS = 220;
-
-const ACCENT = '#6366f1';
-const PLACEHOLDER = '#e5e7eb';
 
 /** True only once `active` has held for `delayMs` — drops sub-perceptual blips. */
 function useSettled(active: boolean, delayMs: number): boolean {
@@ -70,6 +68,7 @@ export function UpdatingBar({ visible }: { visible: boolean }) {
     if (visible) setReconcile(isLocalReconcile());
   }, [visible]);
 
+  const styles = useStyles();
   const show = useSettled(visible && !reconcile, 350);
   // Kept drawn while it fades, so the sweep is not cut off where it stood.
   const [drawn, setDrawn] = useState(false);
@@ -136,6 +135,7 @@ const TITLE_WIDTHS = ['78%', '54%', '66%', '43%', '71%', '59%'] as const;
  * it. `cards` is the inset rounded card the Lists and Tags indexes draw.
  */
 function SkeletonRow({ index, variant }: { index: number; variant: SkeletonVariant }) {
+  const styles = useStyles();
   const pulse = useSharedValue(0.45);
   useEffect(() => {
     pulse.value = withRepeat(
@@ -171,6 +171,7 @@ export function ListSkeleton({
   /** A section header above the rows, where the real list has one. */
   header?: boolean;
 }) {
+  const styles = useStyles();
   return (
     // Fades out as the list replaces it. The fading copy is drawn over the
     // rows that just mounted in its place, so the two cross rather than cut.
@@ -193,6 +194,7 @@ export function ListSkeleton({
 
 /** Nothing cached and the fetch failed — say so, and offer the way out. */
 export function ListError({ onRetry }: { onRetry: () => void }) {
+  const styles = useStyles();
   return (
     <View style={styles.error}>
       <Text style={styles.errorText}>Couldn’t load your tasks</Text>
@@ -209,9 +211,9 @@ export function ListError({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   track: { height: 2, overflow: 'hidden', backgroundColor: 'transparent' },
-  segment: { height: 2, borderRadius: 1, backgroundColor: ACCENT },
+  segment: { height: 2, borderRadius: 1, backgroundColor: c.accent },
   skeletonCards: { paddingTop: 8 },
   // TaskItem's geometry, kept by hand: 11px vertical padding, 22px before the
   // ring (its 8px padding, the 10px urgency gutter and the gutter's 4px
@@ -220,18 +222,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 11,
-    backgroundColor: '#fff',
+    backgroundColor: c.surface,
     paddingLeft: 22,
     paddingRight: 16,
     paddingVertical: 11,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#e5e7eb',
+    borderBottomColor: c.border,
   },
   card: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: '#fff',
+    backgroundColor: c.surface,
     marginHorizontal: 16,
     marginBottom: 8,
     borderRadius: 12,
@@ -245,16 +247,18 @@ const styles = StyleSheet.create({
     width: 22,
     height: 22,
     borderRadius: 11,
-    backgroundColor: PLACEHOLDER,
+    backgroundColor: c.fillStrong,
   },
   rowText: { flex: 1, gap: 7 },
-  line: { height: 10, borderRadius: 5, backgroundColor: PLACEHOLDER },
+  line: { height: 10, borderRadius: 5, backgroundColor: c.fillStrong },
   metaLine: { width: '28%', height: 8 },
   error: { alignItems: 'center', justifyContent: 'center', paddingTop: 80, paddingHorizontal: 32 },
-  errorText: { fontSize: 16, fontWeight: '600', color: '#6b7280' },
+  // textTertiary, not textMuted: this sits on the screen's `background`, where
+  // gray-500 is under 4.5:1.
+  errorText: { fontSize: 16, fontWeight: '600', color: c.textTertiary },
   errorHint: {
     fontSize: 13,
-    color: '#9ca3af',
+    color: c.textFaint,
     marginTop: 4,
     textAlign: 'center',
   },
@@ -263,8 +267,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 10,
     borderRadius: 10,
-    backgroundColor: ACCENT,
+    backgroundColor: c.accentFill,
   },
   retryPressed: { opacity: 0.8 },
-  retryText: { color: '#fff', fontSize: 14, fontWeight: '600' },
-});
+  retryText: { color: c.onAccent, fontSize: 14, fontWeight: '600' },
+}));

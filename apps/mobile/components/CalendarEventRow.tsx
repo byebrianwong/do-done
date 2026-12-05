@@ -1,6 +1,8 @@
 import React from 'react';
-import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, Text, View } from 'react-native';
 import { formatEventTime, type CalendarEvent } from '@do-done/shared';
+
+import { makeStyles, useColors, useLift } from '@/lib/use-theme';
 
 /**
  * A read-only Google Calendar event row (Today's schedule, Upcoming day
@@ -9,7 +11,12 @@ import { formatEventTime, type CalendarEvent } from '@do-done/shared';
  * tap since events are edited there, not in DoDone.
  */
 export default function CalendarEventRow({ event }: { event: CalendarEvent }) {
-  const color = event.color ?? '#6366f1';
+  const styles = useStyles();
+  const c = useColors();
+  const lift = useLift();
+  // The calendar's own colour is data, so dark mode lifts it rather than
+  // replacing it. An event with no colour takes the accent.
+  const color = event.color ? lift(event.color) : c.accent;
   const time = formatEventTime(event) ?? 'All day';
 
   return (
@@ -32,7 +39,7 @@ export default function CalendarEventRow({ event }: { event: CalendarEvent }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -50,12 +57,12 @@ const styles = StyleSheet.create({
   },
   time: {
     fontSize: 12,
-    color: '#9ca3af',
+    color: c.textFaint,
     fontVariant: ['tabular-nums'],
   },
   title: {
     flex: 1,
     fontSize: 13,
-    color: '#4b5563',
+    color: c.textTertiary,
   },
-});
+}));

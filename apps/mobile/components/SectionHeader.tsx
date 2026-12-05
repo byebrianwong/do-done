@@ -1,9 +1,10 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text } from 'react-native';
 import { BaseButton } from 'react-native-gesture-handler';
 import Animated from 'react-native-reanimated';
 
 import { usePopOnChange } from '@/lib/use-happy-pop';
+import { makeStyles, useColors } from '@/lib/use-theme';
 
 /**
  * How a list names one of its sections, on every mobile list screen.
@@ -19,15 +20,18 @@ import { usePopOnChange } from '@/lib/use-happy-pop';
  *
  * **The background must stay opaque.** These headers are sticky now, so a
  * transparent one lets rows scroll through the words instead of under them.
- * `#f3f4f6` is the screen's own background, which makes a pinned header read as
+ * `background` is the screen's own colour, which makes a pinned header read as
  * part of the list rather than as a floating bar.
+ *
+ * A hook, because the colours follow the system scheme. Call it at the top of
+ * the component that draws the header.
  */
-export const sectionHeaderStyles = StyleSheet.create({
+export const useSectionHeaderStyles = makeStyles((c) => ({
   container: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
-    backgroundColor: '#f3f4f6',
+    backgroundColor: c.background,
     paddingHorizontal: 16,
     paddingTop: 14,
     paddingBottom: 8,
@@ -35,7 +39,7 @@ export const sectionHeaderStyles = StyleSheet.create({
   text: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#111827',
+    color: c.text,
     letterSpacing: -0.1,
     flexShrink: 1,
   },
@@ -43,11 +47,12 @@ export const sectionHeaderStyles = StyleSheet.create({
   overdueText: {},
   dot: { width: 8, height: 8, borderRadius: 4 },
   /**
-   * The date after "Today" or "Tomorrow". gray-600 rather than gray-500: on
-   * this band's #f3f4f6, gray-500 measures under 4.5:1 at 14px.
+   * The date after "Today" or "Tomorrow". `textTertiary` rather than
+   * `textMuted`: on this band's light background, gray-500 measures under
+   * 4.5:1 at 14px.
    */
-  date: { fontWeight: '400', color: '#4b5563' },
-});
+  date: { fontWeight: '400', color: c.textTertiary },
+}));
 
 /** A YYYY-MM-DD day the way a section header writes it: "Tue, Dec 1". */
 export function headerDayLabel(iso: string): string {
@@ -58,22 +63,22 @@ export function headerDayLabel(iso: string): string {
   });
 }
 
-const countStyles = StyleSheet.create({
+const useCountStyles = makeStyles((c) => ({
   pill: {
     borderRadius: 999,
-    backgroundColor: '#e5e7eb',
+    backgroundColor: c.fillStrong,
     paddingHorizontal: 6,
     paddingVertical: 1,
   },
   text: {
     fontSize: 11,
     fontWeight: '500',
-    // neutral-600, not the neutral-500 the muted text uses: on this pill's own
-    // background neutral-500 measures 3.9:1, under the bar for 11px text.
-    color: '#4b5563',
+    // textTertiary, not the textMuted sublines use: on this pill's own
+    // background gray-500 measures 3.9:1, under the bar for 11px text.
+    color: c.textTertiary,
     fontVariant: ['tabular-nums'],
   },
-});
+}));
 
 /**
  * The count beside a section's name.
@@ -87,6 +92,7 @@ export function SectionCount({ value }: { value: number }) {
   // Bumps when the number changes, so a tick or an add visibly lands in the
   // section's total. Mounting does not bump. See `lib/happy-motion.ts`.
   const popStyle = usePopOnChange(value, 'count');
+  const countStyles = useCountStyles();
   return (
     <Animated.View style={[countStyles.pill, popStyle]}>
       <Text style={countStyles.text}>{value}</Text>
@@ -124,12 +130,14 @@ export function SectionHeaderButton({
   onToggle?: () => void;
   children: React.ReactNode;
 }) {
+  const sectionHeaderStyles = useSectionHeaderStyles();
+  const c = useColors();
   return (
     <BaseButton
       style={sectionHeaderStyles.container}
       enabled={onToggle != null}
       onPress={onToggle}
-      rippleColor="rgba(17,24,39,0.06)"
+      rippleColor={c.scheme === 'dark' ? 'rgba(255,255,255,0.08)' : 'rgba(17,24,39,0.06)'}
       accessible
       accessibilityRole="button"
       accessibilityState={{ expanded: !collapsed, disabled: onToggle == null }}
