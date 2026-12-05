@@ -17,6 +17,7 @@ import {
   layoutOverlaps,
   type TimedItem,
 } from '@/lib/timeline-layout';
+import { makeStyles } from '@/lib/use-theme';
 
 interface Props {
   timed: TimedItem[];
@@ -42,6 +43,7 @@ function TimelineDayColumnInner({
   onDrop,
   onDragChange,
 }: Props) {
+  const styles = useStyles();
   const placed = useMemo(() => layoutOverlaps(timed), [timed]);
 
   return (
@@ -88,9 +90,9 @@ function TimelineDayColumnInner({
 
 export const TimelineDayColumn = memo(TimelineDayColumnInner);
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   column: { flex: 1, position: 'relative', paddingRight: 2 },
-  divider: { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: '#e5e7eb' },
+  divider: { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: c.border },
   // Today reads as today all the way down, as on the web week view.
-  today: { backgroundColor: 'rgba(99, 102, 241, 0.04)' },
-});
+  today: { backgroundColor: c.accentSoft },
+}));

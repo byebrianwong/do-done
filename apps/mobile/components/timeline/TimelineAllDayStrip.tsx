@@ -14,6 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { Task } from '@do-done/shared';
 
 import type { AllDayItem, DayContent } from '@/lib/timeline-layout';
+import { makeStyles, useColors, useLift } from '@/lib/use-theme';
 
 const COLLAPSED_ROWS = 3;
 export const GUTTER_WIDTH = 48;
@@ -27,6 +28,8 @@ interface Props {
 }
 
 function TimelineAllDayStripInner({ contents, colorFor, onPress, canShowEmpty }: Props) {
+  const styles = useStyles();
+  const c = useColors();
   const [open, setOpen] = useState(false);
   const toggle = useCallback(() => setOpen((v) => !v), []);
   const most = Math.max(0, ...contents.map((c) => c.allDay.length));
@@ -81,7 +84,7 @@ function TimelineAllDayStripInner({ contents, colorFor, onPress, canShowEmpty }:
           accessibilityRole="button"
           accessibilityLabel="Show fewer"
         >
-          <Ionicons name="chevron-up" size={14} color="#6b7280" />
+          <Ionicons name="chevron-up" size={14} color={c.textMuted} />
         </Pressable>
       ) : null}
     </View>
@@ -97,8 +100,11 @@ const Chip = memo(function Chip({
   colorFor: (task: Task) => string;
   onPress: (task: Task) => void;
 }) {
+  const styles = useStyles();
+  const c = useColors();
+  const lift = useLift();
   if (item.kind === 'event') {
-    const color = item.event.color ?? '#6366f1';
+    const color = item.event.color ? lift(item.event.color) : c.accent;
     const link = item.event.html_link;
     return (
       <Pressable
@@ -119,7 +125,7 @@ const Chip = memo(function Chip({
       onPress={() => onPress(item.task)}
       style={({ pressed }) => [
         styles.chip,
-        { borderLeftColor: color, backgroundColor: '#ffffff' },
+        { borderLeftColor: color },
         pressed && styles.pressed,
       ]}
       accessibilityRole="button"
@@ -127,7 +133,7 @@ const Chip = memo(function Chip({
         item.deadline ? `${item.task.title}, deadline` : `${item.task.title}, anytime`
       }
     >
-      {item.deadline ? <Ionicons name="flag" size={10} color="#b45309" /> : null}
+      {item.deadline ? <Ionicons name="flag" size={10} color={c.warning} /> : null}
       <Text style={styles.taskText} numberOfLines={1}>
         {item.task.title}
       </Text>
@@ -137,26 +143,26 @@ const Chip = memo(function Chip({
 
 export const TimelineAllDayStrip = memo(TimelineAllDayStripInner);
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   row: {
     flexDirection: 'row',
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#d1d5db',
+    borderBottomColor: c.borderStrong,
     paddingVertical: 4,
     minHeight: 30,
   },
   gutterLabel: {
     width: GUTTER_WIDTH,
     fontSize: 10,
-    color: '#6b7280',
+    color: c.textMuted,
     textAlign: 'right',
     paddingRight: 6,
     paddingTop: 5,
   },
   cell: { flex: 1, paddingHorizontal: 2, gap: 2 },
-  divider: { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: '#e5e7eb' },
+  divider: { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: c.border },
   emptyCell: { flex: 1, justifyContent: 'center', paddingHorizontal: 6 },
-  emptyText: { fontSize: 13, color: '#6b7280' },
+  emptyText: { fontSize: 13, color: c.textMuted },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -165,16 +171,16 @@ const styles = StyleSheet.create({
     borderLeftWidth: 3,
     paddingHorizontal: 5,
     paddingVertical: 3,
+    backgroundColor: c.surface,
   },
   eventChip: {
     borderWidth: 1,
     borderLeftWidth: 1,
     borderStyle: 'dashed',
-    backgroundColor: '#ffffff',
   },
   pressed: { opacity: 0.6 },
-  taskText: { flexShrink: 1, fontSize: 12, fontWeight: '500', color: '#111827' },
-  eventText: { fontSize: 12, color: '#374151' },
-  more: { fontSize: 12, fontWeight: '600', color: '#4f46e5', paddingHorizontal: 5, paddingVertical: 2 },
+  taskText: { flexShrink: 1, fontSize: 12, fontWeight: '500', color: c.text },
+  eventText: { fontSize: 12, color: c.textSecondary },
+  more: { fontSize: 12, fontWeight: '600', color: c.accent, paddingHorizontal: 5, paddingVertical: 2 },
   collapse: { position: 'absolute', right: 6, bottom: 2 },
-});
+}));

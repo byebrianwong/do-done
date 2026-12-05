@@ -13,7 +13,7 @@
  * offset a frame after the new position arrives.
  */
 import React, { memo, useCallback, useState } from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { Text } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   runOnJS,
@@ -26,7 +26,8 @@ import type { Task } from '@do-done/shared';
 
 import { hapticMedium, hapticSelection } from '@/lib/haptics';
 import { reduceMotionNow } from '@/lib/reduce-motion';
-import { clockLabel, dropTarget, minutesToY } from '@/lib/timeline-layout';
+import { blockTint, clockLabel, dropTarget, minutesToY } from '@/lib/timeline-layout';
+import { makeStyles, useColors } from '@/lib/use-theme';
 
 const HOLD_MS = 350;
 const SETTLE = { damping: 20, stiffness: 260 };
@@ -66,6 +67,8 @@ function TimelineTaskBlockInner({
   onDrop,
   onDragChange,
 }: Props) {
+  const styles = useStyles();
+  const c = useColors();
   const tx = useSharedValue(0);
   const ty = useSharedValue(0);
   const lifted = useSharedValue(0);
@@ -189,7 +192,7 @@ function TimelineTaskBlockInner({
             left: `${left * 100}%`,
             width: `${width * 100}%`,
             borderLeftColor: color,
-            backgroundColor: tint(color),
+            backgroundColor: blockTint(color, c.surface, c.scheme === 'dark' ? 0.22 : 0.14),
           },
           animated,
         ]}
@@ -211,21 +214,9 @@ function TimelineTaskBlockInner({
   );
 }
 
-/** The project colour at about 14% over white, as an opaque fill. */
-function tint(hex: string): string {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex);
-  if (!m) return '#eef2ff';
-  const n = parseInt(m[1], 16);
-  const mix = (c: number) => Math.round(255 - (255 - c) * 0.14);
-  const r = mix((n >> 16) & 255);
-  const g = mix((n >> 8) & 255);
-  const b = mix(n & 255);
-  return `rgb(${r}, ${g}, ${b})`;
-}
-
 export const TimelineTaskBlock = memo(TimelineTaskBlockInner);
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   block: {
     position: 'absolute',
     borderLeftWidth: 3,
@@ -233,13 +224,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 3,
     overflow: 'hidden',
-    shadowColor: '#111827',
+    shadowColor: c.shadow,
     shadowOffset: { width: 0, height: 3 },
     shadowRadius: 6,
     // Two points of air between neighbours sharing a column.
     marginRight: 2,
   },
-  title: { fontSize: 13, fontWeight: '600', color: '#111827' },
-  time: { fontSize: 11, color: '#4b5563', marginTop: 1 },
-  timeDragging: { color: '#4338ca', fontWeight: '600' },
-});
+  title: { fontSize: 13, fontWeight: '600', color: c.text },
+  // On a tinted fill, so the fill-strength muted text.
+  time: { fontSize: 11, color: c.textTertiary, marginTop: 1 },
+  timeDragging: { color: c.accentText, fontWeight: '600' },
+}));

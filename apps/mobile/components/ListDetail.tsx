@@ -17,6 +17,7 @@ import {
   Keyboard,
   ScrollView,
   BackHandler,
+  type ViewStyle,
 } from 'react-native';
 import Animated, {
   Easing,
@@ -1234,7 +1235,7 @@ function ListComposer({
   open: boolean;
   /** 0 closed, 1 open. Owned by the screen, which unmounts this at 0. */
   shown: SharedValue<number>;
-  liftStyle: ReturnType<typeof useAnimatedStyle>;
+  liftStyle: ReturnType<typeof useAnimatedStyle<ViewStyle>>;
   restingGap: number;
   combined: boolean;
   shopping: boolean;

@@ -8,12 +8,11 @@
  * the event in Google Calendar, where events are edited. It cannot be dragged.
  */
 import React, { memo, useCallback } from 'react';
-import { Linking, Pressable, StyleSheet, Text } from 'react-native';
+import { Linking, Pressable, Text } from 'react-native';
 import type { CalendarEvent } from '@do-done/shared';
 
 import { clockLabel } from '@/lib/timeline-layout';
-
-const FALLBACK = '#6366f1';
+import { makeStyles, useColors, useLift } from '@/lib/use-theme';
 
 interface Props {
   event: CalendarEvent;
@@ -36,7 +35,11 @@ function TimelineEventBlockInner({
   left,
   width,
 }: Props) {
-  const color = event.color ?? FALLBACK;
+  const styles = useStyles();
+  const c = useColors();
+  const lift = useLift();
+  // A calendar's colour is data: lifted in dark, never replaced.
+  const color = event.color ? lift(event.color) : c.accent;
   const open = useCallback(() => {
     if (event.html_link) void Linking.openURL(event.html_link).catch(() => {});
   }, [event.html_link]);
@@ -77,7 +80,7 @@ function TimelineEventBlockInner({
 
 export const TimelineEventBlock = memo(TimelineEventBlockInner);
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   block: {
     position: 'absolute',
     borderWidth: 1.5,
@@ -87,11 +90,11 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     overflow: 'hidden',
     // Opaque, so an event drawn beside a task never shows grid lines through.
-    backgroundColor: '#ffffff',
+    backgroundColor: c.surface,
     marginRight: 2,
   },
   pressed: { opacity: 0.6 },
-  title: { fontSize: 13, fontWeight: '500', color: '#374151' },
-  // neutral-500 on white: 4.8:1, the same bar the list sublines meet.
-  time: { fontSize: 11, color: '#6b7280', marginTop: 1 },
-});
+  title: { fontSize: 13, fontWeight: '500', color: c.textSecondary },
+  // textMuted on a surface clears 4.5:1 in both schemes.
+  time: { fontSize: 11, color: c.textMuted, marginTop: 1 },
+}));

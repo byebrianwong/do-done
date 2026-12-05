@@ -14,6 +14,7 @@
  * string, which the fetch already resolved in the device's zone, the same
  * basis `calendarEventsOnDay` uses to pick its day.
  */
+import { parseHex, toHex } from './theme';
 import {
   parseTaskClock,
   type CalendarEvent,
@@ -366,6 +367,23 @@ export function blockFrame(
     left: column / columns,
     width: span / columns,
   };
+}
+
+/**
+ * A block's fill: its colour mixed `amount` of the way over the column's
+ * ground. Opaque, so a block never shows grid lines through it, and computed
+ * from the ground so the same 14% reads as a tint in both schemes. Returns the
+ * ground when either colour is not `#rrggbb`.
+ */
+export function blockTint(color: string, ground: string, amount: number): string {
+  const fg = parseHex(color);
+  const bg = parseHex(ground);
+  if (!fg || !bg) return ground;
+  return toHex([
+    bg[0] + (fg[0] - bg[0]) * amount,
+    bg[1] + (fg[1] - bg[1]) * amount,
+    bg[2] + (fg[2] - bg[2]) * amount,
+  ]);
 }
 
 // ─── Scrolling ───────────────────────────────────────────────

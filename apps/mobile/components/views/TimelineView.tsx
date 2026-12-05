@@ -58,6 +58,7 @@ import { useRefreshOnFocus } from '@/lib/query-client';
 import { useReduceMotion } from '@/lib/reduce-motion';
 import { useScreenActive } from '@/lib/screen-activity';
 import { useTabBarScrollSync } from '@/lib/tab-bar-minimize';
+import { makeStyles, useColors, useLift } from '@/lib/use-theme';
 import {
   invalidateTasks,
   prefetchDayTasks,
@@ -80,7 +81,6 @@ import {
 } from '@/lib/timeline-layout';
 
 const NO_EVENTS: CalendarEvent[] = [];
-const NO_PROJECT_COLOR = '#94a3b8';
 const GRID_HEIGHT = minutesToY(DAY_MINUTES);
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 /** How far the new days start from rest when a swipe turns the page. */
@@ -98,6 +98,9 @@ export function TimelineView({ dayCount }: Props) {
   const reduceMotion = useReduceMotion();
   const toast = useUndoToast();
   const tabBar = useTabBarScrollSync();
+  const styles = useStyles();
+  const c = useColors();
+  const lift = useLift();
 
   const localDay = useLocalDay();
   const [start, setStart] = useState(localDay);
@@ -133,10 +136,13 @@ export function TimelineView({ dayCount }: Props) {
     () => new Map((projects ?? []).map((p) => [p.id, p.color])),
     [projects]
   );
+  // A project's colour is data: lifted in dark, never replaced.
   const colorFor = useCallback(
-    (task: Task) =>
-      (task.project_id ? projectColors.get(task.project_id) : null) ?? NO_PROJECT_COLOR,
-    [projectColors]
+    (task: Task) => {
+      const color = task.project_id ? projectColors.get(task.project_id) : null;
+      return color ? lift(color) : c.noProjectRing;
+    },
+    [projectColors, lift, c.noProjectRing]
   );
 
   // One array per day, in the order of `days`. Their identities are stable
@@ -291,7 +297,7 @@ export function TimelineView({ dayCount }: Props) {
             style={styles.iconBtn}
             accessibilityLabel="Search"
           >
-            <Ionicons name="search" size={22} color="#6366f1" />
+            <Ionicons name="search" size={22} color={c.accent} />
           </Pressable>
           <ListActionsMenu
             actions={[
@@ -413,6 +419,8 @@ const DayHeader = React.memo(function DayHeader({
   onPrev: () => void;
   onNext: () => void;
 }) {
+  const styles = useStyles();
+  const c = useColors();
   const single = days.length === 1;
   return (
     <View style={styles.dayHeader}>
@@ -423,7 +431,7 @@ const DayHeader = React.memo(function DayHeader({
           accessibilityRole="button"
           accessibilityLabel={single ? 'Previous day' : 'Previous days'}
         >
-          <Ionicons name="chevron-back" size={18} color="#6366f1" />
+          <Ionicons name="chevron-back" size={18} color={c.accent} />
         </Pressable>
         <Pressable
           onPress={onNext}
@@ -431,7 +439,7 @@ const DayHeader = React.memo(function DayHeader({
           accessibilityRole="button"
           accessibilityLabel={single ? 'Next day' : 'Next days'}
         >
-          <Ionicons name="chevron-forward" size={18} color="#6366f1" />
+          <Ionicons name="chevron-forward" size={18} color={c.accent} />
         </Pressable>
       </View>
       {days.map((day) => {
@@ -462,6 +470,7 @@ const DayHeader = React.memo(function DayHeader({
 
 /** The hour labels down the left. Static, so drawn once and never again. */
 const HourGutter = React.memo(function HourGutter() {
+  const styles = useStyles();
   return (
     <View style={styles.gutter}>
       {HOURS.map((h) =>
@@ -477,6 +486,7 @@ const HourGutter = React.memo(function HourGutter() {
 
 /** One line per hour behind every column. */
 const HourLines = React.memo(function HourLines() {
+  const styles = useStyles();
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
       {HOURS.map((h) => (
@@ -486,15 +496,15 @@ const HourLines = React.memo(function HourLines() {
   );
 });
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#ffffff' },
+const useStyles = makeStyles((c) => ({
+  container: { flex: 1, backgroundColor: c.surface },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingBottom: 4,
-    backgroundColor: '#f3f4f6',
+    backgroundColor: c.background,
   },
   topActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   iconBtn: { padding: 4 },
@@ -503,18 +513,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 12,
-    backgroundColor: '#e0e7ff',
+    backgroundColor: c.accentSoftStrong,
     marginRight: 2,
   },
-  todayPillText: { fontSize: 13, fontWeight: '600', color: '#4338ca' },
+  todayPillText: { fontSize: 13, fontWeight: '600', color: c.accentText },
   body: { flex: 1 },
   dayHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 6,
-    backgroundColor: '#f3f4f6',
+    backgroundColor: c.background,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#d1d5db',
+    borderBottomColor: c.borderStrong,
   },
   arrows: {
     width: GUTTER_WIDTH,
@@ -523,19 +533,20 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   singleDay: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 6 },
-  singleDayText: { fontSize: 15, fontWeight: '600', color: '#111827' },
+  singleDayText: { fontSize: 15, fontWeight: '600', color: c.text },
   todayTag: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#4338ca',
-    backgroundColor: '#e0e7ff',
+    color: c.accentText,
+    backgroundColor: c.accentSoftStrong,
     paddingHorizontal: 6,
     paddingVertical: 1,
     borderRadius: 8,
     overflow: 'hidden',
   },
   dayCell: { flex: 1, alignItems: 'center', gap: 2 },
-  weekday: { fontSize: 11, fontWeight: '600', color: '#6b7280', textTransform: 'uppercase' },
+  // On the background, so the fill-strength muted text.
+  weekday: { fontSize: 11, fontWeight: '600', color: c.textTertiary, textTransform: 'uppercase' },
   dateBubble: {
     width: 28,
     height: 28,
@@ -543,10 +554,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  dateBubbleToday: { backgroundColor: '#6366f1' },
-  dateNum: { fontSize: 16, fontWeight: '600', color: '#111827' },
-  dateNumToday: { color: '#ffffff' },
-  todayText: { color: '#4f46e5' },
+  dateBubbleToday: { backgroundColor: c.accentFill },
+  dateNum: { fontSize: 16, fontWeight: '600', color: c.text },
+  dateNumToday: { color: c.onAccent },
+  todayText: { color: c.accent },
   scroll: { flex: 1 },
   grid: { flexDirection: 'row', height: GRID_HEIGHT, marginTop: 8 },
   gutter: { width: GUTTER_WIDTH },
@@ -554,8 +565,8 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 6,
     fontSize: 10,
-    // neutral-500: the labels are read, not skimmed past.
-    color: '#6b7280',
+    // textMuted on a surface: the labels are read, not skimmed past.
+    color: c.textMuted,
     fontVariant: ['tabular-nums'],
   },
   columns: { flex: 1, flexDirection: 'row' },
@@ -564,7 +575,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     height: StyleSheet.hairlineWidth,
-    backgroundColor: '#e5e7eb',
+    backgroundColor: c.border,
   },
-});
+}));
 

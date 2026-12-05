@@ -708,14 +708,17 @@ while it is on screen. Events and tasks share the layout.
 ### Rendering cost
 
 Blocks are `memo`ed on plain props (the task object, its frame numbers, a
-colour, stable callbacks). TanStack's structural sharing keeps an unchanged
+colour, stable callbacks). Colours come from the theme tokens; a project's and
+a calendar's colour go through `useLift()`, and a block's fill is its colour
+mixed over `surface` (`blockTint`), so it reads as a tint in both schemes. TanStack's structural sharing keeps an unchanged
 task at the same reference, so a write re-renders the blocks it changed and the
 column around them, not every block. The hour lines and labels are drawn once,
 behind all columns.
 
 ### Not covered
 
-- **Not seen on Android.** Checked on the iOS simulator only.
+- **Not yet seen on a device or the simulator.** Typecheck, the node tests
+  and a full Metro bundle pass.
 - Creating a task by tapping an empty slot, and dragging a block's bottom edge
   to change its length, are not built.
 - Dragging does not auto-scroll at the edge of the screen; a block can only be

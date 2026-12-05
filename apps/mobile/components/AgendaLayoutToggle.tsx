@@ -9,11 +9,13 @@ import React from 'react';
 import { Pressable, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
+import { useColors } from '@/lib/use-theme';
 import { toggleAgendaLayout, useViewMode } from '@/lib/view-mode';
 
 export function AgendaLayoutToggle() {
   const { agendaLayout } = useViewMode();
   const timeline = agendaLayout === 'timeline';
+  const c = useColors();
   return (
     <Pressable
       onPress={toggleAgendaLayout}
@@ -25,7 +27,7 @@ export function AgendaLayoutToggle() {
       <Ionicons
         name={timeline ? 'list-outline' : 'time-outline'}
         size={22}
-        color="#6366f1"
+        color={c.accent}
       />
     </Pressable>
   );

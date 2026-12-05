@@ -5,6 +5,7 @@ import {
   DAY_MINUTES,
   HOUR_HEIGHT,
   blockFrame,
+  blockTint,
   clockLabel,
   dayContent,
   dropTarget,
@@ -271,6 +272,18 @@ describe('blockFrame', () => {
   it('draws a short block at the minimum height', () => {
     const frame = blockFrame({ item: span('a', 0, 5), column: 0, columns: 1, span: 1 });
     expect(frame.height).toBe(minutesToY(25));
+  });
+});
+
+describe('blockTint', () => {
+  it('mixes the colour over the ground', () => {
+    expect(blockTint('#ff0000', '#ffffff', 0)).toBe('#ffffff');
+    expect(blockTint('#ff0000', '#ffffff', 1)).toBe('#ff0000');
+    expect(blockTint('#000000', '#ffffff', 0.5)).toBe('#808080');
+  });
+
+  it('falls back to the ground for a colour it cannot read', () => {
+    expect(blockTint('red', '#191b22', 0.2)).toBe('#191b22');
   });
 });
 

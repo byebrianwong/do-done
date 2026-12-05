@@ -5,11 +5,13 @@
  * does not re-render once a minute to move one line.
  */
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 
 import { clockMinutes, minutesToY } from '@/lib/timeline-layout';
+import { makeStyles } from '@/lib/use-theme';
 
 export function NowLine() {
+  const styles = useStyles();
   const [minutes, setMinutes] = useState(() => clockMinutes(new Date()));
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -38,13 +40,13 @@ export function NowLine() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   line: {
     position: 'absolute',
     left: 0,
     right: 0,
     height: 2,
-    backgroundColor: '#ef4444',
+    backgroundColor: c.danger,
     zIndex: 20,
   },
   dot: {
@@ -54,6 +56,6 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#ef4444',
+    backgroundColor: c.danger,
   },
-});
+}));
