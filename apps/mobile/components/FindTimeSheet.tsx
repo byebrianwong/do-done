@@ -13,8 +13,9 @@
  * open: `BottomSheet` renders no children while closed.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { BottomSheet } from './BottomSheet';
+import { makeStyles, useColors } from '@/lib/use-theme';
 import { suggestSlots } from '@/lib/calendar-actions';
 import { slotPatch, type SuggestedSlot } from '@/lib/find-a-time';
 
@@ -37,6 +38,7 @@ export function FindTimeSheet({
   onPick: (pick: SlotPick) => void;
   onClose: () => void;
 }) {
+  const styles = useStyles();
   return (
     <BottomSheet visible={visible} onClose={onClose} style={styles.sheet}>
       <FindTimeBody
@@ -75,6 +77,8 @@ function FindTimeBody({
   durationMinutes: number | null;
   onPick: (pick: SlotPick) => void;
 }) {
+  const styles = useStyles();
+  const colors = useColors();
   const [state, setState] = useState<
     | { kind: 'loading' }
     | { kind: 'error'; message: string }
@@ -106,7 +110,7 @@ function FindTimeBody({
       </Text>
       {state.kind === 'loading' ? (
         <View style={styles.status}>
-          <ActivityIndicator color="#6366f1" />
+          <ActivityIndicator color={colors.accent} />
         </View>
       ) : state.kind === 'error' ? (
         <View style={styles.status}>
@@ -145,12 +149,12 @@ function FindTimeBody({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   sheet: { paddingHorizontal: 16 },
   title: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#9ca3af',
+    color: c.textMuted,
     textTransform: 'uppercase',
     letterSpacing: 1,
     marginBottom: 8,
@@ -160,10 +164,10 @@ const styles = StyleSheet.create({
   statusText: {
     fontSize: 14,
     lineHeight: 20,
-    color: '#6b7280',
+    color: c.textMuted,
     textAlign: 'center',
   },
-  retry: { fontSize: 14, fontWeight: '600', color: '#6366f1' },
+  retry: { fontSize: 14, fontWeight: '600', color: c.accent },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -172,7 +176,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     borderRadius: 10,
   },
-  rowPressed: { backgroundColor: '#eef2ff' },
-  day: { fontSize: 15, fontWeight: '600', color: '#111827' },
-  time: { fontSize: 15, fontWeight: '600', color: '#4f46e5' },
-});
+  rowPressed: { backgroundColor: c.accentSoft },
+  day: { fontSize: 15, fontWeight: '600', color: c.text },
+  time: { fontSize: 15, fontWeight: '600', color: c.accentText },
+}));

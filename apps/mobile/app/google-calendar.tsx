@@ -19,6 +19,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Stack } from 'expo-router';
+import { makeStyles, useColors, useLift } from '@/lib/use-theme';
 import {
   CalendarNotConnectedError,
   useCalendarList,
@@ -44,6 +45,9 @@ function formatSyncedAt(iso: string | null): string {
 }
 
 export default function GoogleCalendarScreen() {
+  const styles = useStyles();
+  const colors = useColors();
+  const lift = useLift();
   const { data, isLoading, error, refetch, isRefetching } = useCalendarList();
   const [busy, setBusy] = useState<
     null | 'connect' | 'sync' | 'select' | 'disconnect'
@@ -161,7 +165,7 @@ export default function GoogleCalendarScreen() {
       <ScrollView style={styles.container} contentContainerStyle={styles.content}>
         {notConnected ? (
           <View style={styles.centered}>
-            <Ionicons name="calendar-outline" size={40} color="#d1d5db" />
+            <Ionicons name="calendar-outline" size={40} color={colors.borderStrong} />
             <Text style={styles.title}>Connect Google Calendar</Text>
             <Text style={styles.body}>
               Scheduled tasks appear on your calendar, edits in Google come back
@@ -178,7 +182,7 @@ export default function GoogleCalendarScreen() {
               accessibilityRole="button"
             >
               {busy === 'connect' ? (
-                <ActivityIndicator color="#fff" />
+                <ActivityIndicator color={colors.onAccent} />
               ) : (
                 <Text style={styles.primaryBtnText}>Connect</Text>
               )}
@@ -187,11 +191,11 @@ export default function GoogleCalendarScreen() {
           </View>
         ) : isLoading ? (
           <View style={styles.centered}>
-            <ActivityIndicator color="#6366f1" />
+            <ActivityIndicator color={colors.accent} />
           </View>
         ) : error || !data ? (
           <View style={styles.centered}>
-            <Ionicons name="alert-circle-outline" size={40} color="#d1d5db" />
+            <Ionicons name="alert-circle-outline" size={40} color={colors.borderStrong} />
             <Text style={styles.title}>Couldn't reach Google Calendar</Text>
             <Text style={styles.body}>
               Check your connection and try again. If it keeps failing, Google
@@ -218,7 +222,7 @@ export default function GoogleCalendarScreen() {
                 <Ionicons
                   name="checkmark-circle"
                   size={20}
-                  color="#16a34a"
+                  color={colors.success}
                   style={styles.rowIcon}
                 />
                 <Text style={styles.rowLabel}>Connected</Text>
@@ -227,7 +231,7 @@ export default function GoogleCalendarScreen() {
                 <Ionicons
                   name="time-outline"
                   size={20}
-                  color="#6b7280"
+                  color={colors.textMuted}
                   style={styles.rowIcon}
                 />
                 <Text style={styles.rowLabel}>Last synced</Text>
@@ -246,12 +250,12 @@ export default function GoogleCalendarScreen() {
                 <Ionicons
                   name="sync-outline"
                   size={20}
-                  color="#6366f1"
+                  color={colors.accent}
                   style={styles.rowIcon}
                 />
                 <Text style={[styles.rowLabel, styles.accent]}>Sync now</Text>
                 {busy === 'sync' ? (
-                  <ActivityIndicator size="small" color="#9ca3af" />
+                  <ActivityIndicator size="small" color={colors.textFaint} />
                 ) : null}
               </Pressable>
             </View>
@@ -284,16 +288,16 @@ export default function GoogleCalendarScreen() {
                         <View
                           style={[
                             styles.swatch,
-                            { backgroundColor: c.color ?? '#9ca3af' },
+                            { backgroundColor: lift(c.color ?? colors.textFaint) },
                           ]}
                         />
                         <Text style={styles.rowLabel} numberOfLines={1}>
                           {c.summary}
                         </Text>
                         {busy === 'select' && checked ? (
-                          <ActivityIndicator size="small" color="#9ca3af" />
+                          <ActivityIndicator size="small" color={colors.textFaint} />
                         ) : checked ? (
-                          <Ionicons name="checkmark" size={20} color="#6366f1" />
+                          <Ionicons name="checkmark" size={20} color={colors.accent} />
                         ) : null}
                       </Pressable>
                     );
@@ -320,12 +324,12 @@ export default function GoogleCalendarScreen() {
                 <Ionicons
                   name="unlink-outline"
                   size={20}
-                  color="#dc2626"
+                  color={colors.danger}
                   style={styles.rowIcon}
                 />
                 <Text style={[styles.rowLabel, styles.danger]}>Disconnect</Text>
                 {busy === 'disconnect' ? (
-                  <ActivityIndicator size="small" color="#9ca3af" />
+                  <ActivityIndicator size="small" color={colors.textFaint} />
                 ) : null}
               </Pressable>
             </View>
@@ -336,22 +340,22 @@ export default function GoogleCalendarScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f9fafb' },
+const useStyles = makeStyles((c) => ({
+  container: { flex: 1, backgroundColor: c.background },
   content: { padding: 16, paddingBottom: 40 },
   centered: { alignItems: 'center', paddingTop: 56, paddingHorizontal: 24 },
   title: {
     marginTop: 12,
     fontSize: 17,
     fontWeight: '600',
-    color: '#111827',
+    color: c.text,
     textAlign: 'center',
   },
   body: {
     marginTop: 6,
     fontSize: 14,
     lineHeight: 20,
-    color: '#6b7280',
+    color: c.textMuted,
     textAlign: 'center',
   },
   primaryBtn: {
@@ -360,27 +364,27 @@ const styles = StyleSheet.create({
     height: 44,
     paddingHorizontal: 24,
     borderRadius: 10,
-    backgroundColor: '#6366f1',
+    backgroundColor: c.accentFill,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  primaryBtnPressed: { backgroundColor: '#4f46e5' },
-  primaryBtnText: { color: '#fff', fontSize: 15, fontWeight: '600' },
+  primaryBtnPressed: { backgroundColor: c.accentFillPressed },
+  primaryBtnText: { color: c.onAccent, fontSize: 15, fontWeight: '600' },
   disabled: { opacity: 0.6 },
-  link: { marginTop: 14, fontSize: 14, fontWeight: '600', color: '#6366f1' },
+  link: { marginTop: 14, fontSize: 14, fontWeight: '600', color: c.accent },
   sectionHeader: {
     marginTop: 24,
     marginBottom: 8,
     marginLeft: 4,
     fontSize: 13,
     fontWeight: '600',
-    color: '#6b7280',
+    color: c.textMuted,
   },
   section: {
-    backgroundColor: '#fff',
+    backgroundColor: c.surface,
     borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#e5e7eb',
+    borderColor: c.border,
     overflow: 'hidden',
   },
   sectionGap: { marginTop: 24 },
@@ -391,29 +395,29 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 13,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#f3f4f6',
+    borderBottomColor: c.border,
   },
   rowLast: { borderBottomWidth: 0 },
-  rowPressed: { backgroundColor: '#f9fafb' },
+  rowPressed: { backgroundColor: c.surfaceMuted },
   rowIcon: { width: 22 },
-  rowLabel: { flex: 1, fontSize: 15, color: '#111827' },
-  rowValue: { fontSize: 14, color: '#6b7280' },
-  accent: { color: '#6366f1', fontWeight: '500' },
-  danger: { color: '#dc2626' },
+  rowLabel: { flex: 1, fontSize: 15, color: c.text },
+  rowValue: { fontSize: 14, color: c.textMuted },
+  accent: { color: c.accent, fontWeight: '500' },
+  danger: { color: c.danger },
   swatch: { width: 12, height: 12, borderRadius: 6, marginHorizontal: 5 },
   notice: {
     marginTop: 10,
     fontSize: 13,
     lineHeight: 18,
-    color: '#15803d',
+    color: c.success,
     textAlign: 'center',
   },
-  noticeBad: { color: '#b91c1c' },
+  noticeBad: { color: c.dangerStrong },
   footnote: {
     marginTop: 8,
     marginHorizontal: 4,
     fontSize: 12,
     lineHeight: 17,
-    color: '#6b7280',
+    color: c.textMuted,
   },
-});
+}));

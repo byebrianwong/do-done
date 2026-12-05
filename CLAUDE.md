@@ -1524,10 +1524,12 @@ the user's own timed tasks either way.
 
 **What has been checked, and what has not.** Node tests cover the state
 signing and checking, the return-URL reading and the slot handling. The routes
-were exercised against a local web app, and the screens on the iOS simulator.
-The real Google consent and code exchange have not run end to end: Google only
+and the callback's redirects were exercised against a local web app. The
+screens have not been looked at on a simulator or a device: the simulator's app
+was signed out, and they were merged on typecheck alone. The real Google
+consent and code exchange have not run end to end either: Google only
 redirects to the registered callback, which is production (or port 3000
-locally), and production only has these routes after merge. Android's handling
+locally), and production only had these routes after merge. Android's handling
 of the return URL has not been seen on a device.
 
 ## Cold start (mobile)
