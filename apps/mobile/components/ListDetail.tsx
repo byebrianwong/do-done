@@ -18,6 +18,7 @@ import {
   ScrollView,
   BackHandler,
 } from 'react-native';
+import type { ViewStyle } from 'react-native';
 import Animated, {
   Easing,
   FadeIn,
@@ -1234,7 +1235,9 @@ function ListComposer({
   open: boolean;
   /** 0 closed, 1 open. Owned by the screen, which unmounts this at 0. */
   shown: SharedValue<number>;
-  liftStyle: ReturnType<typeof useAnimatedStyle>;
+  // A view style. `ReturnType<typeof useAnimatedStyle>` is Reanimated's
+  // DefaultStyle, which includes text styles, and an Animated.View refuses it.
+  liftStyle: ViewStyle;
   restingGap: number;
   combined: boolean;
   shopping: boolean;

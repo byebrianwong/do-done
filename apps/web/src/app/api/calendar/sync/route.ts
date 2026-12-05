@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { createServerSupabase } from "@/lib/supabase/server";
+import { authenticateRequest } from "@/lib/api-auth";
 import { createServiceSupabase } from "@/lib/supabase/service";
 import { TasksApi } from "@do-done/api-client";
 import { wallClockInZone } from "@do-done/shared";
@@ -13,14 +13,12 @@ export const dynamic = "force-dynamic";
 const DEFAULT_TIMEZONE = "America/New_York";
 
 export async function POST(request: NextRequest) {
-  const supabase = await createServerSupabase();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
+  // Cookie session on web, `Authorization: Bearer` from the mobile app.
+  const { supabase, userId } = await authenticateRequest(request);
+  if (!supabase || !userId) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
+  const user = { id: userId };
 
   const { data: sync, error: syncErr } = await supabase
     .from("calendar_sync")

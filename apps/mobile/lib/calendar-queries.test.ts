@@ -62,7 +62,21 @@ describe("fetchCalendarList", () => {
     await expect(fetchCalendarList()).resolves.toEqual({
       calendars: [],
       hidden: ["a", "b"],
+      selected: "primary",
+      syncedAt: null,
     });
+  });
+
+  it("reads the sync target and the last sync time", async () => {
+    global.fetch = respond(200, {
+      calendars: [],
+      hidden: null,
+      selected: "work@example.com",
+      synced_at: "2026-12-01T10:00:00.000Z",
+    });
+    const res = await fetchCalendarList();
+    expect(res.selected).toBe("work@example.com");
+    expect(res.syncedAt).toBe("2026-12-01T10:00:00.000Z");
   });
 
   it("keeps an empty selection distinct from an absent one", async () => {
