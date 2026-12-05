@@ -32,8 +32,13 @@ import {
   calendarKeys,
   useCalendarList,
 } from '@/lib/calendar-queries';
+import { makeStyles, useColors, useLift } from '@/lib/use-theme';
 
 export default function CalendarsScreen() {
+  const styles = useStyles();
+  // Named `colors`, not `c`: `c` is the calendar in the loops below.
+  const colors = useColors();
+  const lift = useLift();
   const { data, isLoading, error, refetch } = useCalendarList();
   const calendars = useMemo(() => data?.calendars ?? [], [data]);
 
@@ -108,7 +113,7 @@ export default function CalendarsScreen() {
           />
         ) : isLoading || !visibleIds ? (
           <View style={styles.centered}>
-            <ActivityIndicator color="#6366f1" />
+            <ActivityIndicator color={colors.accent} />
           </View>
         ) : error ? (
           <Message
@@ -151,12 +156,13 @@ export default function CalendarsScreen() {
                     <Ionicons
                       name={checked ? 'checkbox' : 'square-outline'}
                       size={22}
-                      color={checked ? '#6366f1' : '#c7cbd1'}
+                      color={checked ? colors.accent : colors.borderStrong}
                     />
                     <View
                       style={[
                         styles.swatch,
-                        { backgroundColor: c.color ?? '#9ca3af' },
+                        // A calendar's colour is Google's data: lifted, never replaced.
+                        { backgroundColor: lift(c.color ?? colors.textFaint) },
                       ]}
                     />
                     <Text style={styles.rowLabel} numberOfLines={1}>
@@ -204,9 +210,11 @@ function Message({
   body: string;
   action?: { label: string; onPress: () => void };
 }) {
+  const styles = useStyles();
+  const c = useColors();
   return (
     <View style={styles.centered}>
-      <Ionicons name={icon} size={40} color="#d1d5db" />
+      <Ionicons name={icon} size={40} color={c.borderStrong} />
       <Text style={styles.messageTitle}>{title}</Text>
       <Text style={styles.messageBody}>{body}</Text>
       {action && (
@@ -218,28 +226,28 @@ function Message({
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f9fafb' },
+const useStyles = makeStyles((c) => ({
+  container: { flex: 1, backgroundColor: c.background },
   content: { padding: 16, paddingBottom: 40 },
   centered: { alignItems: 'center', paddingTop: 64, paddingHorizontal: 24 },
   messageTitle: {
     marginTop: 12,
     fontSize: 16,
     fontWeight: '600',
-    color: '#111827',
+    color: c.text,
   },
   messageBody: {
     marginTop: 6,
     fontSize: 13,
     lineHeight: 19,
-    color: '#6b7280',
+    color: c.textTertiary,
     textAlign: 'center',
   },
   retryText: {
     marginTop: 14,
     fontSize: 14,
     fontWeight: '600',
-    color: '#6366f1',
+    color: c.accent,
   },
   headerRow: {
     flexDirection: 'row',
@@ -247,17 +255,17 @@ const styles = StyleSheet.create({
     gap: 12,
     marginBottom: 10,
   },
-  headerText: { flex: 1, fontSize: 13, lineHeight: 18, color: '#6b7280' },
+  headerText: { flex: 1, fontSize: 13, lineHeight: 18, color: c.textTertiary },
   countText: {
     fontSize: 12,
-    color: '#9ca3af',
+    color: c.textFaint,
     fontVariant: ['tabular-nums'],
   },
   section: {
-    backgroundColor: '#fff',
+    backgroundColor: c.surface,
     borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#e5e7eb',
+    borderColor: c.border,
     overflow: 'hidden',
   },
   row: {
@@ -267,23 +275,23 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#f3f4f6',
+    borderBottomColor: c.border,
   },
-  rowPressed: { backgroundColor: '#f9fafb' },
+  rowPressed: { backgroundColor: c.surfaceMuted },
   rowLocked: { opacity: 0.4 },
   swatch: { width: 10, height: 10, borderRadius: 5 },
-  rowLabel: { flex: 1, fontSize: 15, color: '#111827' },
-  badge: { fontSize: 11, color: '#9ca3af' },
+  rowLabel: { flex: 1, fontSize: 15, color: c.text },
+  badge: { fontSize: 11, color: c.textFaint },
   warning: {
     marginTop: 10,
     fontSize: 12,
     lineHeight: 17,
-    color: '#b45309',
+    color: c.warning,
   },
   footnote: {
     marginTop: 10,
     fontSize: 12,
     lineHeight: 17,
-    color: '#9ca3af',
+    color: c.textFaint,
   },
-});
+}));

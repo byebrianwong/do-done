@@ -26,7 +26,6 @@ import React, {
 import {
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   View,
@@ -51,6 +50,7 @@ import {
   renderCountAfterChange,
   type IconGridSection,
 } from '@/lib/icon-grid';
+import { makeStyles, useColors, useLift } from '@/lib/use-theme';
 
 type Tab = 'icons' | 'emoji';
 
@@ -103,6 +103,7 @@ const EmojiCell = memo(function EmojiCell({
   active: boolean;
   onPick: (icon: string) => void;
 }) {
+  const styles = useStyles();
   return (
     <Pressable
       onPress={() => onPick(char)}
@@ -128,6 +129,7 @@ const PhosphorCell = memo(function PhosphorCell({
   color: string;
   onPick: (icon: string) => void;
 }) {
+  const styles = useStyles();
   return (
     <Pressable
       onPress={() => onPick(token)}
@@ -153,8 +155,16 @@ export const ProjectIconPicker = memo(function ProjectIconPicker({
 }: {
   value: string;
   onChange: (icon: string) => void;
+  /** The project's colour as stored. Lifted here for the previews. */
   color: string;
 }) {
+  const styles = useStyles();
+  const c = useColors();
+  const lift = useLift();
+  // The ring and the icon cells preview the task row, which draws the
+  // project's colour lifted on a dark surface, so they lift it too. The colour
+  // swatches in the form show the raw value, because that is what is picked.
+  const drawn = lift(color);
   const parsed = parseProjectIcon(value);
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<Tab>(
@@ -272,8 +282,8 @@ export const ProjectIconPicker = memo(function ProjectIconPicker({
         >
           {/* The 22 px ring the task rows draw, so the choice is made against
               the size it will actually be seen at. */}
-          <View style={[styles.ring, { borderColor: color }]}>
-            <ProjectIcon icon={value} size={11} color={color} />
+          <View style={[styles.ring, { borderColor: drawn }]}>
+            <ProjectIcon icon={value} size={11} color={drawn} />
           </View>
           <Text style={styles.previewText}>
             {value ? 'Change' : 'Choose an icon'}
@@ -319,7 +329,7 @@ export const ProjectIconPicker = memo(function ProjectIconPicker({
                 ? 'Search, or paste any character…'
                 : 'Search icons…'
             }
-            placeholderTextColor="#9ca3af"
+            placeholderTextColor={c.textFaint}
             style={styles.search}
             autoCorrect={false}
             autoCapitalize="none"
@@ -345,7 +355,7 @@ export const ProjectIconPicker = memo(function ProjectIconPicker({
                   <ProjectIcon
                     icon={formatPhosphorIcon('circle', w.id)}
                     size={13}
-                    color={weight === w.id ? '#4338ca' : '#6b7280'}
+                    color={weight === w.id ? c.accentText : c.textTertiary}
                   />
                   <Text
                     style={[
@@ -431,7 +441,7 @@ export const ProjectIconPicker = memo(function ProjectIconPicker({
                           token={token}
                           label={item.icon.label}
                           active={value === token}
-                          color={color}
+                          color={drawn}
                           onPick={pick}
                         />
                       );
@@ -456,20 +466,20 @@ export const ProjectIconPicker = memo(function ProjectIconPicker({
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     marginTop: 12,
   },
-  fieldLabel: { fontSize: 14, fontWeight: '600', color: '#6b7280' },
+  fieldLabel: { fontSize: 14, fontWeight: '600', color: c.textMuted },
   preview: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     borderWidth: 1,
-    borderColor: '#e5e7eb',
+    borderColor: c.border,
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 8,
@@ -482,21 +492,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  previewText: { fontSize: 13, color: '#4b5563' },
-  remove: { fontSize: 13, fontWeight: '600', color: '#9ca3af' },
+  previewText: { fontSize: 13, color: c.textTertiary },
+  remove: { fontSize: 13, fontWeight: '600', color: c.textFaint },
   panel: {
     marginTop: 10,
     borderWidth: 1,
-    borderColor: '#e5e7eb',
+    borderColor: c.border,
     borderRadius: 12,
     paddingTop: 8,
-    backgroundColor: '#fff',
+    // The same ground as the sheet it sits in.
+    backgroundColor: c.surfaceRaised,
   },
   tabRow: { flexDirection: 'row', gap: 6, marginHorizontal: 8, marginBottom: 8 },
   tab: { borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5 },
-  tabActive: { backgroundColor: '#111827' },
-  tabText: { fontSize: 12, fontWeight: '600', color: '#6b7280' },
-  tabTextActive: { color: '#fff' },
+  // An inverted chip: text-coloured fill, with the panel's own colour as the
+  // label.
+  tabActive: { backgroundColor: c.text },
+  tabText: { fontSize: 12, fontWeight: '600', color: c.textMuted },
+  tabTextActive: { color: c.surfaceRaised },
   weightRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -507,7 +520,7 @@ const styles = StyleSheet.create({
   weightLabel: {
     fontSize: 10,
     fontWeight: '700',
-    color: '#9ca3af',
+    color: c.textFaint,
     textTransform: 'uppercase',
     letterSpacing: 0.6,
     marginRight: 2,
@@ -519,32 +532,33 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     paddingHorizontal: 8,
     paddingVertical: 5,
-    backgroundColor: '#f3f4f6',
+    backgroundColor: c.fill,
   },
-  weightChipActive: { backgroundColor: '#eef2ff' },
-  weightText: { fontSize: 11, fontWeight: '600', color: '#6b7280' },
-  weightTextActive: { color: '#4338ca' },
+  weightChipActive: { backgroundColor: c.accentSoft },
+  // On the chip's fill, so textTertiary rather than textMuted.
+  weightText: { fontSize: 11, fontWeight: '600', color: c.textTertiary },
+  weightTextActive: { color: c.accentText },
   search: {
     marginHorizontal: 8,
     borderWidth: 1,
-    borderColor: '#e5e7eb',
+    borderColor: c.border,
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 8,
     fontSize: 14,
-    color: '#111827',
+    color: c.text,
   },
   chipScroll: { marginTop: 8, maxHeight: 34 },
   chipRow: { paddingHorizontal: 8, gap: 6, alignItems: 'center' },
   chip: {
     borderRadius: 999,
-    backgroundColor: '#f3f4f6',
+    backgroundColor: c.fill,
     paddingHorizontal: 10,
     paddingVertical: 5,
   },
-  chipActive: { backgroundColor: '#6366f1' },
-  chipText: { fontSize: 12, fontWeight: '600', color: '#4b5563' },
-  chipTextActive: { color: '#fff' },
+  chipActive: { backgroundColor: c.accentFill },
+  chipText: { fontSize: 12, fontWeight: '600', color: c.textTertiary },
+  chipTextActive: { color: c.onAccent },
   grid: { maxHeight: 210, paddingHorizontal: 8, paddingTop: 6 },
   // A full-width item inside the wrapping grid, so it takes a line of its own.
   // The grid's 4 px gap sits above and below it, which with this margin gives
@@ -553,7 +567,7 @@ const styles = StyleSheet.create({
     width: '100%',
     fontSize: 10,
     fontWeight: '700',
-    color: '#9ca3af',
+    color: c.textFaint,
     textTransform: 'uppercase',
     letterSpacing: 0.8,
     marginTop: 4,
@@ -566,11 +580,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  iconCellActive: { backgroundColor: '#eef2ff' },
-  iconChar: { fontSize: 20, lineHeight: 24, color: '#111827' },
+  iconCellActive: { backgroundColor: c.accentSoft },
+  iconChar: { fontSize: 20, lineHeight: 24, color: c.text },
   empty: {
     fontSize: 12,
-    color: '#9ca3af',
+    color: c.textFaint,
     textAlign: 'center',
     paddingVertical: 24,
     paddingHorizontal: 12,
@@ -580,11 +594,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     borderTopWidth: 1,
-    borderTopColor: '#f3f4f6',
+    // A faint divider: `fill` keeps the gray-100 line it was in light.
+    borderTopColor: c.fill,
     paddingHorizontal: 10,
     paddingVertical: 8,
     marginTop: 6,
   },
-  hint: { fontSize: 11, color: '#9ca3af' },
-  noIcon: { fontSize: 12, fontWeight: '600', color: '#6b7280' },
-});
+  hint: { fontSize: 11, color: c.textFaint },
+  noIcon: { fontSize: 12, fontWeight: '600', color: c.textMuted },
+}));

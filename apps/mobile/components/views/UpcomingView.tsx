@@ -2,7 +2,6 @@ import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   RefreshControl,
-  StyleSheet,
   Text,
   View,
 } from 'react-native';
@@ -22,7 +21,7 @@ import {
   SectionCount,
   SectionHeaderButton,
   headerDayLabel,
-  sectionHeaderStyles,
+  useSectionHeaderStyles,
 } from '@/components/SectionHeader';
 import { ListActionsMenu } from '@/components/ListActionsMenu';
 import CalendarEventRow from '@/components/CalendarEventRow';
@@ -49,6 +48,8 @@ import { addDaysISO, useCalendarEvents, useLocalDay } from '@/lib/calendar-queri
 import { useRefreshOnFocus, usePullToRefresh } from '@/lib/query-client';
 import { useScreenActive } from '@/lib/screen-activity';
 import { useDisplayConfig } from '@/lib/use-display-config';
+import { liftColor } from '@/lib/theme';
+import { makeStyles, useColors, useLift } from '@/lib/use-theme';
 import {
   addDaysLocalISO,
   OVERDUE_COLOR,
@@ -159,6 +160,10 @@ export function UpcomingView() {
   // Off view, its lists go inactive rather than refetching on every write.
   // See lib/screen-activity.ts.
   const active = useScreenActive();
+  const styles = useStyles();
+  const sectionHeaderStyles = useSectionHeaderStyles();
+  const c = useColors();
+  const lift = useLift();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const tasksQuery = useAllTasks({ subscribed: active });
@@ -281,7 +286,7 @@ export function UpcomingView() {
             <Ionicons
               name={collapsed ? 'chevron-forward' : 'chevron-down'}
               size={14}
-              color={section.key === 'overdue' ? OVERDUE_COLOR : '#9ca3af'}
+              color={section.key === 'overdue' ? lift(OVERDUE_COLOR) : c.textFaint}
             />
             <Text
               style={[
@@ -302,7 +307,7 @@ export function UpcomingView() {
         </View>
       );
     },
-    [setConfig]
+    [setConfig, sectionHeaderStyles, styles, c, lift]
   );
 
   // This layout never shows a finished task (`upcomingSectionKey` drops it),
@@ -353,9 +358,15 @@ export function UpcomingView() {
   // Memoised so the lists below do not see a new element on every render.
   const refreshControl = useMemo(
     () => (
-      <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#6366f1" />
+      <RefreshControl
+        refreshing={refreshing}
+        onRefresh={onRefresh}
+        tintColor={c.accent}
+        // Android draws the spinner on a disc that is white by default.
+        progressBackgroundColor={c.surfaceRaised}
+      />
     ),
-    [refreshing, onRefresh]
+    [refreshing, onRefresh, c]
   );
   const emptyState = useMemo(
     () => (
@@ -364,7 +375,7 @@ export function UpcomingView() {
         <Text style={styles.emptyHint}>Tap + to add a task.</Text>
       </View>
     ),
-    []
+    [styles]
   );
 
   return (
@@ -373,7 +384,7 @@ export function UpcomingView() {
         <AgendaTitle />
         <View style={styles.topActions}>
           <Pressable onPress={() => setShowDisplay(true)} hitSlop={8} style={styles.iconBtn}>
-            <Ionicons name="options-outline" size={22} color="#6366f1" />
+            <Ionicons name="options-outline" size={22} color={c.accent} />
             {!isDefault ? <View style={styles.activeDot} /> : null}
           </Pressable>
           <Pressable
@@ -381,7 +392,7 @@ export function UpcomingView() {
             hitSlop={8}
             style={styles.iconBtn}
           >
-            <Ionicons name="search" size={22} color="#6366f1" />
+            <Ionicons name="search" size={22} color={c.accent} />
           </Pressable>
           <ListActionsMenu />
         </View>
@@ -440,8 +451,8 @@ export function UpcomingView() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f3f4f6' },
+const useStyles = makeStyles((c) => ({
+  container: { flex: 1, backgroundColor: c.background },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -449,7 +460,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingBottom: 4,
   },
-  topTitle: { fontSize: 22, fontWeight: '700', color: '#111827' },
+  topTitle: { fontSize: 22, fontWeight: '700', color: c.text },
   topActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   iconBtn: { padding: 4 },
   activeDot: {
@@ -459,7 +470,7 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 4,
-    backgroundColor: '#6366f1',
+    backgroundColor: c.accent,
   },
   listContent: { paddingBottom: 96, flexGrow: 1 },
   empty: {
@@ -468,7 +479,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingTop: 80,
   },
-  emptyText: { fontSize: 16, color: '#6b7280', fontWeight: '600' },
-  emptyHint: { fontSize: 13, color: '#9ca3af', marginTop: 4 },
-  overdueText: { color: OVERDUE_COLOR },
-});
+  // textTertiary, not textMuted: it sits on `background`, where gray-500 is
+  // under 4.5:1.
+  emptyText: { fontSize: 16, color: c.textTertiary, fontWeight: '600' },
+  emptyHint: { fontSize: 13, color: c.textFaint, marginTop: 4 },
+  // The overdue red is data like a priority colour, so dark lifts it.
+  overdueText: { color: liftColor(OVERDUE_COLOR, c.scheme) },
+}));

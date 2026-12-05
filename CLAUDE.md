@@ -4058,28 +4058,71 @@ appeared.
 - Aesthetic: Things 3 cleanliness, Linear speed
 - Tokens in `packages/ui/src/theme.ts`
 
-### The app is light-only, and says so in one place
+### Mobile follows the system colour scheme
 
-Every screen in `apps/mobile` paints itself from a hardcoded light palette.
-Nothing reads the colour scheme — but the *navigation* theme did, so after sunset
-the header on the handful of screens that use a native one (a list, a project,
-Settings, Completed) turned black above a light body, while every screen that
-draws its own title bar stayed light. Which headers went dark tracked which
-screens have a native header, not anything about the screens themselves, so it
-read as a bug in particular lists.
+**No screen in `apps/mobile` writes a hex colour. It reads a token by what the
+colour is for.** `lib/theme.ts` holds two tables, `LIGHT_COLORS` and
+`DARK_COLORS`, with names like `background`, `surface`, `text`, `textMuted`,
+`border`, `accent` and `dangerSoft`. Each token has a comment saying where it
+goes. The light table is the palette the app was always drawn in (Tailwind gray
+and indigo). The dark table is built around `#191b22`, the dark home-screen
+widget's card, so a phone in dark mode shows the same surface in the app and on
+the home screen.
 
-`APP_THEME` in `app/_layout.tsx` is `DefaultTheme` unconditionally, and
-`userInterfaceStyle` in `app.config.ts` is `"light"` for the native half — the
-keyboard, native alerts, the status bar default. Following the system when only
-the chrome can follow it is worse than not following it at all.
+| Piece | Where |
+| --- | --- |
+| The two tables, `liftColor`, `contrast` | `lib/theme.ts` (pure, node-tested) |
+| `makeStyles`, `useColors`, `useLift`, `useScheme` | `lib/use-theme.ts` |
+| The navigation theme built from the tokens | `navigationTheme` in `app/_layout.tsx` |
+| Contrast checks in both schemes | `lib/theme.test.ts` |
 
-**The two halves ship differently.** The theme is JS and goes out over OTA; the
-config is native and only takes effect on a fresh `eas build`. This is a mobile
-decision only: web carries `dark:` variants throughout and its own
-`prefers-color-scheme` blocks in `globals.css`.
+```ts
+const useStyles = makeStyles((c) => ({ row: { backgroundColor: c.surface } }));
 
-A real dark mode is a separate change, and a large one: it means a token layer
-for every StyleSheet in the app.
+function Row() {
+  const styles = useStyles();
+  const c = useColors(); // for a colour in JSX, such as an icon's `color`
+}
+```
+
+- **Styles are built at most twice for the life of the app**, once per scheme.
+  `makeStyles` caches the `StyleSheet` for each, so a hot row such as `TaskItem`
+  reads a cached object on every render. Each component subscribes to the scheme
+  through `useColorScheme`, so a scheme change re-renders the components that
+  draw colour once, and nothing re-renders for any other reason. A memoised
+  renderer that reads colours lists `styles` or `c` in its dependencies; a new
+  renderer on a scheme change is fine because the change is rare.
+- **A user's colour is lifted, never replaced.** A project's colour, an aisle's,
+  a priority's and a calendar's are data. In dark they go through `useLift()`,
+  which mixes them 28% toward white so they show on the dark surface and keep
+  their hue: someone who picked green for Home finds green in both schemes. The
+  widgets' `themedColor` uses the same `DARK_LIFT` from the same file, so a
+  project is one colour in the app and on the home screen. Swatches in the
+  colour picker are not lifted, since they show the value being picked.
+- **Two accent tokens, because dark needs them to differ.** indigo-500 is 3.4:1
+  on the dark surface, so `accent` (text and icons) is lifted to `#8b8ef9`
+  there. `accentFill` (a button or a ticked box behind white text) stays
+  indigo-500 in both, because white on the lifted colour is only 3.3:1.
+- **The contrast bars hold in both schemes.** `textMuted` clears 4.5:1 on a
+  surface in both; on a fill or the screen background use `textTertiary`, which
+  is why the section header's date and count use it. `textFaint` is for
+  placeholders, done titles and decorative icons only. Dark has more room, so
+  its muted text also clears 4.5:1 on the background. `lib/theme.test.ts`
+  asserts every pair, and pins the two light accent pairs that were already
+  4.47:1.
+- **The native header and the body agree.** `APP_THEME` is built from the same
+  tokens, picked by scheme. Before this it was `DefaultTheme` always: the
+  navigation theme followed the system while the screens could not, so the
+  header on a list, a project, Settings and Completed turned black above a light
+  body.
+
+**The two halves ship differently.** The tokens are JS and go out over OTA.
+`userInterfaceStyle: "automatic"` in `app.config.ts` is native and only takes
+effect on a fresh `eas build`. Until an iOS build carries it, iOS reports light
+and the app stays light, which is a safe state. Web is separate: it carries
+`dark:` variants and its own `prefers-color-scheme` blocks in `globals.css`.
+
+There is no in-app switch. The app follows the system and nothing else.
 
 ### A project's colour and its icon
 
@@ -5109,12 +5152,12 @@ rather than a task list and a rule set.
 - **Shopping-list items never reach the watch**, tasks or counts. A list is
   walked with a phone in your hand.
 
-### The watch is dark, and the phone app is not
+### The watch is always dark
 
-Not drift. The phone's light-only decision is about a screen held in a lit room
-for minutes at a time. A watch screen is OLED, glanced at for two seconds, often
-in the dark, and a white card on a wrist at night is the one thing every Wear OS
-guide agrees not to draw.
+The phone follows the system colour scheme. The watch does not: it is always
+dark. A watch screen is OLED, glanced at for two seconds, often in the dark, and
+a white card on a wrist at night is the one thing every Wear OS guide agrees not
+to draw.
 
 The palette in `wear/.../ui/Theme.kt` also lifts two colours the phone does not:
 the accent goes from `indigo-500` (3.4:1 on black) to `indigo-400` (6.5:1), and

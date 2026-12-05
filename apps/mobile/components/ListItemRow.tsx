@@ -26,6 +26,7 @@ import {
 import { SWIPE_RETURN_MS, SWIPE_RETURN_SPRING, panelForSwipe } from '@/lib/swipe-actions';
 import { ROW_DRAG_HOLD_MS } from '@/lib/row-gesture';
 import { claimArrival } from '@/lib/row-arrival';
+import { makeStyles, useColors, useLift } from '@/lib/use-theme';
 import { ProjectIcon } from '@/components/ProjectIcon';
 import { StruckText } from '@/components/StruckText';
 import { useUndoToast } from '@/components/UndoToast';
@@ -96,6 +97,9 @@ export function ListItemRow({
    */
   pending?: boolean;
 }) {
+  const styles = useStyles();
+  const c = useColors();
+  const lift = useLift();
   const copy = listCopy(shopping);
   // Optimistic, because the row deliberately stays mounted for the length of
   // the completion animation — the cache still says "to buy" while the row is
@@ -123,6 +127,10 @@ export function ListItemRow({
   );
 
   const ring = aisleRing(aisle);
+  // The aisle's colour is data, so it is lifted on a dark surface rather than
+  // replaced. "Other" and a checklist get the neutral ring token, the same
+  // chosen neutral a task with no project gets.
+  const ringColor = aisle ? lift(ring.color) : c.noProjectRing;
   // The store and the day as one muted line, the same shape `rowSubline` gives
   // every other row in the app. Empty for most items, so nothing renders.
   const subline = itemSubline(item, { listName }).join(' · ');
@@ -264,7 +272,7 @@ export function ListItemRow({
       <Ionicons
         name={completed ? 'arrow-undo' : 'checkmark-sharp'}
         size={22}
-        color="#fff"
+        color={c.onAccent}
       />
       <Text style={styles.swipeActionText}>
         {completed ? copy.swipeUntick : copy.swipeTick}
@@ -293,9 +301,10 @@ export function ListItemRow({
       }}
       shouldActivateOnStart
       disallowInterruption
+      // A white ripple on the red tile, the same in both schemes.
       rippleColor="rgba(255,255,255,0.28)"
     >
-      <Ionicons name="trash-outline" size={20} color="#fff" />
+      <Ionicons name="trash-outline" size={20} color={c.onAccent} />
       <Text style={styles.swipeActionText}>Delete</Text>
     </BaseButton>
   );
@@ -373,17 +382,17 @@ export function ListItemRow({
                 Behind the ring and outside its bounds, so it reads as something
                 the tick sent outwards rather than a border that grew. */}
             <Animated.View
-              style={[styles.halo, { borderColor: ring.color }, exit.haloStyle]}
+              style={[styles.halo, { borderColor: ringColor }, exit.haloStyle]}
               pointerEvents="none"
             />
             <Animated.View
               style={[
                 styles.ring,
                 {
-                  borderColor: ring.color,
+                  borderColor: ringColor,
                   // Filled with the aisle's own colour, so the cart stays as
                   // colour-coded as the list above it.
-                  backgroundColor: completed ? ring.color : 'transparent',
+                  backgroundColor: completed ? ringColor : 'transparent',
                 },
                 exit.ringStyle,
               ]}
@@ -394,7 +403,7 @@ export function ListItemRow({
                   animates a transform rather than a mount — a view that appears
                   has no "before" to spring from. */}
               {ring.icon && !completed ? (
-                <ProjectIcon icon={ring.icon} size={12} color={ring.color} />
+                <ProjectIcon icon={ring.icon} size={12} color={ringColor} />
               ) : null}
               <Animated.Text
                 style={[styles.check, styles.ringCheck, exit.checkStyle]}
@@ -425,7 +434,7 @@ export function ListItemRow({
               <StruckText
                 text={item.title}
                 struck={completed}
-                strikeColor={TITLE_DONE_COLOR}
+                strikeColor={c.textFaint}
                 style={[styles.title, completed && styles.titleDone]}
                 numberOfLines={2}
               />
@@ -445,10 +454,7 @@ export function ListItemRow({
 
 export default React.memo(ListItemRow);
 
-/** Struck-out title, and the rule drawn through it — one colour, named once. */
-const TITLE_DONE_COLOR = '#9ca3af';
-
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   // Crops the row as the collapse clamps its height; without it the content
   // overlaps the row below instead of appearing to leave.
   exitShell: { overflow: 'hidden' as const },
@@ -458,26 +464,26 @@ const styles = StyleSheet.create({
     // centred against that looks detached from the word it ticks off.
     alignItems: 'flex-start',
     gap: 12,
-    backgroundColor: '#ffffff',
+    backgroundColor: c.surface,
     paddingHorizontal: 14,
     // Roomier than a task row on purpose: this one gets tapped while walking.
     paddingVertical: 13,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#e5e7eb',
+    borderBottomColor: c.border,
   },
-  pressed: { backgroundColor: '#f9fafb' },
+  pressed: { backgroundColor: c.surfaceMuted },
   // Held to a tint: the row still has to be readable while it is condemned,
-  // because reading it is what the hold is for. red-50.
-  deletingRow: { backgroundColor: '#fef2f2' },
+  // because reading it is what the hold is for. red-50 in light.
+  deletingRow: { backgroundColor: c.dangerSoft },
   swipeAction: {
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
     paddingHorizontal: 16,
   },
-  swipeActionText: { color: '#fff', fontSize: 12, fontWeight: '700' },
-  swipeCompleteAction: { width: 96, backgroundColor: '#16a34a' },
-  swipeDeleteAction: { width: 88, backgroundColor: '#dc2626' },
+  swipeActionText: { color: c.onAccent, fontSize: 12, fontWeight: '700' },
+  swipeCompleteAction: { width: 96, backgroundColor: c.successFill },
+  swipeDeleteAction: { width: 88, backgroundColor: c.dangerFill },
   // Spacing lives out here so the ring's squash can't nudge the title.
   ringSlot: { alignItems: 'center', justifyContent: 'center' },
   ring: {
@@ -499,13 +505,14 @@ const styles = StyleSheet.create({
   // Both are centred in the same 22px circle and only one is ever visible, so
   // the check is taken out of flow rather than laid out beside the icon.
   ringCheck: { position: 'absolute' },
-  check: { color: '#fff', fontSize: 13, fontWeight: '700' },
+  check: { color: c.onAccent, fontSize: 13, fontWeight: '700' },
   // Fills the row's width, so the title inside it does not have to. See above.
   body: { flex: 1, gap: 2 },
   // Lays out horizontally so `StruckText`'s `flex: 1` root means width. See
   // the note beside the markup.
   titleRow: { flexDirection: 'row' },
-  title: { fontSize: 15, color: '#111827' },
-  titleDone: { color: TITLE_DONE_COLOR },
-  subline: { fontSize: 12, color: '#6b7280' },
-});
+  title: { fontSize: 15, color: c.text },
+  // The struck-out title and the rule drawn through it share one colour.
+  titleDone: { color: c.textFaint },
+  subline: { fontSize: 12, color: c.textMuted },
+}));

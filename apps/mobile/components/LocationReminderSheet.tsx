@@ -81,6 +81,7 @@ import {
 import { getLastKnownPosition } from '@/lib/geofencing';
 import { ensureLocationReminderPermission } from '@/lib/location-permission';
 import { IS_EXPO_GO } from '@/lib/runtime';
+import { makeStyles, useColors } from '@/lib/use-theme';
 import { MapPreview } from './MapPreview';
 import { OVERLAY_Z_INDEX, RootPortal } from './RootOverlay';
 
@@ -124,6 +125,7 @@ function LiftFrame({
   screenHeight: number;
   children: React.ReactNode;
 }) {
+  const styles = useStyles();
   const keyboard = useAnimatedKeyboard({
     isStatusBarTranslucentAndroid: true,
     isNavigationBarTranslucentAndroid: true,
@@ -154,6 +156,8 @@ export function LocationReminderSheet({
   taskId: string;
   onClose: () => void;
 }) {
+  const styles = useStyles();
+  const c = useColors();
   const { data: savedPlaces = [], isLoading } = useLocations();
   const { data: links = [] } = useTaskLocations(visible ? taskId : null);
 
@@ -510,7 +514,7 @@ export function LocationReminderSheet({
           <View style={styles.header}>
             <Text style={styles.title}>Remind me at</Text>
             <Pressable onPress={onClose} hitSlop={10} style={styles.closeBtn}>
-              <Ionicons name="close" size={18} color="#9ca3af" />
+              <Ionicons name="close" size={18} color={c.textFaint} />
             </Pressable>
           </View>
 
@@ -522,20 +526,20 @@ export function LocationReminderSheet({
           ) : null}
 
           <View style={styles.searchRow}>
-            <Ionicons name="search" size={16} color="#9ca3af" />
+            <Ionicons name="search" size={16} color={c.textFaint} />
             <TextInput
               value={query}
               onChangeText={setQuery}
               placeholder="Search a place or address"
-              placeholderTextColor="#9ca3af"
+              placeholderTextColor={c.textFaint}
               autoCorrect={false}
               returnKeyType="search"
               style={styles.searchInput}
             />
-            {searching ? <ActivityIndicator size="small" color="#6366f1" /> : null}
+            {searching ? <ActivityIndicator size="small" color={c.accent} /> : null}
             {query.length > 0 && !searching ? (
               <Pressable onPress={() => setQuery('')} hitSlop={8}>
-                <Ionicons name="close-circle" size={16} color="#c7cbd1" />
+                <Ionicons name="close-circle" size={16} color={c.borderStrong} />
               </Pressable>
             ) : null}
           </View>
@@ -606,7 +610,7 @@ export function LocationReminderSheet({
                         pressed && styles.pickRowPressed,
                       ]}
                     >
-                      <Ionicons name="navigate-outline" size={18} color="#6366f1" />
+                      <Ionicons name="navigate-outline" size={18} color={c.accent} />
                       <View style={{ flex: 1 }}>
                         <Text style={styles.placeName} numberOfLines={1}>
                           Look up “{query.trim()}”
@@ -616,7 +620,7 @@ export function LocationReminderSheet({
                         </Text>
                       </View>
                       {busyKey === 'typed' ? (
-                        <ActivityIndicator size="small" color="#6366f1" />
+                        <ActivityIndicator size="small" color={c.accent} />
                       ) : null}
                     </Pressable>
                   </>
@@ -642,7 +646,7 @@ export function LocationReminderSheet({
 
             {isLoading ? (
               <View style={styles.loadingWrap}>
-                <ActivityIndicator color="#6366f1" />
+                <ActivityIndicator color={c.accent} />
               </View>
             ) : null}
 
@@ -663,10 +667,10 @@ export function LocationReminderSheet({
             style={[styles.currentBtn, (locating || !!busyKey) && styles.disabled]}
           >
             {locating ? (
-              <ActivityIndicator size="small" color="#4338ca" />
+              <ActivityIndicator size="small" color={c.accentText} />
             ) : (
               <>
-                <Ionicons name="locate" size={16} color="#4338ca" />
+                <Ionicons name="locate" size={16} color={c.accentText} />
                 <Text style={styles.currentBtnText}>Use where I am now</Text>
               </>
             )}
@@ -727,6 +731,8 @@ function AttachedRow({
   onKeep: () => void;
   onRemove: () => void;
 }) {
+  const styles = useStyles();
+  const c = useColors();
   const { location } = place;
 
   return (
@@ -752,7 +758,7 @@ function AttachedRow({
         <Ionicons
           name={expanded ? 'chevron-up' : 'chevron-down'}
           size={16}
-          color="#9ca3af"
+          color={c.textFaint}
         />
       </Pressable>
 
@@ -768,7 +774,7 @@ function AttachedRow({
               style={[styles.triggerChip, on && styles.triggerChipOn]}
             >
               {busyKey === key ? (
-                <ActivityIndicator size="small" color={on ? '#fff' : '#6366f1'} />
+                <ActivityIndicator size="small" color={on ? c.onAccent : c.accent} />
               ) : (
                 <Text
                   style={[styles.triggerChipText, on && styles.triggerChipTextOn]}
@@ -829,7 +835,7 @@ function AttachedRow({
                 disabled={!!busyKey}
                 style={styles.keepBtn}
               >
-                <Ionicons name="bookmark-outline" size={14} color="#4338ca" />
+                <Ionicons name="bookmark-outline" size={14} color={c.accentText} />
                 <Text style={styles.keepBtnText}>Save place</Text>
               </Pressable>
             )}
@@ -858,13 +864,15 @@ function SuggestionRow({
   disabled: boolean;
   onPress: () => void;
 }) {
+  const styles = useStyles();
+  const c = useColors();
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled}
       style={({ pressed }) => [styles.pickRow, pressed && styles.pickRowPressed]}
     >
-      <Ionicons name="location-outline" size={18} color="#6366f1" />
+      <Ionicons name="location-outline" size={18} color={c.accent} />
       <View style={{ flex: 1 }}>
         <Text style={styles.placeName} numberOfLines={1}>
           {suggestion.name}
@@ -876,7 +884,7 @@ function SuggestionRow({
         ) : null}
       </View>
       {busy ? (
-        <ActivityIndicator size="small" color="#6366f1" />
+        <ActivityIndicator size="small" color={c.accent} />
       ) : suggestion.distanceMeters !== undefined ? (
         <Text style={styles.distance}>
           {formatDistance(suggestion.distanceMeters)}
@@ -899,6 +907,8 @@ function SavedRow({
   disabled: boolean;
   onPress: () => void;
 }) {
+  const styles = useStyles();
+  const c = useColors();
   const distance = position
     ? formatDistance(
         haversineMeters(position, {
@@ -914,7 +924,7 @@ function SavedRow({
       disabled={disabled}
       style={({ pressed }) => [styles.pickRow, pressed && styles.pickRowPressed]}
     >
-      <Ionicons name="bookmark" size={16} color="#6366f1" />
+      <Ionicons name="bookmark" size={16} color={c.accent} />
       <View style={{ flex: 1 }}>
         <Text style={styles.placeName} numberOfLines={1}>
           {place.name}
@@ -926,7 +936,7 @@ function SavedRow({
         </Text>
       </View>
       {busy ? (
-        <ActivityIndicator size="small" color="#6366f1" />
+        <ActivityIndicator size="small" color={c.accent} />
       ) : distance ? (
         <Text style={styles.distance}>{distance}</Text>
       ) : null}
@@ -934,17 +944,17 @@ function SavedRow({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(17,24,39,0.45)',
+    backgroundColor: c.scrim,
     justifyContent: 'flex-end',
   },
   // Carries the keyboard lift and the height cap; the sheet shrinks inside it.
   frame: { flexShrink: 1 },
   sheet: {
     flexShrink: 1,
-    backgroundColor: '#fff',
+    backgroundColor: c.surfaceRaised,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     paddingTop: 14,
@@ -961,15 +971,15 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 11,
     fontWeight: '700',
-    color: '#9ca3af',
+    color: c.textFaint,
     textTransform: 'uppercase',
     letterSpacing: 1,
   },
   closeBtn: { padding: 2 },
   expoGoNote: {
     fontSize: 12,
-    color: '#b45309',
-    backgroundColor: '#fffbeb',
+    color: c.warning,
+    backgroundColor: c.warningSoft,
     borderRadius: 8,
     padding: 8,
     marginBottom: 8,
@@ -980,13 +990,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     borderWidth: 1,
-    borderColor: '#e5e7eb',
+    borderColor: c.border,
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: Platform.OS === 'ios' ? 10 : 4,
-    backgroundColor: '#fff',
+    backgroundColor: c.surface,
   },
-  searchInput: { flex: 1, fontSize: 15, color: '#111827' },
+  searchInput: { flex: 1, fontSize: 15, color: c.text },
 
   // flexShrink defaults to 0 in Yoga, unlike the web. Without this the list
   // keeps its full content height and pushes the "use where I am" row (and the
@@ -996,7 +1006,7 @@ const styles = StyleSheet.create({
   sectionLabel: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#9ca3af',
+    color: c.textFaint,
     textTransform: 'uppercase',
     letterSpacing: 0.8,
     marginTop: 14,
@@ -1006,14 +1016,14 @@ const styles = StyleSheet.create({
   loadingWrap: { paddingVertical: 24, alignItems: 'center' },
   empty: {
     fontSize: 13,
-    color: '#6b7280',
+    color: c.textMuted,
     lineHeight: 19,
     paddingVertical: 18,
     paddingHorizontal: 4,
   },
   searchNote: {
     fontSize: 12,
-    color: '#6b7280',
+    color: c.textMuted,
     lineHeight: 18,
     paddingVertical: 10,
     paddingHorizontal: 4,
@@ -1027,17 +1037,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     borderRadius: 12,
   },
-  pickRowPressed: { backgroundColor: '#f3f4f6' },
-  placeName: { fontSize: 14, fontWeight: '600', color: '#111827' },
-  placeMeta: { fontSize: 12, color: '#6b7280', marginTop: 2 },
-  distance: { fontSize: 11, fontWeight: '600', color: '#9ca3af' },
+  pickRowPressed: { backgroundColor: c.fill },
+  placeName: { fontSize: 14, fontWeight: '600', color: c.text },
+  placeMeta: { fontSize: 12, color: c.textMuted, marginTop: 2 },
+  distance: { fontSize: 11, fontWeight: '600', color: c.textFaint },
 
   attachedRow: {
     paddingVertical: 10,
     paddingHorizontal: 10,
     borderRadius: 12,
     marginBottom: 6,
-    backgroundColor: '#eef2ff',
+    backgroundColor: c.accentSoft,
   },
   attachedHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   triggerRow: { flexDirection: 'row', gap: 8, marginTop: 8 },
@@ -1046,31 +1056,31 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: '#c7d2fe',
-    backgroundColor: '#fff',
+    borderColor: c.accentBorder,
+    backgroundColor: c.surface,
     minWidth: 92,
     alignItems: 'center',
   },
-  triggerChipOn: { backgroundColor: '#6366f1', borderColor: '#6366f1' },
-  triggerChipText: { fontSize: 12, fontWeight: '600', color: '#4338ca' },
-  triggerChipTextOn: { color: '#fff' },
+  triggerChipOn: { backgroundColor: c.accentFill, borderColor: c.accentFill },
+  triggerChipText: { fontSize: 12, fontWeight: '600', color: c.accentText },
+  triggerChipTextOn: { color: c.onAccent },
 
   detail: { marginTop: 12, gap: 8 },
-  detailLabel: { fontSize: 12, fontWeight: '700', color: '#374151' },
+  detailLabel: { fontSize: 12, fontWeight: '700', color: c.textSecondary },
   radiusRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   radiusChip: {
     paddingVertical: 7,
     paddingHorizontal: 12,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#e5e7eb',
-    backgroundColor: '#fff',
+    borderColor: c.border,
+    backgroundColor: c.surface,
     alignItems: 'center',
   },
-  radiusChipOn: { backgroundColor: '#6366f1', borderColor: '#6366f1' },
-  radiusChipText: { fontSize: 12, fontWeight: '700', color: '#374151' },
-  radiusChipMeta: { fontSize: 10, color: '#9ca3af', marginTop: 1 },
-  radiusChipTextOn: { color: '#fff' },
+  radiusChipOn: { backgroundColor: c.accentFill, borderColor: c.accentFill },
+  radiusChipText: { fontSize: 12, fontWeight: '700', color: c.textSecondary },
+  radiusChipMeta: { fontSize: 10, color: c.textFaint, marginTop: 1 },
+  radiusChipTextOn: { color: c.onAccent },
   detailActions: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1084,14 +1094,14 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 12,
     borderRadius: 10,
-    backgroundColor: '#fff',
+    backgroundColor: c.surface,
     borderWidth: 1,
-    borderColor: '#c7d2fe',
+    borderColor: c.accentBorder,
   },
-  keepBtnText: { fontSize: 12, fontWeight: '700', color: '#4338ca' },
-  savedTag: { fontSize: 12, color: '#6b7280', fontWeight: '600' },
+  keepBtnText: { fontSize: 12, fontWeight: '700', color: c.accentText },
+  savedTag: { fontSize: 12, color: c.textMuted, fontWeight: '600' },
   removeBtn: { paddingVertical: 8, paddingHorizontal: 10 },
-  removeBtnText: { fontSize: 12, fontWeight: '700', color: '#dc2626' },
+  removeBtnText: { fontSize: 12, fontWeight: '700', color: c.danger },
 
   currentBtn: {
     flexDirection: 'row',
@@ -1102,8 +1112,8 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#c7d2fe',
+    borderColor: c.accentBorder,
   },
-  currentBtnText: { fontSize: 13, fontWeight: '600', color: '#4338ca' },
+  currentBtnText: { fontSize: 13, fontWeight: '600', color: c.accentText },
   disabled: { opacity: 0.5 },
-});
+}));

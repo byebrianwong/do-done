@@ -29,6 +29,7 @@ import {
 import { describeNoUpdate } from '@/lib/update-check';
 import { canPreviewPullRequests, prFromChannel } from '@/lib/pr-preview';
 import { hasWatchApp } from '@/modules/dodone-wear';
+import { makeStyles, useColors } from '@/lib/use-theme';
 
 interface SettingsRowProps {
   icon: React.ComponentProps<typeof Ionicons>['name'];
@@ -51,17 +52,19 @@ interface SettingsRowProps {
  * summary cut off after its first clause states less than no summary at all.
  */
 function SettingsRow({ icon, label, value, onPress }: SettingsRowProps) {
+  const styles = useStyles();
+  const c = useColors();
   return (
     <Pressable
       style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
       onPress={onPress}
     >
-      <Ionicons name={icon} size={20} color="#6b7280" style={styles.rowIcon} />
+      <Ionicons name={icon} size={20} color={c.textMuted} style={styles.rowIcon} />
       <View style={styles.rowText}>
         <Text style={styles.rowLabel}>{label}</Text>
         {value ? <Text style={styles.rowValue}>{value}</Text> : null}
       </View>
-      <Ionicons name="chevron-forward" size={18} color="#d1d5db" />
+      <Ionicons name="chevron-forward" size={18} color={c.borderStrong} />
     </Pressable>
   );
 }
@@ -75,9 +78,11 @@ function SettingsRow({ icon, label, value, onPress }: SettingsRowProps) {
  * above did.
  */
 function InfoRow({ icon, label, value }: Omit<SettingsRowProps, 'onPress'>) {
+  const styles = useStyles();
+  const c = useColors();
   return (
     <View style={styles.row}>
-      <Ionicons name={icon} size={20} color="#6b7280" style={styles.rowIcon} />
+      <Ionicons name={icon} size={20} color={c.textMuted} style={styles.rowIcon} />
       <View style={styles.rowText}>
         <Text style={styles.rowLabel}>{label}</Text>
       </View>
@@ -89,6 +94,8 @@ function InfoRow({ icon, label, value }: Omit<SettingsRowProps, 'onPress'>) {
 }
 
 export default function SettingsScreen() {
+  const styles = useStyles();
+  const c = useColors();
   const { session } = useAuth();
   const router = useRouter();
   const [checking, setChecking] = useState(false);
@@ -301,14 +308,14 @@ export default function SettingsScreen() {
           <Ionicons
             name="today-outline"
             size={20}
-            color="#6b7280"
+            color={c.textMuted}
             style={styles.rowIcon}
           />
           <View style={styles.rowText}>
             <Text style={styles.rowLabel}>Show calendar events</Text>
           </View>
           {showEvents === null ? (
-            <ActivityIndicator size="small" color="#9ca3af" />
+            <ActivityIndicator size="small" color={c.textFaint} />
           ) : showEvents === 'error' ? (
             <Pressable onPress={() => void retryLoadShowEvents()} hitSlop={8}>
               <Text style={styles.retryText}>Retry</Text>
@@ -319,7 +326,7 @@ export default function SettingsScreen() {
               onValueChange={(v) => {
                 void toggleShowEvents(v);
               }}
-              trackColor={{ true: '#6366f1' }}
+              trackColor={{ false: c.borderStrong, true: c.accentFill }}
             />
           )}
         </View>
@@ -376,7 +383,7 @@ export default function SettingsScreen() {
         disabled={checking}
       >
         {checking ? (
-          <ActivityIndicator color="#6366f1" />
+          <ActivityIndicator color={c.accent} />
         ) : (
           <Text style={styles.updateText}>Check for updates</Text>
         )}
@@ -461,10 +468,10 @@ export default function SettingsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   container: {
     flex: 1,
-    backgroundColor: '#f3f4f6',
+    backgroundColor: c.background,
   },
   content: {
     paddingBottom: 40,
@@ -475,17 +482,17 @@ const styles = StyleSheet.create({
   sectionHeader: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#111827',
+    color: c.text,
     letterSpacing: -0.1,
     marginTop: 24,
     marginBottom: 8,
     marginHorizontal: 16,
   },
   section: {
-    backgroundColor: '#fff',
+    backgroundColor: c.surface,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: '#e5e7eb',
+    borderColor: c.border,
   },
   row: {
     flexDirection: 'row',
@@ -493,10 +500,10 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     paddingHorizontal: 16,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#f3f4f6',
+    borderBottomColor: c.border,
   },
   rowPressed: {
-    backgroundColor: '#f9fafb',
+    backgroundColor: c.surfaceMuted,
   },
   rowIcon: {
     marginRight: 12,
@@ -511,7 +518,7 @@ const styles = StyleSheet.create({
   },
   rowLabel: {
     fontSize: 16,
-    color: '#111827',
+    color: c.text,
   },
   // neutral-500, not the neutral-400 this was: at 2.5:1 on white that failed
   // contrast while it was decoration beside the label, and it is now the only
@@ -519,22 +526,22 @@ const styles = StyleSheet.create({
   rowValue: {
     fontSize: 13,
     lineHeight: 18,
-    color: '#6b7280',
+    color: c.textMuted,
   },
   rowValueStrong: {
     fontSize: 14,
-    color: '#6b7280',
+    color: c.textMuted,
     maxWidth: '55%',
   },
   retryText: {
     fontSize: 14,
-    color: '#6366f1',
+    color: c.accent,
     fontWeight: '600',
   },
   userCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#fff',
+    backgroundColor: c.surface,
     marginHorizontal: 16,
     marginTop: 24,
     padding: 16,
@@ -544,41 +551,41 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: '#6366f1',
+    backgroundColor: c.accentFill,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 12,
   },
   avatarText: {
-    color: '#fff',
+    color: c.onAccent,
     fontSize: 18,
     fontWeight: '700',
   },
   userEmail: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#111827',
+    color: c.text,
   },
   userId: {
     fontSize: 12,
-    color: '#9ca3af',
+    color: c.textFaint,
     marginTop: 2,
   },
   updateButton: {
-    backgroundColor: '#fff',
+    backgroundColor: c.surface,
     marginHorizontal: 16,
     marginTop: 16,
     paddingVertical: 14,
     borderRadius: 10,
     alignItems: 'center',
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#c7d2fe',
+    borderColor: c.accentBorder,
   },
   updateButtonPressed: {
-    backgroundColor: '#eef2ff',
+    backgroundColor: c.accentSoft,
   },
   updateText: {
-    color: '#6366f1',
+    color: c.accent,
     fontSize: 15,
     fontWeight: '600',
   },
@@ -587,26 +594,26 @@ const styles = StyleSheet.create({
   },
   updateHint: {
     fontSize: 12,
-    color: '#9ca3af',
+    color: c.textFaint,
     marginHorizontal: 16,
     marginTop: 8,
     lineHeight: 17,
   },
   signoutButton: {
-    backgroundColor: '#fff',
+    backgroundColor: c.surface,
     marginHorizontal: 16,
     marginTop: 32,
     paddingVertical: 14,
     borderRadius: 10,
     alignItems: 'center',
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#fecaca',
+    borderColor: c.dangerBorder,
   },
   signoutButtonPressed: {
-    backgroundColor: '#fef2f2',
+    backgroundColor: c.dangerSoft,
   },
   signoutText: {
-    color: '#ef4444',
+    color: c.danger,
     fontSize: 15,
     fontWeight: '600',
   },
@@ -618,11 +625,11 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     marginTop: 32,
   },
-  // #4b5563, not the #6b7280 used for row values: this sits on the #f3f4f6
-  // page background rather than a white row, where #6b7280 measures about
-  // 4.4:1 and 12px text needs 4.5:1.
+  // `textTertiary`, not the `textMuted` used for row values: this sits on the
+  // page `background` rather than a row, where gray-500 measures about 4.4:1
+  // and 12px text needs 4.5:1.
   creditLink: {
     fontSize: 12,
-    color: '#4b5563',
+    color: c.textTertiary,
   },
-});
+}));

@@ -14,6 +14,7 @@ import { useProjectsWithCounts, reorderProjects } from '@/lib/task-queries';
 import { useRefreshOnFocus, usePullToRefresh } from '@/lib/query-client';
 import { useScreenActive } from '@/lib/screen-activity';
 import { useListLoadState } from '@/lib/list-load-state';
+import { makeStyles, useColors, useLift } from '@/lib/use-theme';
 import { openProjectForm } from '@/components/ProjectFormSheet';
 import QuickAddButton from '@/components/QuickAddButton';
 import {
@@ -37,6 +38,9 @@ import {
 type ProjectRow = Project & { task_count: number; open_count: number };
 
 export default function ProjectsScreen() {
+  const styles = useStyles();
+  const c = useColors();
+  const lift = useLift();
   // Off view, its lists go inactive rather than refetching on every write.
   // See lib/screen-activity.ts.
   const active = useScreenActive();
@@ -169,10 +173,12 @@ export default function ProjectsScreen() {
           (pressed || isActive) && styles.pressed,
         ]}
       >
-        <View style={[styles.colorDot, { backgroundColor: item.color }]} />
+        <View
+          style={[styles.colorDot, { backgroundColor: lift(item.color) }]}
+        />
         <View style={styles.info}>
           <View style={styles.nameRow}>
-            <ProjectIcon icon={item.icon} size={15} color={item.color} />
+            <ProjectIcon icon={item.icon} size={15} color={lift(item.color)} />
             <Text style={styles.projectName}>{item.name}</Text>
           </View>
           <Text style={styles.taskCount}>
@@ -183,7 +189,7 @@ export default function ProjectsScreen() {
           </Text>
         </View>
         {/* Long-press anywhere on the row to drag; this is the visual cue. */}
-        <Ionicons name="reorder-three" size={22} color="#d1d5db" />
+        <Ionicons name="reorder-three" size={22} color={c.borderStrong} />
       </Pressable>
     </ScaleDecorator>
   );
@@ -205,7 +211,7 @@ export default function ProjectsScreen() {
             style={styles.topBtn}
             accessibilityLabel="Tags"
           >
-            <Ionicons name="pricetags-outline" size={19} color="#6366f1" />
+            <Ionicons name="pricetags-outline" size={19} color={c.accent} />
           </Pressable>
         </View>
       </View>
@@ -224,7 +230,7 @@ export default function ProjectsScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            tintColor="#6366f1"
+            tintColor={c.accent}
           />
         }
         ListEmptyComponent={
@@ -259,10 +265,10 @@ export default function ProjectsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   container: {
     flex: 1,
-    backgroundColor: '#f3f4f6',
+    backgroundColor: c.background,
   },
   topBar: {
     flexDirection: 'row',
@@ -271,7 +277,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingBottom: 4,
   },
-  topTitle: { fontSize: 22, fontWeight: '700', color: '#111827' },
+  topTitle: { fontSize: 22, fontWeight: '700', color: c.text },
   topActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   topBtn: {
     width: 36,
@@ -279,7 +285,7 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#eef2ff',
+    backgroundColor: c.accentSoft,
   },
   listContent: {
     paddingTop: 8,
@@ -290,15 +296,15 @@ const styles = StyleSheet.create({
   projectRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#fff',
+    backgroundColor: c.surface,
     paddingVertical: 16,
     paddingHorizontal: 16,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#e5e7eb',
+    borderBottomColor: c.border,
   },
   pressed: {
     opacity: 0.7,
-    backgroundColor: '#f9fafb',
+    backgroundColor: c.surfaceMuted,
   },
   colorDot: {
     width: 12,
@@ -320,11 +326,11 @@ const styles = StyleSheet.create({
   projectName: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#111827',
+    color: c.text,
   },
   taskCount: {
     fontSize: 13,
-    color: '#6b7280',
+    color: c.textMuted,
     marginTop: 2,
   },
   empty: {
@@ -333,14 +339,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingTop: 80,
   },
+  // On the screen's background, so textTertiary rather than textMuted.
   emptyText: {
     fontSize: 16,
-    color: '#6b7280',
+    color: c.textTertiary,
     fontWeight: '600',
   },
   emptyHint: {
     fontSize: 13,
-    color: '#9ca3af',
+    color: c.textFaint,
     marginTop: 4,
   },
-});
+}));

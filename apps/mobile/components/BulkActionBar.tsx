@@ -38,6 +38,7 @@ import {
   type BulkWriteResult,
 } from '@/lib/task-queries';
 import { useTaskSelection } from '@/lib/task-selection';
+import { makeStyles, useColors, useLift } from '@/lib/use-theme';
 import { ProjectPickerSheet } from './ProjectPickerSheet';
 import { BottomSheet } from './BottomSheet';
 import { QuickScheduleIcon } from './PhosphorIcon';
@@ -74,6 +75,8 @@ function OptionSheet({
   onPick: (key: string) => void;
   onClose: () => void;
 }) {
+  const styles = useStyles();
+  const lift = useLift();
   return (
     <BottomSheet visible={visible} onClose={onClose} style={styles.sheet}>
       <Text style={styles.sheetTitle}>{title}</Text>
@@ -87,7 +90,7 @@ function OptionSheet({
             {o.icon ? (
               <QuickScheduleIcon icon={o.icon} />
             ) : o.color ? (
-              <View style={[styles.optionDot, { backgroundColor: o.color }]} />
+              <View style={[styles.optionDot, { backgroundColor: lift(o.color) }]} />
             ) : null}
             <Text
               style={[
@@ -115,7 +118,9 @@ function BarButton({
   danger?: boolean;
   onPress: () => void;
 }) {
-  const color = danger ? '#dc2626' : '#374151';
+  const styles = useStyles();
+  const c = useColors();
+  const color = danger ? c.danger : c.textSecondary;
   return (
     <Pressable
       onPress={onPress}
@@ -148,6 +153,7 @@ function BarButton({
 export function BulkActionBar() {
   const selection = useTaskSelection();
   const insets = useSafeAreaInsets();
+  const styles = useStyles();
   const { data: projects } = useProjects();
   const [sheet, setSheet] = useState<Sheet>(null);
 
@@ -343,17 +349,17 @@ export function BulkActionBar() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   bar: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: '#fff',
+    backgroundColor: c.surfaceRaised,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#e5e7eb',
+    borderTopColor: c.border,
     paddingTop: 8,
-    shadowColor: '#000',
+    shadowColor: c.shadow,
     shadowOffset: { width: 0, height: -3 },
     shadowOpacity: 0.08,
     shadowRadius: 8,
@@ -366,11 +372,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingBottom: 6,
   },
-  count: { fontSize: 14, fontWeight: '700', color: '#4338ca' },
+  count: { fontSize: 14, fontWeight: '700', color: c.accentText },
   // The same slot, in the muted weight an instruction gets rather than the one
   // a count gets — the bar is waiting, not reporting.
-  prompt: { fontSize: 14, fontWeight: '500', color: '#6b7280' },
-  cancel: { fontSize: 14, fontWeight: '600', color: '#4338ca' },
+  prompt: { fontSize: 14, fontWeight: '500', color: c.textMuted },
+  cancel: { fontSize: 14, fontWeight: '600', color: c.accentText },
   actions: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -384,7 +390,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 10,
   },
-  barBtnPressed: { backgroundColor: '#f3f4f6' },
+  barBtnPressed: { backgroundColor: c.fill },
   barBtnLabel: { fontSize: 11, fontWeight: '600' },
 
   // BottomSheet draws the grabber, the background and the bottom padding.
@@ -392,7 +398,7 @@ const styles = StyleSheet.create({
   sheetTitle: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#9ca3af',
+    color: c.textFaint,
     textTransform: 'uppercase',
     letterSpacing: 1,
     marginBottom: 8,
@@ -408,6 +414,6 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   optionDot: { width: 10, height: 10, borderRadius: 5 },
-  optionLabel: { flex: 1, fontSize: 15, fontWeight: '500', color: '#111827' },
-  optionDestructive: { color: '#dc2626' },
-});
+  optionLabel: { flex: 1, fontSize: 15, fontWeight: '500', color: c.text },
+  optionDestructive: { color: c.danger },
+}));

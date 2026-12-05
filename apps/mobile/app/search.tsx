@@ -16,9 +16,12 @@ import TaskItem from '@/components/TaskItem';
 import TaskEditModalV2 from '@/components/TaskEditModalV2';
 import { ListActionsMenu } from '@/components/ListActionsMenu';
 import { invalidateTasks, useSearchTasks } from '@/lib/task-queries';
+import { makeStyles, useColors } from '@/lib/use-theme';
 import type { Task } from '@do-done/shared';
 
 export default function SearchScreen() {
+  const styles = useStyles();
+  const c = useColors();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const inputRef = useRef<TextInput>(null);
@@ -47,15 +50,15 @@ export default function SearchScreen() {
       <Stack.Screen options={{ headerShown: false }} />
       <View style={[styles.bar, { paddingTop: insets.top + 8 }]}>
         <Pressable onPress={() => router.back()} hitSlop={8} style={styles.backBtn}>
-          <Ionicons name="chevron-back" size={24} color="#6366f1" />
+          <Ionicons name="chevron-back" size={24} color={c.accent} />
         </Pressable>
         <View style={styles.inputWrap}>
-          <Ionicons name="search" size={18} color="#9ca3af" />
+          <Ionicons name="search" size={18} color={c.textFaint} />
           <TextInput
             ref={inputRef}
             style={styles.input}
             placeholder="Search tasks…"
-            placeholderTextColor="#9ca3af"
+            placeholderTextColor={c.textFaint}
             value={raw}
             onChangeText={setRaw}
             autoCapitalize="none"
@@ -63,7 +66,7 @@ export default function SearchScreen() {
             returnKeyType="search"
             clearButtonMode="while-editing"
           />
-          {isFetching ? <ActivityIndicator size="small" color="#6366f1" /> : null}
+          {isFetching ? <ActivityIndicator size="small" color={c.accent} /> : null}
         </View>
         {/* Selection is worth reaching here even though the bar is a field:
             a search is how you assemble an arbitrary set of tasks, which is
@@ -104,17 +107,17 @@ export default function SearchScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f3f4f6' },
+const useStyles = makeStyles((c) => ({
+  container: { flex: 1, backgroundColor: c.background },
   bar: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     paddingBottom: 10,
     paddingHorizontal: 12,
-    backgroundColor: '#fff',
+    backgroundColor: c.surface,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#e5e7eb',
+    borderBottomColor: c.border,
   },
   backBtn: { padding: 2 },
   inputWrap: {
@@ -122,13 +125,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: '#f3f4f6',
+    backgroundColor: c.fill,
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
-  input: { flex: 1, fontSize: 16, color: '#111827', padding: 0 },
+  input: { flex: 1, fontSize: 16, color: c.text, padding: 0 },
   listContent: { paddingBottom: 40, flexGrow: 1 },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: 100 },
-  emptyText: { fontSize: 14, color: '#9ca3af', textAlign: 'center', paddingHorizontal: 32 },
-});
+  emptyText: { fontSize: 14, color: c.textFaint, textAlign: 'center', paddingHorizontal: 32 },
+}));

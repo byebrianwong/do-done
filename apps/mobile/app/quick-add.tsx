@@ -19,6 +19,7 @@ import {
   useSuggestionIndex,
 } from '@/lib/task-queries';
 import { prefersReducedMotion } from '@/lib/use-row-exit';
+import { makeStyles } from '@/lib/use-theme';
 
 /** Stable, so a failed read does not hand the composer a new array per render. */
 const NO_PROJECTS: Project[] = [];
@@ -47,6 +48,7 @@ const DIM_HANDOFF_MS = 180;
  * here rather than deep-linking, since the router is already mounted.
  */
 export default function QuickAddModal() {
+  const styles = useStyles();
   const router = useRouter();
   const { data: projectData, isError: projectsFailed } = useProjects();
   // Undefined while loading keeps the Project chip inert; a failed read ends
@@ -140,13 +142,13 @@ export default function QuickAddModal() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   root: {
     flex: 1,
     justifyContent: 'flex-end',
   },
   backdrop: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(17, 24, 39, 0.4)',
+    backgroundColor: c.scrim,
   },
-});
+}));

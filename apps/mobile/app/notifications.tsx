@@ -32,6 +32,7 @@ import {
   rearmTaskReminders,
   sendTestTaskReminder,
 } from '@/lib/task-reminders';
+import { makeStyles, useColors } from '@/lib/use-theme';
 
 /**
  * Notification settings.
@@ -72,6 +73,7 @@ function TimeRow({
   disabled: boolean;
   onSelect: (v: string) => void;
 }) {
+  const styles = useStyles();
   return (
     <ScrollView
       horizontal
@@ -110,6 +112,7 @@ function WeekdayRow({
   disabled: boolean;
   onSelect: (v: number) => void;
 }) {
+  const styles = useStyles();
   return (
     <View style={styles.chipRow}>
       {WEEKDAY_SHORT_NAMES.map((name, i) => {
@@ -164,6 +167,7 @@ function LeadRow({
   disabled: boolean;
   onSelect: (v: number) => void;
 }) {
+  const styles = useStyles();
   return (
     <View style={styles.chipRow}>
       {LEAD_OPTIONS.map((m) => {
@@ -190,6 +194,8 @@ function LeadRow({
 }
 
 export default function NotificationsScreen() {
+  const styles = useStyles();
+  const c = useColors();
   const [settings, setSettings] = useState<
     NotificationSettings | 'error' | null
   >(null);
@@ -318,7 +324,7 @@ export default function NotificationsScreen() {
     return (
       <ScrollView style={styles.container} contentContainerStyle={styles.content}>
         <View style={styles.notice}>
-          <Ionicons name="information-circle-outline" size={20} color="#6b7280" />
+          <Ionicons name="information-circle-outline" size={20} color={c.textMuted} />
           <Text style={styles.noticeText}>
             Notifications need a development or release build — they are not
             available in Expo Go.
@@ -331,7 +337,7 @@ export default function NotificationsScreen() {
   if (settings === null) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator color="#6366f1" />
+        <ActivityIndicator color={c.accent} />
       </View>
     );
   }
@@ -368,7 +374,7 @@ export default function NotificationsScreen() {
           style={styles.warning}
           onPress={() => void Linking.openSettings()}
         >
-          <Ionicons name="warning-outline" size={20} color="#b45309" />
+          <Ionicons name="warning-outline" size={20} color={c.warning} />
           <Text style={styles.warningText}>
             Notifications are turned off for DoDone in system settings, so
             nothing will arrive. Tap to fix.
@@ -382,7 +388,7 @@ export default function NotificationsScreen() {
           <Ionicons
             name="alarm-outline"
             size={20}
-            color="#6b7280"
+            color={c.textMuted}
             style={styles.rowIcon}
           />
           <Text style={styles.rowLabel}>Remind me about scheduled tasks</Text>
@@ -390,7 +396,7 @@ export default function NotificationsScreen() {
             value={s.notify_task_reminders}
             disabled={saving}
             onValueChange={(v) => void toggle('notify_task_reminders', v)}
-            trackColor={{ true: '#6366f1' }}
+            trackColor={{ false: c.borderStrong, true: c.accentFill }}
           />
         </View>
         <Text style={styles.hint}>
@@ -412,7 +418,7 @@ export default function NotificationsScreen() {
               <Ionicons
                 name="list-outline"
                 size={20}
-                color="#6b7280"
+                color={c.textMuted}
                 style={styles.rowIcon}
               />
               <Text style={styles.rowLabel}>Round up the rest each morning</Text>
@@ -422,7 +428,7 @@ export default function NotificationsScreen() {
                 onValueChange={(v) =>
                   void save({ notify_day_start_roundup: v })
                 }
-                trackColor={{ true: '#6366f1' }}
+                trackColor={{ false: c.borderStrong, true: c.accentFill }}
               />
             </View>
             {/* Most tasks carry a day and no time, so without this the switch
@@ -473,7 +479,7 @@ export default function NotificationsScreen() {
           <Ionicons
             name="sunny-outline"
             size={20}
-            color="#6b7280"
+            color={c.textMuted}
             style={styles.rowIcon}
           />
           <Text style={styles.rowLabel}>Send a daily digest</Text>
@@ -481,7 +487,7 @@ export default function NotificationsScreen() {
             value={s.notify_daily_digest}
             disabled={saving}
             onValueChange={(v) => void toggle('notify_daily_digest', v)}
-            trackColor={{ true: '#6366f1' }}
+            trackColor={{ false: c.borderStrong, true: c.accentFill }}
           />
         </View>
         <Text style={styles.hint}>
@@ -502,7 +508,7 @@ export default function NotificationsScreen() {
           <Ionicons
             name="calendar-outline"
             size={20}
-            color="#6b7280"
+            color={c.textMuted}
             style={styles.rowIcon}
           />
           <Text style={styles.rowLabel}>Send a weekly digest</Text>
@@ -510,7 +516,7 @@ export default function NotificationsScreen() {
             value={s.notify_weekly_digest}
             disabled={saving}
             onValueChange={(v) => void toggle('notify_weekly_digest', v)}
-            trackColor={{ true: '#6366f1' }}
+            trackColor={{ false: c.borderStrong, true: c.accentFill }}
           />
         </View>
         <Text style={styles.hint}>
@@ -565,23 +571,23 @@ export default function NotificationsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f3f4f6' },
+const useStyles = makeStyles((c) => ({
+  container: { flex: 1, backgroundColor: c.background },
   content: { paddingBottom: 48 },
   centered: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#f3f4f6',
+    backgroundColor: c.background,
     gap: 12,
   },
-  errorText: { fontSize: 15, color: '#6b7280' },
+  errorText: { fontSize: 15, color: c.textTertiary },
   retry: { paddingHorizontal: 16, paddingVertical: 8 },
-  retryText: { fontSize: 15, color: '#6366f1', fontWeight: '600' },
+  retryText: { fontSize: 15, color: c.accent, fontWeight: '600' },
   sectionHeader: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#6b7280',
+    color: c.textTertiary,
     textTransform: 'uppercase',
     letterSpacing: 0.5,
     marginTop: 24,
@@ -589,10 +595,10 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
   },
   section: {
-    backgroundColor: '#fff',
+    backgroundColor: c.surface,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: '#e5e7eb',
+    borderColor: c.border,
     paddingBottom: 12,
   },
   row: {
@@ -604,26 +610,26 @@ const styles = StyleSheet.create({
   rowIcon: { marginRight: 12 },
   rowDivided: {
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderColor: '#e5e7eb',
+    borderColor: c.border,
     marginTop: 12,
   },
   subHeader: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#374151',
+    color: c.textSecondary,
     paddingHorizontal: 16,
     paddingTop: 14,
   },
-  rowLabel: { flex: 1, fontSize: 16, color: '#111827' },
+  rowLabel: { flex: 1, fontSize: 16, color: c.text },
   hint: {
     fontSize: 13,
-    color: '#6b7280',
+    color: c.textMuted,
     paddingHorizontal: 16,
     lineHeight: 18,
   },
   hintCentered: {
     fontSize: 13,
-    color: '#6b7280',
+    color: c.textTertiary,
     textAlign: 'center',
     marginTop: 8,
     marginHorizontal: 32,
@@ -631,7 +637,7 @@ const styles = StyleSheet.create({
   },
   footnote: {
     fontSize: 13,
-    color: '#6b7280',
+    color: c.textTertiary,
     marginTop: 16,
     marginHorizontal: 16,
     lineHeight: 18,
@@ -647,51 +653,51 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 999,
-    backgroundColor: '#f3f4f6',
+    backgroundColor: c.fill,
   },
   dayChip: {
     width: 42,
     paddingVertical: 8,
     borderRadius: 999,
-    backgroundColor: '#f3f4f6',
+    backgroundColor: c.fill,
     alignItems: 'center',
   },
-  chipActive: { backgroundColor: '#6366f1' },
+  chipActive: { backgroundColor: c.accentFill },
   chipDisabled: { opacity: 0.5 },
-  chipText: { fontSize: 14, color: '#374151', fontWeight: '500' },
-  chipTextActive: { color: '#fff' },
+  chipText: { fontSize: 14, color: c.textSecondary, fontWeight: '500' },
+  chipTextActive: { color: c.onAccent },
   testButton: {
-    backgroundColor: '#fff',
+    backgroundColor: c.surface,
     marginHorizontal: 16,
     marginTop: 24,
     paddingVertical: 14,
     borderRadius: 12,
     alignItems: 'center',
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#e5e7eb',
+    borderColor: c.border,
   },
   testTight: { marginTop: 12 },
-  testPressed: { backgroundColor: '#f9fafb' },
-  testText: { fontSize: 16, color: '#6366f1', fontWeight: '600' },
+  testPressed: { backgroundColor: c.surfaceMuted },
+  testText: { fontSize: 16, color: c.accent, fontWeight: '600' },
   notice: {
     flexDirection: 'row',
     gap: 12,
     alignItems: 'flex-start',
-    backgroundColor: '#fff',
+    backgroundColor: c.surface,
     margin: 16,
     padding: 16,
     borderRadius: 12,
   },
-  noticeText: { flex: 1, fontSize: 14, color: '#374151', lineHeight: 20 },
+  noticeText: { flex: 1, fontSize: 14, color: c.textSecondary, lineHeight: 20 },
   warning: {
     flexDirection: 'row',
     gap: 12,
     alignItems: 'flex-start',
-    backgroundColor: '#fef3c7',
+    backgroundColor: c.warningSoft,
     marginHorizontal: 16,
     marginTop: 16,
     padding: 14,
     borderRadius: 12,
   },
-  warningText: { flex: 1, fontSize: 13, color: '#92400e', lineHeight: 18 },
-});
+  warningText: { flex: 1, fontSize: 13, color: c.warningStrong, lineHeight: 18 },
+}));

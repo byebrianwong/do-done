@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -23,6 +23,7 @@ import {
 import { useRefreshOnFocus, usePullToRefresh } from '@/lib/query-client';
 import { useScreenActive } from '@/lib/screen-activity';
 import { useDisplayConfig } from '@/lib/use-display-config';
+import { makeStyles, useColors } from '@/lib/use-theme';
 import { useListLoadState } from '@/lib/list-load-state';
 import type { Task } from '@do-done/shared';
 
@@ -30,6 +31,8 @@ export function AllView() {
   // Off view, its lists go inactive rather than refetching on every write.
   // See lib/screen-activity.ts.
   const active = useScreenActive();
+  const styles = useStyles();
+  const c = useColors();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const tasksQuery = useAllTasks({ subscribed: active });
@@ -60,9 +63,15 @@ export function AllView() {
   // Memoised so the list does not see a new element on every render.
   const refreshControl = useMemo(
     () => (
-      <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#6366f1" />
+      <RefreshControl
+        refreshing={refreshing}
+        onRefresh={onRefresh}
+        tintColor={c.accent}
+        // Android draws the spinner on a disc that is white by default.
+        progressBackgroundColor={c.surfaceRaised}
+      />
     ),
-    [refreshing, onRefresh]
+    [refreshing, onRefresh, c]
   );
   const emptyState = useMemo(
     () => (
@@ -71,7 +80,7 @@ export function AllView() {
         <Text style={styles.emptyHint}>Tap + to add one.</Text>
       </View>
     ),
-    []
+    [styles]
   );
 
   return (
@@ -80,7 +89,7 @@ export function AllView() {
         <TasksTitle />
         <View style={styles.topActions}>
           <Pressable onPress={() => setShowDisplay(true)} hitSlop={8} style={styles.iconBtn}>
-            <Ionicons name="options-outline" size={22} color="#6366f1" />
+            <Ionicons name="options-outline" size={22} color={c.accent} />
             {!isDefault ? <View style={styles.activeDot} /> : null}
           </Pressable>
           <Pressable
@@ -88,7 +97,7 @@ export function AllView() {
             hitSlop={8}
             style={styles.iconBtn}
           >
-            <Ionicons name="search" size={22} color="#6366f1" />
+            <Ionicons name="search" size={22} color={c.accent} />
           </Pressable>
           <ListActionsMenu
             actions={[
@@ -144,8 +153,8 @@ export function AllView() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f3f4f6' },
+const useStyles = makeStyles((c) => ({
+  container: { flex: 1, backgroundColor: c.background },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -153,7 +162,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingBottom: 4,
   },
-  topTitle: { fontSize: 22, fontWeight: '700', color: '#111827' },
+  topTitle: { fontSize: 22, fontWeight: '700', color: c.text },
   topActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   iconBtn: { padding: 4 },
   activeDot: {
@@ -163,7 +172,7 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 4,
-    backgroundColor: '#6366f1',
+    backgroundColor: c.accent,
   },
   listContent: { paddingBottom: 96, flexGrow: 1 },
   empty: {
@@ -172,6 +181,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingTop: 80,
   },
-  emptyText: { fontSize: 16, color: '#6b7280', fontWeight: '600' },
-  emptyHint: { fontSize: 13, color: '#9ca3af', marginTop: 4 },
-});
+  // textTertiary, not textMuted: it sits on `background`, where gray-500 is
+  // under 4.5:1.
+  emptyText: { fontSize: 16, color: c.textTertiary, fontWeight: '600' },
+  emptyHint: { fontSize: 13, color: c.textFaint, marginTop: 4 },
+}));
