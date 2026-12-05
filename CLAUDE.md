@@ -5828,3 +5828,48 @@ Checklist with commands and verification steps:
 
 > Test autofill in a preview/release build, and make sure 1Password is selected under Android
 > Settings → Passwords & accounts → Autofill service.
+
+## Google sign-in (mobile)
+
+The mobile login screen has a "Continue with Google" button above the email
+field, like the web sign-in card. It opens a browser sheet and does not
+navigate, so the login screen stays rendered in place of the navigator and the
+autofill rules above still hold.
+
+The flow, in `lib/google-sign-in.ts`:
+
+1. `signInWithOAuth({ provider: 'google', options: { redirectTo, skipBrowserRedirect: true } })`
+   returns Supabase's authorize URL without opening it.
+2. `expo-web-browser`'s `openAuthSessionAsync` opens it in a system sheet
+   (ASWebAuthenticationSession on iOS, a Custom Tab on Android). After consent,
+   Supabase redirects to `dodone://auth-callback?code=…` and the sheet resolves
+   with that URL.
+3. `exchangeCodeForSession` turns the code into a session. The auth listener
+   swaps the login screen for the app.
+
+- **The mobile client uses PKCE** (`flowType: 'pkce'` in `lib/supabase.ts`).
+  On Android any app can register the `dodone://` scheme. With the implicit
+  flow the tokens themselves would ride in that URL. With PKCE the URL carries
+  a code that is useless without the verifier this client stored. The only
+  other auth call this affects is email sign-up: its confirmation link now ends
+  on the web with `?code=` instead of a token fragment. The address is
+  confirmed either way, and the user then signs in with their password.
+- **`dodone://auth-callback` must be in the Supabase redirect allowlist**
+  (Dashboard → Authentication → URL Configuration → Redirect URLs). If it is
+  not, Supabase silently sends the browser to the Site URL instead, and the
+  sheet never returns to the app.
+- **`app/+native-intent.tsx` keeps the router from following the callback.**
+  On Android the redirect also arrives as an ordinary deep link, and there is
+  no route by that name. A running app stays where it is; a cold start lands on
+  `/`. The Google Calendar connect return gets the same rule.
+- **A sign-in can finish on the next launch.** If Android kills the app while
+  the sheet is open, the redirect starts it again with the callback as the
+  launch URL. The login screen reads that URL once per process and finishes the
+  exchange, since the verifier is in AsyncStorage.
+- **`expo-web-browser` is a native module**, but it has been a dependency since
+  the repo was created, so every build has it. The button still checks with
+  `requireOptionalNativeModule` and hides itself if the module is missing,
+  because a native module that throws at import would take down the login
+  screen.
+- `parseAuthCallback` and `isAuthCallbackPath` (`lib/auth-callback.ts`) are the
+  pure parts, tested in node.

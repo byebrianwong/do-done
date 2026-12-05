@@ -25,8 +25,11 @@
  *
  * **Keep it out of `app/`.** A file under there is a route whether or not
  * anything links to it, and a route is arrived at by navigating.
+ *
+ * "Continue with Google" opens a browser sheet and does not navigate either.
+ * See lib/google-sign-in.ts.
  */
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -35,9 +38,29 @@ import {
   ScrollView,
   KeyboardAvoidingView,
   Alert,
+  Linking,
+  StyleSheet,
 } from 'react-native';
 import { supabase } from '@/lib/supabase';
 import { makeStyles, useColors } from '@/lib/use-theme';
+import { isAuthCallbackPath } from '@/lib/auth-callback';
+import {
+  completeAuthCallback,
+  isGoogleSignInAvailable,
+  signInWithGoogle,
+  type GoogleSignInResult,
+} from '@/lib/google-sign-in';
+import { GoogleLogo } from './GoogleLogo';
+
+// The launch URL stays the same for the life of the process. Read it once, or
+// signing out would remount this screen and try to spend the same code again.
+let launchUrlChecked = false;
+
+function reportGoogleResult(result: GoogleSignInResult) {
+  if (result.status === 'error') {
+    Alert.alert('Google sign-in failed', result.message);
+  }
+}
 
 export function LoginScreen() {
   const styles = useStyles();
@@ -46,7 +69,47 @@ export function LoginScreen() {
   const [password, setPassword] = useState('');
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [googleAvailable] = useState(isGoogleSignInAvailable);
   const passwordRef = useRef<TextInput>(null);
+  const busy = loading || googleLoading;
+
+  // Android can kill the app while the Google sheet is open. The return URL
+  // then starts it again as the launch URL, and the sheet's promise is gone.
+  // The PKCE verifier is in AsyncStorage, so the sign-in can still finish here.
+  useEffect(() => {
+    if (launchUrlChecked) return;
+    launchUrlChecked = true;
+    let cancelled = false;
+    void Linking.getInitialURL().then(async (url) => {
+      if (!url || !isAuthCallbackPath(url) || cancelled) return;
+      setGoogleLoading(true);
+      const result = await completeAuthCallback(url);
+      if (cancelled) return;
+      setGoogleLoading(false);
+      reportGoogleResult(result);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function handleGoogle() {
+    if (busy) return;
+    setGoogleLoading(true);
+    let result: GoogleSignInResult;
+    try {
+      result = await signInWithGoogle();
+    } catch (e) {
+      result = {
+        status: 'error',
+        message: e instanceof Error ? e.message : 'Could not open the browser.',
+      };
+    }
+    // On success this screen is about to unmount; the state update is harmless.
+    setGoogleLoading(false);
+    reportGoogleResult(result);
+  }
 
   async function handleSubmit() {
     if (!email.trim() || !password) return;
@@ -92,7 +155,35 @@ export function LoginScreen() {
           {mode === 'signin' ? 'Welcome back' : 'Create your account'}
         </Text>
 
-        <Text style={styles.label}>Email</Text>
+        {googleAvailable && (
+          <>
+            <Pressable
+              testID="login-google"
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.googleButton,
+                (busy || pressed) && styles.buttonPressed,
+              ]}
+              onPress={handleGoogle}
+              disabled={busy}
+            >
+              <GoogleLogo />
+              <Text style={styles.googleButtonText}>
+                {googleLoading ? 'Opening Google…' : 'Continue with Google'}
+              </Text>
+            </Pressable>
+
+            <View style={styles.dividerRow}>
+              <View style={styles.dividerLine} />
+              <Text style={styles.dividerText}>or</Text>
+              <View style={styles.dividerLine} />
+            </View>
+          </>
+        )}
+
+        <Text style={[styles.label, googleAvailable && styles.firstLabel]}>
+          Email
+        </Text>
         <TextInput
           testID="login-email"
           style={styles.input}
@@ -139,10 +230,10 @@ export function LoginScreen() {
           testID="login-submit"
           style={({ pressed }) => [
             styles.button,
-            (loading || pressed) && styles.buttonPressed,
+            (busy || pressed) && styles.buttonPressed,
           ]}
           onPress={handleSubmit}
-          disabled={loading}
+          disabled={busy}
         >
           <Text style={styles.buttonText}>
             {loading ? '...' : mode === 'signin' ? 'Sign in' : 'Sign up'}
@@ -198,6 +289,41 @@ const useStyles = makeStyles((c) => ({
     color: c.textMuted,
     textAlign: 'center',
     marginBottom: 28,
+  },
+  googleButton: {
+    height: 44,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: c.borderStrong,
+    backgroundColor: c.surface,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  googleButtonText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: c.text,
+  },
+  dividerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginTop: 20,
+    marginBottom: 4,
+  },
+  dividerLine: {
+    flex: 1,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: c.borderStrong,
+  },
+  dividerText: {
+    fontSize: 12,
+    color: c.textMuted,
+  },
+  firstLabel: {
+    marginTop: 8,
   },
   label: {
     fontSize: 12,
