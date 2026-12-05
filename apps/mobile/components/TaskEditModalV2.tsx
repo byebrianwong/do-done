@@ -2467,7 +2467,11 @@ export default function TaskEditModalV2({
       cancelAnimationFrame(frame);
       // One frame later, so the last frame of the lift has been laid out.
       frame = requestAnimationFrame(() => {
-        revealFocusedField(scrollRef.current, scrollOffset, reduceMotionRef.current);
+        revealFocusedField(
+          scrollRef.current as unknown as ScrollView | null,
+          scrollOffset,
+          reduceMotionRef.current
+        );
       });
     });
     return () => {
@@ -2602,7 +2606,9 @@ function KeyboardLift({ children }: { children: React.ReactNode }) {
  * `measureLayout` against the body fails for anything that is not inside it.
  */
 function revealFocusedField(
-  scroll: React.ComponentRef<typeof Reanimated.ScrollView> | null,
+  // A plain ScrollView instance, which is what the animated one's ref holds.
+  // `React.ComponentRef<typeof Reanimated.ScrollView>` resolves to `never`.
+  scroll: ScrollView | null,
   scrollOffset: SharedValue<number>,
   reduceMotion: boolean
 ) {
