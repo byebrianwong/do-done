@@ -320,6 +320,12 @@ export function useUndoToast(): Ctx {
  */
 const UNDO_BTN_WIDTH = 76;
 
+// The toast is dark in both colour schemes on purpose: it is the one element
+// on screen that is temporary and gone for good if missed, so it sits outside
+// the page's palette. Every colour below is the same in light and dark, which
+// is why they stay literal rather than reading tokens. The Undo fill is
+// indigo-500 / indigo-600, the same values `accentFill` and
+// `accentFillPressed` hold in both schemes.
 const styles = StyleSheet.create({
   wrap: {
     position: 'absolute',

@@ -134,7 +134,7 @@ import SectionedDraggableList, {
 import QuickAddButton from '@/components/QuickAddButton';
 import {
   SectionCount,
-  sectionHeaderStyles,
+  useSectionHeaderStyles,
 } from '@/components/SectionHeader';
 import { openProjectForm } from '@/components/ProjectFormSheet';
 import TaskEditModalV2 from '@/components/TaskEditModalV2';
@@ -143,6 +143,7 @@ import { useUndoToast } from '@/components/UndoToast';
 import { hapticLight, hapticMedium } from '@/lib/haptics';
 import { prefersReducedMotion } from '@/lib/use-row-exit';
 import { isPendingItem } from '@/lib/list-item-add';
+import { makeStyles, useColors, useLift } from '@/lib/use-theme';
 
 /** Space between the composer card and the keyboard or tab bar below it. */
 const COMPOSER_GAP = 8;
@@ -227,6 +228,10 @@ type ListSection = DraggableSection & { color: string | null };
  * the cart, as a task can be dropped into another section.
  */
 export function ListDetail({ listId }: { listId: string }) {
+  const styles = useStyles();
+  const sectionHeaderStyles = useSectionHeaderStyles();
+  const c = useColors();
+  const lift = useLift();
   // Off view, its lists go inactive rather than refetching on every write.
   // See lib/screen-activity.ts.
   const active = useScreenActive();
@@ -761,7 +766,10 @@ export function ListDetail({ listId }: { listId: string }) {
         <View style={sectionHeaderStyles.container}>
           {color ? (
             <View
-              style={[sectionHeaderStyles.dot, { backgroundColor: color }]}
+              style={[
+                sectionHeaderStyles.dot,
+                { backgroundColor: lift(color) },
+              ]}
             />
           ) : null}
           <Text style={sectionHeaderStyles.text}>{section.title}</Text>
@@ -769,7 +777,7 @@ export function ListDetail({ listId }: { listId: string }) {
         </View>
       );
     },
-    [headerColors]
+    [headerColors, sectionHeaderStyles, lift]
   );
 
   /*
@@ -810,7 +818,7 @@ export function ListDetail({ listId }: { listId: string }) {
         />
       </View>
     ),
-    [itemAisles, shopping, combined, listNames, openItem, onItemToggled]
+    [itemAisles, shopping, combined, listNames, openItem, onItemToggled, styles]
   );
 
   // Only a shopping list has an aisle or a store to correct. A stand-in row
@@ -843,12 +851,12 @@ export function ListDetail({ listId }: { listId: string }) {
           {combined ? (
             // The accent rather than a list's colour: this view is every
             // shopping list, so no one list's colour would be right.
-            <View style={[styles.ring, { backgroundColor: '#6366f1' }]}>
-              <Ionicons name="cart" size={12} color="#ffffff" />
+            <View style={[styles.ring, { backgroundColor: c.accentFill }]}>
+              <Ionicons name="cart" size={12} color={c.onAccent} />
             </View>
           ) : list ? (
-            <View style={[styles.ring, { backgroundColor: list.color }]}>
-              <ProjectIcon icon={list.icon} size={12} color="#ffffff" />
+            <View style={[styles.ring, { backgroundColor: lift(list.color) }]}>
+              <ProjectIcon icon={list.icon} size={12} color={c.onAccent} />
             </View>
           ) : null}
           <Text style={styles.headerText} numberOfLines={1}>
@@ -886,7 +894,7 @@ export function ListDetail({ listId }: { listId: string }) {
                 <Ionicons
                   name="phone-portrait-outline"
                   size={20}
-                  color="#6366f1"
+                  color={c.accent}
                 />
               </Pressable>
             ) : null
@@ -909,13 +917,25 @@ export function ListDetail({ listId }: { listId: string }) {
               hitSlop={10}
               accessibilityLabel="Edit list"
             >
-              <Ionicons name="create-outline" size={21} color="#6366f1" />
+              <Ionicons name="create-outline" size={21} color={c.accent} />
             </Pressable>
           )}
         </View>
       ),
     }),
-    [title, combined, list, hasGot, onClear, copy, pinCombined, router]
+    [
+      title,
+      combined,
+      list,
+      hasGot,
+      onClear,
+      copy,
+      pinCombined,
+      router,
+      styles,
+      c,
+      lift,
+    ]
   );
 
   /*
@@ -940,7 +960,7 @@ export function ListDetail({ listId }: { listId: string }) {
                 accessibilityRole="button"
                 accessibilityLabel={`Add ${entry.title} — ${cadenceLabel(entry)}, last bought ${lastBoughtLabel(entry.last_bought_at)}`}
               >
-                <Ionicons name="add" size={14} color="#6366f1" />
+                <Ionicons name="add" size={14} color={c.accent} />
                 <Text style={styles.duePillText}>{entry.title}</Text>
                 <Text style={styles.duePillAge}>
                   {lastBoughtLabel(entry.last_bought_at)}
@@ -950,7 +970,7 @@ export function ListDetail({ listId }: { listId: string }) {
           </View>
         </View>
       ) : null,
-    [due, putBack]
+    [due, putBack, styles, c]
   );
 
   const refreshControl = useMemo(
@@ -958,10 +978,10 @@ export function ListDetail({ listId }: { listId: string }) {
       <RefreshControl
         refreshing={refreshing}
         onRefresh={onRefresh}
-        tintColor="#6366f1"
+        tintColor={c.accent}
       />
     ),
-    [refreshing, onRefresh]
+    [refreshing, onRefresh, c]
   );
 
   const listName = list?.name;
@@ -1003,6 +1023,7 @@ export function ListDetail({ listId }: { listId: string }) {
       combined,
       shopLists.length,
       listName,
+      styles,
     ]
   );
 
@@ -1027,7 +1048,7 @@ export function ListDetail({ listId }: { listId: string }) {
           ))}
         </View>
       ) : null,
-    [pantryCount, bands, putBack, forget]
+    [pantryCount, bands, putBack, forget, styles]
   );
 
   /*
@@ -1227,6 +1248,9 @@ function ListComposer({
   onChooseTarget: (id: string) => void;
   onClose: () => void;
 }) {
+  const styles = useStyles();
+  const c = useColors();
+  const lift = useLift();
   const [draft, setDraft] = useState('');
   const [added, setAdded] = useState(0);
   // What moves the action glyph to the trailing edge. Text counts as well
@@ -1469,7 +1493,10 @@ function ListComposer({
                     accessibilityLabel={`Add to ${l.name}`}
                   >
                     <View
-                      style={[styles.targetDot, { backgroundColor: l.color }]}
+                      style={[
+                        styles.targetDot,
+                        { backgroundColor: lift(l.color) },
+                      ]}
                     />
                     <Text
                       style={[
@@ -1521,7 +1548,7 @@ function ListComposer({
                 returnKeyType="done"
                 submitBehavior="submit"
                 placeholder={placeholder}
-                placeholderTextColor="#9ca3af"
+                placeholderTextColor={c.textFaint}
                 style={styles.input}
               />
               {added > 0 && <Text style={styles.added}>{added} added</Text>}
@@ -1554,6 +1581,8 @@ function PantryBandView({
   onAdd: (entry: PantryEntry) => void;
   onForget: (entry: PantryEntry) => void;
 }) {
+  const styles = useStyles();
+  const c = useColors();
   const [open, setOpen] = useState(defaultOpen);
   return (
     <View>
@@ -1566,7 +1595,7 @@ function PantryBandView({
         <Ionicons
           name={open ? 'chevron-down' : 'chevron-forward'}
           size={13}
-          color="#9ca3af"
+          color={c.textFaint}
         />
         <Text style={styles.bandLabel}>
           {band.label} · {band.entries.length}
@@ -1594,7 +1623,7 @@ function PantryBandView({
             accessibilityRole="button"
             accessibilityLabel={`Put ${entry.title} back on the list`}
           >
-            <Ionicons name="add" size={16} color="#9ca3af" />
+            <Ionicons name="add" size={16} color={c.textFaint} />
             <Text style={styles.pantryTitle} numberOfLines={1}>
               {entry.title}
             </Text>
@@ -1656,6 +1685,7 @@ function ItemSheet({
   onClearStores: (item: Task) => void;
   onClose: () => void;
 }) {
+  const styles = useStyles();
   // The last item shown, so the sheet still has something to draw while it
   // slides away after `item` goes null. It follows the live row while open,
   // since the screen holds the item by id and every tick re-reads it.
@@ -1697,6 +1727,8 @@ function ItemSheetBody({
   onToggleStore: (item: Task, store: string) => void;
   onClearStores: (item: Task) => void;
 }) {
+  const styles = useStyles();
+  const c = useColors();
   const [newStore, setNewStore] = useState('');
   const current = itemAisle(item, memory);
   const chosen = storeHints(item);
@@ -1734,7 +1766,7 @@ function ItemSheetBody({
           >
             <Text style={styles.optionText}>{name}</Text>
             {chosen.some((s) => sameStore(s, name)) && (
-              <Ionicons name="checkmark" size={17} color="#6366f1" />
+              <Ionicons name="checkmark" size={17} color={c.accent} />
             )}
           </Pressable>
         ))}
@@ -1749,7 +1781,7 @@ function ItemSheetBody({
             Anywhere
           </Text>
           {chosen.length === 0 && (
-            <Ionicons name="checkmark" size={17} color="#6366f1" />
+            <Ionicons name="checkmark" size={17} color={c.accent} />
           )}
         </Pressable>
         {/* A store the list has not seen before. The composer's `@` covers
@@ -1760,7 +1792,7 @@ function ItemSheetBody({
             value={newStore}
             onChangeText={setNewStore}
             placeholder="Another shop…"
-            placeholderTextColor="#9ca3af"
+            placeholderTextColor={c.textFaint}
             style={styles.newStoreInput}
             returnKeyType="done"
             onSubmitEditing={() => {
@@ -1784,7 +1816,7 @@ function ItemSheetBody({
           >
             <Text style={styles.optionText}>{option.label}</Text>
             {current === option.value && (
-              <Ionicons name="checkmark" size={17} color="#6366f1" />
+              <Ionicons name="checkmark" size={17} color={c.accent} />
             )}
           </Pressable>
         ))}
@@ -1799,7 +1831,7 @@ function ItemSheetBody({
             Automatic
           </Text>
           {current === null && (
-            <Ionicons name="checkmark" size={17} color="#6366f1" />
+            <Ionicons name="checkmark" size={17} color={c.accent} />
           )}
         </Pressable>
       </ScrollView>
@@ -1807,11 +1839,11 @@ function ItemSheetBody({
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f3f4f6' },
+const useStyles = makeStyles((c) => ({
+  container: { flex: 1, backgroundColor: c.background },
   listWrap: { flex: 1 },
   headerTitle: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  headerText: { fontSize: 17, fontWeight: '700', color: '#111827' },
+  headerText: { fontSize: 17, fontWeight: '700', color: c.text },
   ring: {
     width: 24,
     height: 24,
@@ -1820,11 +1852,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  clear: { fontSize: 13, fontWeight: '600', color: '#6366f1' },
+  clear: { fontSize: 13, fontWeight: '600', color: c.accent },
   // Dims the list behind the sheet. Tapping it closes the sheet.
   composerScrim: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(17,24,39,0.4)',
+    backgroundColor: c.scrim,
   },
   // Pinned to the bottom, outside the list's layout, and moved by the keyboard.
   composerDock: {
@@ -1836,14 +1868,14 @@ const styles = StyleSheet.create({
   composer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#ffffff',
+    backgroundColor: c.surfaceRaised,
     marginHorizontal: 12,
     marginTop: 8,
     paddingHorizontal: GLYPH_PAD,
     paddingVertical: 10,
     borderRadius: 12,
-    // A shadow separates the white card from the dimmed list behind it.
-    shadowColor: '#000',
+    // A shadow separates the card from the dimmed list behind it.
+    shadowColor: c.shadow,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.18,
     shadowRadius: 10,
@@ -1857,18 +1889,18 @@ const styles = StyleSheet.create({
     gap: 8,
     marginHorizontal: GLYPH_CLEARANCE,
   },
-  input: { flex: 1, fontSize: 15, color: '#111827', padding: 0 },
-  added: { fontSize: 11, color: '#9ca3af', fontVariant: ['tabular-nums'] },
+  input: { flex: 1, fontSize: 15, color: c.text, padding: 0 },
+  added: { fontSize: 11, color: c.textFaint, fontVariant: ['tabular-nums'] },
   storeStrip: { flexGrow: 0 },
   storeStripInner: { paddingHorizontal: 12, gap: 8 },
   storeChip: {
-    backgroundColor: '#eef0fe',
+    backgroundColor: c.accentSoft,
     borderRadius: 999,
     paddingHorizontal: 12,
     paddingVertical: 7,
   },
-  storeChipText: { fontSize: 13, fontWeight: '600', color: '#4338ca' },
-  // The combined composer's list pills. White at rest like a pantry chip, and
+  storeChipText: { fontSize: 13, fontWeight: '600', color: c.accentText },
+  // The combined composer's list pills. Plain at rest like a pantry chip, and
   // outlined in the accent when it is where Enter would send the item.
   // Spaced from a suggestion strip above it, which sits flush on whatever is
   // below.
@@ -1877,41 +1909,41 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#ffffff',
+    backgroundColor: c.surfaceRaised,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: '#e5e7eb',
+    borderColor: c.border,
     paddingHorizontal: 12,
     paddingVertical: 7,
   },
-  targetPillSelected: { borderColor: '#6366f1', backgroundColor: '#eef0fe' },
+  targetPillSelected: { borderColor: c.accent, backgroundColor: c.accentSoft },
   targetDot: { width: 8, height: 8, borderRadius: 4 },
-  targetText: { fontSize: 13, fontWeight: '600', color: '#4b5563' },
-  targetTextSelected: { color: '#4338ca' },
+  targetText: { fontSize: 13, fontWeight: '600', color: c.textTertiary },
+  targetTextSelected: { color: c.accentText },
   pantryChip: {
-    backgroundColor: '#ffffff',
+    backgroundColor: c.surfaceRaised,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: '#e5e7eb',
+    borderColor: c.border,
     paddingHorizontal: 12,
     paddingVertical: 7,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
   },
-  pantryChipText: { fontSize: 13, fontWeight: '600', color: '#111827' },
-  pantryChipAge: { fontSize: 11, color: '#9ca3af' },
+  pantryChipText: { fontSize: 13, fontWeight: '600', color: c.text },
+  pantryChipAge: { fontSize: 11, color: c.textFaint },
   due: {
     marginHorizontal: 12,
     marginBottom: 8,
     padding: 10,
-    backgroundColor: '#eef0fe',
+    backgroundColor: c.accentSoft,
     borderRadius: 12,
   },
   dueHeader: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#4338ca',
+    color: c.accentText,
     textTransform: 'uppercase',
     letterSpacing: 0.6,
     paddingHorizontal: 4,
@@ -1922,26 +1954,26 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: '#ffffff',
+    backgroundColor: c.surface,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: '#c7d2fe',
+    borderColor: c.accentBorder,
     paddingHorizontal: 11,
     paddingVertical: 7,
   },
-  duePillText: { fontSize: 13, fontWeight: '600', color: '#111827' },
-  duePillAge: { fontSize: 11, color: '#9ca3af' },
+  duePillText: { fontSize: 13, fontWeight: '600', color: c.text },
+  duePillAge: { fontSize: 11, color: c.textFaint },
   pantry: {
     marginTop: 18,
     marginHorizontal: 12,
     padding: 10,
-    backgroundColor: '#ffffff',
+    backgroundColor: c.surface,
     borderRadius: 12,
   },
   pantryHeader: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#6366f1',
+    color: c.accent,
     textTransform: 'uppercase',
     letterSpacing: 0.6,
     paddingHorizontal: 4,
@@ -1958,7 +1990,7 @@ const styles = StyleSheet.create({
   bandLabel: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#9ca3af',
+    color: c.textFaint,
     textTransform: 'uppercase',
     letterSpacing: 0.6,
   },
@@ -1969,11 +2001,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
     paddingVertical: 9,
   },
-  pantryTitle: { flex: 1, fontSize: 14, color: '#374151' },
-  pantryAge: { fontSize: 11, color: '#9ca3af' },
+  pantryTitle: { flex: 1, fontSize: 14, color: c.textSecondary },
+  pantryAge: { fontSize: 11, color: c.textFaint },
+  // On the screen's background, so textTertiary rather than textMuted.
   subline: {
     fontSize: 12,
-    color: '#6b7280',
+    color: c.textTertiary,
     paddingHorizontal: 16,
     paddingTop: 10,
     paddingBottom: 2,
@@ -1983,14 +2016,14 @@ const styles = StyleSheet.create({
   // line above it.
   listContent: { paddingBottom: 40 },
   // The row being dragged. The same lift every task list gives a held row.
-  activeRow: { opacity: 0.9, backgroundColor: '#f1f5f9' },
+  activeRow: { opacity: 0.9, backgroundColor: c.fill },
   pressed: { opacity: 0.65 },
   // BottomSheet draws the grabber, the background and the bottom padding.
   sheet: { maxHeight: '70%' },
   sheetTitle: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#9ca3af',
+    color: c.textFaint,
     textTransform: 'uppercase',
     letterSpacing: 1,
     marginBottom: 6,
@@ -2003,12 +2036,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 13,
   },
-  optionText: { fontSize: 15, color: '#111827' },
-  optionMuted: { color: '#6b7280' },
+  optionText: { fontSize: 15, color: c.text },
+  optionMuted: { color: c.textMuted },
   sheetSection: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#9ca3af',
+    color: c.textFaint,
     textTransform: 'uppercase',
     letterSpacing: 0.6,
     paddingHorizontal: 20,
@@ -2017,20 +2050,21 @@ const styles = StyleSheet.create({
   },
   newStoreRow: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 2 },
   newStoreInput: {
-    backgroundColor: '#f3f4f6',
+    backgroundColor: c.fill,
     borderRadius: 9,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 15,
-    color: '#111827',
+    color: c.text,
   },
   empty: { alignItems: 'center', paddingTop: 56, paddingHorizontal: 32 },
-  emptyText: { fontSize: 15, fontWeight: '600', color: '#6b7280' },
+  // On the screen's background, so textTertiary rather than textMuted.
+  emptyText: { fontSize: 15, fontWeight: '600', color: c.textTertiary },
   emptyHint: {
     marginTop: 6,
     fontSize: 13,
-    color: '#9ca3af',
+    color: c.textFaint,
     textAlign: 'center',
     lineHeight: 19,
   },
-});
+}));

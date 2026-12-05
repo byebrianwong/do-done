@@ -59,6 +59,7 @@ import { pinListShortcut } from '@/lib/list-shortcuts';
 import type { Project, ProjectKind } from '@do-done/shared';
 import { ProjectIconPicker } from '@/components/ProjectIconPicker';
 import { useSheetMotion } from '@/components/BottomSheet';
+import { makeStyles, useColors } from '@/lib/use-theme';
 
 export interface ProjectFormRequest {
   // A shopping list is the same row with a different `kind`, so this is the
@@ -142,6 +143,8 @@ function ProjectFormSheet({
   onClose: () => void;
   onExited: () => void;
 }) {
+  const styles = useStyles();
+  const c = useColors();
   // In edit mode the row already knows what it is; `kind` describes what is
   // being created and is ignored.
   const effectiveKind: ProjectKind = project ? projectKind(project) : kind;
@@ -373,23 +376,25 @@ function ProjectFormSheet({
                   ? 'Groceries, Amazon…'
                   : 'Project name…'
               }
-              placeholderTextColor="#9ca3af"
+              placeholderTextColor={c.textFaint}
               maxLength={100}
               style={styles.input}
             />
 
+            {/* The raw palette, not lifted: a swatch is the value being
+                picked, and it is what gets stored. */}
             <View style={styles.swatchRow}>
-              {PROJECT_COLOR_OPTIONS.map((c) => (
+              {PROJECT_COLOR_OPTIONS.map((option) => (
                 <Pressable
-                  key={c.value}
-                  onPress={() => setColor(c.value)}
+                  key={option.value}
+                  onPress={() => setColor(option.value)}
                   accessibilityRole="button"
-                  accessibilityLabel={c.name}
-                  accessibilityState={{ selected: color === c.value }}
+                  accessibilityLabel={option.name}
+                  accessibilityState={{ selected: color === option.value }}
                   style={[
                     styles.swatch,
-                    { backgroundColor: c.value },
-                    color === c.value && styles.swatchActive,
+                    { backgroundColor: option.value },
+                    color === option.value && styles.swatchActive,
                   ]}
                 />
               ))}
@@ -417,7 +422,7 @@ function ProjectFormSheet({
                   value={shopping}
                   onValueChange={setShopping}
                   disabled={saving}
-                  trackColor={{ true: '#6366f1', false: '#d1d5db' }}
+                  trackColor={{ true: c.accentFill, false: c.borderStrong }}
                   accessibilityLabel="Shopping list"
                 />
               </View>
@@ -441,7 +446,7 @@ function ProjectFormSheet({
                 <Ionicons
                   name="phone-portrait-outline"
                   size={17}
-                  color="#6366f1"
+                  color={c.accent}
                 />
                 <Text style={styles.pinText}>Add to Home screen</Text>
               </Pressable>
@@ -488,12 +493,13 @@ function ProjectFormSheet({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   backdrop: {
     ...StyleSheet.absoluteFillObject,
     // Opaque: the dimming is the shared `backdropOpacity`. An alpha here would
-    // multiply.
-    backgroundColor: '#111827',
+    // multiply, which is why this is not `scrim` (an rgba). The same colour
+    // `BottomSheet` uses: gray-900 in light, black in dark.
+    backgroundColor: c.backdrop,
   },
   // Fills the screen and holds the sheet at its bottom. Its padding is the
   // status bar above and the keyboard below, so the sheet is always sized to
@@ -506,7 +512,7 @@ const styles = StyleSheet.create({
   // scrolls the difference.
   sheet: {
     flexShrink: 1,
-    backgroundColor: '#fff',
+    backgroundColor: c.surfaceRaised,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     paddingTop: 16,
@@ -516,7 +522,7 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#9ca3af',
+    color: c.textFaint,
     textTransform: 'uppercase',
     letterSpacing: 1,
     marginBottom: 12,
@@ -524,12 +530,12 @@ const styles = StyleSheet.create({
   },
   input: {
     borderWidth: 1,
-    borderColor: '#e5e7eb',
+    borderColor: c.border,
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 12,
     fontSize: 15,
-    color: '#111827',
+    color: c.text,
   },
   swatchRow: {
     flexDirection: 'row',
@@ -544,7 +550,7 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: 'transparent',
   },
-  swatchActive: { borderColor: '#111827' },
+  swatchActive: { borderColor: c.text },
   pinRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -554,9 +560,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#e5e7eb',
+    borderColor: c.border,
   },
-  pinRowPressed: { backgroundColor: '#f9fafb' },
+  pinRowPressed: { backgroundColor: c.surfaceMuted },
   shoppingRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -565,13 +571,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   shoppingText: { flex: 1, gap: 2 },
-  shoppingLabel: { fontSize: 14, fontWeight: '600', color: '#111827' },
-  shoppingHint: { fontSize: 12, color: '#6b7280', lineHeight: 17 },
-  pinText: { fontSize: 14, fontWeight: '600', color: '#6366f1' },
+  shoppingLabel: { fontSize: 14, fontWeight: '600', color: c.text },
+  shoppingHint: { fontSize: 12, color: c.textMuted, lineHeight: 17 },
+  pinText: { fontSize: 14, fontWeight: '600', color: c.accent },
   error: {
     marginTop: 12,
     fontSize: 13,
-    color: '#dc2626',
+    color: c.danger,
   },
   actions: {
     flexDirection: 'row',
@@ -581,15 +587,15 @@ const styles = StyleSheet.create({
   },
   actionsSpacer: { flex: 1 },
   delete: { paddingVertical: 9, paddingHorizontal: 4 },
-  deleteText: { fontSize: 14, fontWeight: '600', color: '#dc2626' },
+  deleteText: { fontSize: 14, fontWeight: '600', color: c.danger },
   cancel: { paddingVertical: 9, paddingHorizontal: 14 },
-  cancelText: { fontSize: 14, fontWeight: '600', color: '#6b7280' },
+  cancelText: { fontSize: 14, fontWeight: '600', color: c.textMuted },
   createBtn: {
-    backgroundColor: '#6366f1',
+    backgroundColor: c.accentFill,
     borderRadius: 10,
     paddingVertical: 10,
     paddingHorizontal: 18,
   },
   createBtnDisabled: { opacity: 0.5 },
-  createBtnText: { fontSize: 14, fontWeight: '700', color: '#fff' },
-});
+  createBtnText: { fontSize: 14, fontWeight: '700', color: c.onAccent },
+}));

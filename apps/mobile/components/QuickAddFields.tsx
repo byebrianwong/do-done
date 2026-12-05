@@ -98,6 +98,7 @@ import {
 } from './TaskEditModalV2';
 import { QuickScheduleIcon } from './PhosphorIcon';
 import { usePopInEntering, usePopOnChange } from '@/lib/use-happy-pop';
+import { makeStyles, useColors, useLift } from '@/lib/use-theme';
 
 /** Stands in for a history that has not loaded, so the urgency words still work. */
 const EMPTY_INDEX = emptySuggestionIndex();
@@ -559,6 +560,8 @@ function Popover({
   items: MenuItem[];
   onSelect: (key: string) => void;
 }) {
+  const styles = useStyles();
+  const c = useColors();
   // Grows in on the gentle spring rather than only fading. See
   // `lib/use-happy-pop.ts`.
   const entering = usePopInEntering();
@@ -583,16 +586,16 @@ function Popover({
             ]}
           >
             {item.phosphor ? (
-              <QuickScheduleIcon icon={item.phosphor} color={item.color ?? '#6b7280'} />
+              <QuickScheduleIcon icon={item.phosphor} color={item.color ?? c.textMuted} />
             ) : (
-              <Ionicons name={item.icon} size={17} color={item.color ?? '#6b7280'} />
+              <Ionicons name={item.icon} size={17} color={item.color ?? c.textMuted} />
             )}
             <Text style={styles.menuLabel} numberOfLines={1}>
               {item.label}
             </Text>
             {item.hint ? <Text style={styles.menuHint}>{item.hint}</Text> : null}
             {item.selected ? (
-              <Ionicons name="checkmark" size={16} color="#6366f1" />
+              <Ionicons name="checkmark" size={16} color={c.accent} />
             ) : null}
           </Pressable>
         ))}
@@ -618,6 +621,8 @@ function NewProjectForm({
   /** Returns true once the project exists; false leaves the form up. */
   onSubmit: (name: string, color: string) => Promise<boolean>;
 }) {
+  const styles = useStyles();
+  const c = useColors();
   const entering = usePopInEntering();
   const [name, setName] = useState('');
   const [color, setColor] = useState<string>(COMPACT_PROJECT_COLORS[0]);
@@ -645,7 +650,7 @@ function NewProjectForm({
         value={name}
         onChangeText={setName}
         placeholder="Project name"
-        placeholderTextColor="#9ca3af"
+        placeholderTextColor={c.textFaint}
         autoFocus
         returnKeyType="done"
         blurOnSubmit={false}
@@ -653,17 +658,18 @@ function NewProjectForm({
         editable={!saving}
       />
       <View style={styles.swatchRow}>
-        {COMPACT_PROJECT_COLORS.map((c) => (
+        {/* The raw colours, not lifted: this is the value being picked. */}
+        {COMPACT_PROJECT_COLORS.map((swatch) => (
           <Pressable
-            key={c}
-            onPress={() => setColor(c)}
+            key={swatch}
+            onPress={() => setColor(swatch)}
             hitSlop={4}
             accessibilityRole="button"
-            accessibilityLabel={`Colour ${c}`}
+            accessibilityLabel={`Colour ${swatch}`}
             style={[
               styles.swatch,
-              { backgroundColor: c },
-              c === color && styles.swatchSelected,
+              { backgroundColor: swatch },
+              swatch === color && styles.swatchSelected,
             ]}
           />
         ))}
@@ -684,7 +690,7 @@ function NewProjectForm({
           ]}
         >
           {saving ? (
-            <ActivityIndicator size="small" color="#fff" />
+            <ActivityIndicator size="small" color={c.onAccent} />
           ) : (
             <Text style={styles.newProjectSubmitText}>Create</Text>
           )}
@@ -727,6 +733,8 @@ function PlacePicker({
   /** Close the popover and hand focus back to the title. */
   onDone: () => void;
 }) {
+  const styles = useStyles();
+  const c = useColors();
   const entering = usePopInEntering();
   const { place, places, setPlace } = fields;
   const [trigger, setTrigger] = useState<TriggerType>(
@@ -811,8 +819,8 @@ function PlacePicker({
   };
 
   const typing = query.trim().length >= PLACE_MIN_QUERY_LENGTH;
-  const distanceTo = (c: Coordinates) =>
-    position ? formatDistance(haversineMeters(position, c)) : null;
+  const distanceTo = (at: Coordinates) =>
+    position ? formatDistance(haversineMeters(position, at)) : null;
 
   return (
     <Animated.View
@@ -840,19 +848,19 @@ function PlacePicker({
       </View>
 
       <View style={styles.placeSearchRow}>
-        <Ionicons name="search" size={15} color="#9ca3af" />
+        <Ionicons name="search" size={15} color={c.textFaint} />
         <TextInput
           style={styles.placeSearchInput}
           value={query}
           onChangeText={setQuery}
           placeholder="Search a place or address"
-          placeholderTextColor="#9ca3af"
+          placeholderTextColor={c.textFaint}
           autoFocus
           autoCorrect={false}
           returnKeyType="search"
           blurOnSubmit={false}
         />
-        {searching ? <ActivityIndicator size="small" color="#6366f1" /> : null}
+        {searching ? <ActivityIndicator size="small" color={c.accent} /> : null}
       </View>
 
       <ScrollView
@@ -868,7 +876,7 @@ function PlacePicker({
             }}
             style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}
           >
-            <Ionicons name="close-circle-outline" size={17} color="#9ca3af" />
+            <Ionicons name="close-circle-outline" size={17} color={c.textFaint} />
             <Text style={styles.menuLabel}>No place</Text>
           </Pressable>
         ) : null}
@@ -947,6 +955,8 @@ function PlaceRow({
   busy: boolean;
   onPress: () => void;
 }) {
+  const styles = useStyles();
+  const c = useColors();
   const meta = [distance, detail].filter(Boolean).join(' · ');
   return (
     <Pressable
@@ -959,7 +969,7 @@ function PlaceRow({
       <Ionicons
         name={saved ? 'bookmark-outline' : 'location-outline'}
         size={17}
-        color="#6b7280"
+        color={c.textMuted}
       />
       <View style={styles.placeText}>
         <Text style={styles.menuLabel} numberOfLines={1}>
@@ -972,9 +982,9 @@ function PlaceRow({
         ) : null}
       </View>
       {busy ? (
-        <ActivityIndicator size="small" color="#6366f1" />
+        <ActivityIndicator size="small" color={c.accent} />
       ) : selected ? (
-        <Ionicons name="checkmark" size={16} color="#6366f1" />
+        <Ionicons name="checkmark" size={16} color={c.accent} />
       ) : null}
     </Pressable>
   );
@@ -1011,7 +1021,11 @@ function Chip({
   /** Truncate a label that comes from user data (a place name) to one line. */
   maxLabelWidth?: number;
 }) {
-  const tint = active ? color ?? '#4338ca' : '#6b7280';
+  const styles = useStyles();
+  const c = useColors();
+  // textTertiary when idle rather than textMuted: the chip sits on a fill,
+  // where gray-500 measures under 4.5:1.
+  const tint = active ? color ?? c.accentText : c.textTertiary;
   // Pops when the chip takes a value or its value changes; clearing it does
   // not. See `lib/happy-motion.ts`.
   const popStyle = usePopOnChange(active ? label : null, 'pick');
@@ -1063,6 +1077,8 @@ export function QuickAddChipRow({
   fields: QuickAddFields;
   style?: StyleProp<ViewStyle>;
 }) {
+  const styles = useStyles();
+  const lift = useLift();
   const {
     priority,
     scheduledDate,
@@ -1095,7 +1111,7 @@ export function QuickAddChipRow({
         label={priority ? PRIORITY_CONFIG[priority].label : 'Priority'}
         active={!!priority}
         open={menu === 'priority'}
-        color={priority ? PRIORITY_COLORS[priority] : undefined}
+        color={priority ? lift(PRIORITY_COLORS[priority]) : undefined}
         onPress={() => fields.toggleMenu('priority')}
         onLayout={fields.anchorFor('priority')}
       />
@@ -1108,7 +1124,7 @@ export function QuickAddChipRow({
         }
         active={!!project}
         open={menu === 'project'}
-        iconColor={project?.color}
+        iconColor={project ? lift(project.color) : undefined}
         // Undefined means still loading. A host whose read failed passes [],
         // so the chip never stays inert for the whole session.
         disabled={!projects}
@@ -1160,6 +1176,9 @@ export function QuickAddSuggestionRow({
   title: string;
   style?: StyleProp<ViewStyle>;
 }) {
+  const styles = useStyles();
+  const c = useColors();
+  const lift = useLift();
   // Scored once per change to what it reads, not on every render of the
   // composer: a recording re-renders it as the transcript lands.
   const {
@@ -1206,7 +1225,7 @@ export function QuickAddSuggestionRow({
           hitSlop={4}
         >
           <View
-            style={[styles.suggestDot, { backgroundColor: project.color }]}
+            style={[styles.suggestDot, { backgroundColor: lift(project.color) }]}
           />
           <Text style={styles.suggestChipText} numberOfLines={1}>
             {`${projectIconText(project.icon)} ${project.name}`.trim()}
@@ -1222,7 +1241,7 @@ export function QuickAddSuggestionRow({
           accessibilityHint={from(date)}
           hitSlop={4}
         >
-          <Ionicons name="calendar-outline" size={13} color="#6b7280" />
+          <Ionicons name="calendar-outline" size={13} color={c.textMuted} />
           <Text style={styles.suggestChipText}>{suggestedDayLabel(date.value)}</Text>
         </Pressable>
       ) : null}
@@ -1235,7 +1254,7 @@ export function QuickAddSuggestionRow({
           accessibilityHint={from(suggestions.priority!)}
           hitSlop={4}
         >
-          <Ionicons name="flag" size={12} color={PRIORITY_COLORS[priority]} />
+          <Ionicons name="flag" size={12} color={lift(PRIORITY_COLORS[priority])} />
           <Text style={styles.suggestChipText}>{PRIORITY_CONFIG[priority].label}</Text>
         </Pressable>
       ) : null}
@@ -1248,7 +1267,7 @@ export function QuickAddSuggestionRow({
           accessibilityHint={from(suggestions.duration_minutes!)}
           hitSlop={4}
         >
-          <Ionicons name="time-outline" size={13} color="#6b7280" />
+          <Ionicons name="time-outline" size={13} color={c.textMuted} />
           <Text style={styles.suggestChipText}>{durationLabel(minutes)}</Text>
         </Pressable>
       ) : null}
@@ -1282,6 +1301,9 @@ export function QuickAddPickers({
    */
   onCreateProject?: (name: string, color: string) => Promise<Project | null>;
 }) {
+  const styles = useStyles();
+  const c = useColors();
+  const lift = useLift();
   const { menu, scheduledDate, priority, duration, projectId, projects } = fields;
   const [width, setWidth] = useState(0);
   /** The Project popover's inline create form, when it's showing one. */
@@ -1313,14 +1335,14 @@ export function QuickAddPickers({
       // Muted, not the indigo these five used to share. Indigo means *selected*
       // everywhere else in the app, and five identical indigo calendars said
       // nothing about which row was which anyway — the glyph does that now.
-      color: '#6b7280',
+      color: c.textMuted,
       selected: scheduledDate === q.date,
     })),
     {
       key: 'custom',
       label: 'Pick a date…',
       icon: 'calendar-number-outline' as const,
-      color: '#6b7280',
+      color: c.textMuted,
       // A date nothing in the shortcut list covers still shows as chosen here.
       selected: !!scheduledDate && !quickDates.some((q) => q.date === scheduledDate),
     },
@@ -1330,7 +1352,7 @@ export function QuickAddPickers({
             key: 'none',
             label: 'No date',
             icon: 'close-circle-outline' as const,
-            color: '#9ca3af',
+            color: c.textFaint,
           },
         ]
       : []),
@@ -1355,7 +1377,7 @@ export function QuickAddPickers({
     label: p.label,
     hint: p.code,
     icon: 'flag' as const,
-    color: PRIORITY_COLORS[p.value],
+    color: lift(PRIORITY_COLORS[p.value]),
     selected: priority === p.value,
   }));
 
@@ -1365,7 +1387,7 @@ export function QuickAddPickers({
       label: b.label,
       hint: b.code,
       icon: 'time-outline' as const,
-      color: '#6366f1',
+      color: c.accent,
       selected: duration === b.minutes,
     })),
     ...(duration
@@ -1374,7 +1396,7 @@ export function QuickAddPickers({
             key: 'none',
             label: 'No estimate',
             icon: 'close-circle-outline' as const,
-            color: '#9ca3af',
+            color: c.textFaint,
           },
         ]
       : []),
@@ -1385,7 +1407,7 @@ export function QuickAddPickers({
       key: p.id,
       label: `${projectIconText(p.icon)} ${p.name}`.trim(),
       icon: 'folder' as const,
-      color: p.color,
+      color: lift(p.color),
       selected: projectId === p.id,
     })),
     ...(onCreateProject
@@ -1394,7 +1416,7 @@ export function QuickAddPickers({
             key: '__new',
             label: 'New project…',
             icon: 'add-circle-outline' as const,
-            color: '#6366f1',
+            color: c.accent,
           },
         ]
       : []),
@@ -1404,7 +1426,7 @@ export function QuickAddPickers({
             key: 'none',
             label: 'No project',
             icon: 'close-circle-outline' as const,
-            color: '#9ca3af',
+            color: c.textFaint,
           },
         ]
       : []),
@@ -1571,7 +1593,7 @@ export function QuickAddMenuScrim({ fields }: { fields: QuickAddFields }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   // Zero-height when nothing is open; still full width, which is what the
   // popovers clamp against.
   pickerHost: {
@@ -1593,7 +1615,7 @@ const styles = StyleSheet.create({
   suggestLabel: {
     fontSize: 11,
     fontWeight: '600',
-    color: '#9ca3af',
+    color: c.textFaint,
   },
   // Dashed and unfilled, so it never reads as a chip that has been set — the
   // chips below it are the ones that say what the task will be.
@@ -1604,7 +1626,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1,
     borderStyle: 'dashed',
-    borderColor: '#d1d5db',
+    borderColor: c.borderStrong,
     paddingVertical: 4,
     paddingHorizontal: 9,
     maxWidth: 180,
@@ -1618,42 +1640,43 @@ const styles = StyleSheet.create({
   suggestChipText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#6b7280',
+    color: c.textMuted,
   },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: '#f3f4f6',
+    backgroundColor: c.fill,
     borderRadius: 18,
     paddingVertical: 7,
     paddingHorizontal: 12,
   },
   chipActive: {
-    backgroundColor: '#eef2ff',
+    backgroundColor: c.accentSoft,
   },
   // The chip stays visibly "held down" while its popover is open, so the two
   // read as one control.
   chipOpen: {
-    backgroundColor: '#e0e7ff',
+    backgroundColor: c.accentSoft,
   },
   // Holding the Project chip's place while the list loads.
   chipPending: {
     opacity: 0.45,
   },
+  // textTertiary, not textMuted: this text sits on the chip's fill.
   chipText: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#6b7280',
+    color: c.textTertiary,
   },
   popover: {
     alignSelf: 'flex-start',
     width: POPOVER_WIDTH,
     marginBottom: 8,
-    backgroundColor: '#fff',
+    backgroundColor: c.surfaceRaised,
     borderRadius: 14,
     paddingVertical: 6,
-    shadowColor: '#000',
+    shadowColor: c.shadow,
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.18,
     shadowRadius: 16,
@@ -1673,7 +1696,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignSelf: 'flex-start',
     marginHorizontal: 12,
-    backgroundColor: '#f3f4f6',
+    backgroundColor: c.fill,
     borderRadius: 10,
     padding: 2,
   },
@@ -1683,20 +1706,21 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   triggerOptionOn: {
-    backgroundColor: '#fff',
-    shadowColor: '#000',
+    backgroundColor: c.surfaceRaised,
+    shadowColor: c.shadow,
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.08,
     shadowRadius: 2,
     elevation: 1,
   },
+  // textTertiary, not textMuted: the unselected side sits on a fill.
   triggerText: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#6b7280',
+    color: c.textTertiary,
   },
   triggerTextOn: {
-    color: '#4338ca',
+    color: c.accentText,
   },
   placeSearchRow: {
     flexDirection: 'row',
@@ -1705,12 +1729,12 @@ const styles = StyleSheet.create({
     marginHorizontal: 12,
     marginTop: 8,
     borderBottomWidth: 1,
-    borderBottomColor: '#e5e7eb',
+    borderBottomColor: c.border,
   },
   placeSearchInput: {
     flex: 1,
     fontSize: 15,
-    color: '#111827',
+    color: c.text,
     fontWeight: '500',
     paddingVertical: 8,
   },
@@ -1724,20 +1748,20 @@ const styles = StyleSheet.create({
   },
   placeMeta: {
     fontSize: 12,
-    color: '#6b7280',
+    color: c.textMuted,
     marginTop: 1,
   },
   placeSection: {
     fontSize: 11,
     fontWeight: '600',
-    color: '#6b7280',
+    color: c.textMuted,
     paddingHorizontal: 14,
     paddingTop: 10,
     paddingBottom: 2,
   },
   placeNote: {
     fontSize: 13,
-    color: '#6b7280',
+    color: c.textMuted,
     paddingHorizontal: 14,
     paddingVertical: 12,
     lineHeight: 18,
@@ -1749,10 +1773,10 @@ const styles = StyleSheet.create({
   },
   newProjectInput: {
     fontSize: 15,
-    color: '#111827',
+    color: c.text,
     fontWeight: '500',
     borderBottomWidth: 1,
-    borderBottomColor: '#e5e7eb',
+    borderBottomColor: c.border,
     paddingVertical: 6,
   },
   swatchRow: {
@@ -1767,11 +1791,11 @@ const styles = StyleSheet.create({
   },
   swatchSelected: {
     borderWidth: 2,
-    borderColor: '#111827',
+    borderColor: c.text,
   },
   newProjectError: {
     fontSize: 12,
-    color: '#dc2626',
+    color: c.danger,
     fontWeight: '500',
   },
   newProjectActions: {
@@ -1783,23 +1807,23 @@ const styles = StyleSheet.create({
   newProjectCancel: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#6b7280',
+    color: c.textMuted,
   },
   newProjectSubmit: {
     minWidth: 66,
     alignItems: 'center',
-    backgroundColor: '#6366f1',
+    backgroundColor: c.accentFill,
     borderRadius: 10,
     paddingVertical: 7,
     paddingHorizontal: 14,
   },
   newProjectSubmitMuted: {
-    backgroundColor: '#c7d2fe',
+    backgroundColor: c.accentBorder,
   },
   newProjectSubmitText: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#fff',
+    color: c.onAccent,
   },
   menuRow: {
     flexDirection: 'row',
@@ -1809,17 +1833,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
   },
   menuRowPressed: {
-    backgroundColor: '#f3f4f6',
+    backgroundColor: c.fill,
   },
   menuLabel: {
     flex: 1,
     fontSize: 15,
-    color: '#111827',
+    color: c.text,
     fontWeight: '500',
   },
   menuHint: {
     fontSize: 13,
-    color: '#9ca3af',
+    color: c.textFaint,
     fontWeight: '500',
   },
-});
+}));

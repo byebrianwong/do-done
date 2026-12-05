@@ -13,7 +13,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   View,
@@ -22,6 +21,7 @@ import { COMPACT_PROJECT_COLORS } from '@do-done/shared';
 import type { Project } from '@do-done/shared';
 import { ProjectIcon } from '@/components/ProjectIcon';
 import { BottomSheet } from '@/components/BottomSheet';
+import { makeStyles, useColors, useLift } from '@/lib/use-theme';
 
 interface Props {
   visible: boolean;
@@ -34,6 +34,7 @@ interface Props {
 }
 
 export function ProjectPickerSheet({ visible, onClose, ...rest }: Props) {
+  const styles = useStyles();
   return (
     <BottomSheet visible={visible} onClose={onClose} style={styles.sheet}>
       <ProjectPickerBody {...rest} onClose={onClose} />
@@ -52,6 +53,9 @@ function ProjectPickerBody({
   onClose,
   onCreate,
 }: Omit<Props, 'visible'>) {
+  const styles = useStyles();
+  const c = useColors();
+  const lift = useLift();
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
   const [color, setColor] = useState<string>(COMPACT_PROJECT_COLORS[0]);
@@ -101,9 +105,11 @@ function ProjectPickerBody({
               style={[styles.row, selected && styles.rowSelected]}
             >
               {p.icon ? (
-                <ProjectIcon icon={p.icon} size={15} color={p.color} />
+                <ProjectIcon icon={p.icon} size={15} color={lift(p.color)} />
               ) : (
-                <View style={[styles.dot, { backgroundColor: p.color }]} />
+                <View
+                  style={[styles.dot, { backgroundColor: lift(p.color) }]}
+                />
               )}
               <Text style={styles.label} numberOfLines={1}>
                 {p.name}
@@ -122,19 +128,20 @@ function ProjectPickerBody({
             onChangeText={setName}
             onSubmitEditing={submit}
             placeholder="Project name…"
-            placeholderTextColor="#9ca3af"
+            placeholderTextColor={c.textFaint}
             maxLength={100}
             style={styles.input}
           />
+          {/* The raw palette, not lifted: a swatch is the value being picked. */}
           <View style={styles.swatchRow}>
-            {COMPACT_PROJECT_COLORS.map((c) => (
+            {COMPACT_PROJECT_COLORS.map((hex) => (
               <Pressable
-                key={c}
-                onPress={() => setColor(c)}
+                key={hex}
+                onPress={() => setColor(hex)}
                 style={[
                   styles.swatch,
-                  { backgroundColor: c },
-                  color === c && styles.swatchActive,
+                  { backgroundColor: hex },
+                  color === hex && styles.swatchActive,
                 ]}
               />
             ))}
@@ -175,13 +182,13 @@ function ProjectPickerBody({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   // BottomSheet draws the grabber, the background and the bottom padding.
   sheet: { paddingHorizontal: 16 },
   title: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#9ca3af',
+    color: c.textFaint,
     textTransform: 'uppercase',
     letterSpacing: 1,
     marginBottom: 8,
@@ -196,17 +203,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     borderRadius: 10,
   },
-  rowSelected: { backgroundColor: '#eef2ff' },
+  rowSelected: { backgroundColor: c.accentSoft },
   dot: { width: 10, height: 10, borderRadius: 5 },
   dotNone: {
     backgroundColor: 'transparent',
     borderWidth: 1,
-    borderColor: '#9ca3af',
+    borderColor: c.textFaint,
     borderStyle: 'dashed',
   },
-  label: { flex: 1, fontSize: 14, fontWeight: '500', color: '#111827' },
-  labelMuted: { color: '#6b7280' },
-  check: { fontSize: 14, fontWeight: '700', color: '#4338ca' },
+  label: { flex: 1, fontSize: 14, fontWeight: '500', color: c.text },
+  labelMuted: { color: c.textMuted },
+  check: { fontSize: 14, fontWeight: '700', color: c.accentText },
 
   newRow: {
     flexDirection: 'row',
@@ -216,35 +223,36 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     marginTop: 4,
     borderTopWidth: 1,
-    borderTopColor: '#f3f4f6',
+    // A faint divider: `fill` keeps the gray-100 line it was in light.
+    borderTopColor: c.fill,
   },
   newPlus: {
     width: 18,
     height: 18,
     borderRadius: 9,
     borderWidth: 1,
-    borderColor: '#d1d5db',
+    borderColor: c.borderStrong,
     borderStyle: 'dashed',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  newPlusText: { fontSize: 12, color: '#6b7280', lineHeight: 14 },
-  newLabel: { fontSize: 14, fontWeight: '600', color: '#6b7280' },
+  newPlusText: { fontSize: 12, color: c.textMuted, lineHeight: 14 },
+  newLabel: { fontSize: 14, fontWeight: '600', color: c.textMuted },
 
   createWrap: {
     marginTop: 6,
     paddingTop: 12,
     borderTopWidth: 1,
-    borderTopColor: '#f3f4f6',
+    borderTopColor: c.fill,
   },
   input: {
     borderWidth: 1,
-    borderColor: '#e5e7eb',
+    borderColor: c.border,
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
-    color: '#111827',
+    color: c.text,
   },
   swatchRow: {
     flexDirection: 'row',
@@ -259,7 +267,7 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: 'transparent',
   },
-  swatchActive: { borderColor: '#111827' },
+  swatchActive: { borderColor: c.text },
   createActions: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
@@ -268,13 +276,13 @@ const styles = StyleSheet.create({
     marginTop: 14,
   },
   createCancel: { paddingVertical: 8, paddingHorizontal: 12 },
-  createCancelText: { fontSize: 13, fontWeight: '600', color: '#6b7280' },
+  createCancelText: { fontSize: 13, fontWeight: '600', color: c.textMuted },
   createBtn: {
-    backgroundColor: '#6366f1',
+    backgroundColor: c.accentFill,
     borderRadius: 10,
     paddingVertical: 9,
     paddingHorizontal: 16,
   },
   createBtnDisabled: { opacity: 0.5 },
-  createBtnText: { fontSize: 13, fontWeight: '700', color: '#fff' },
-});
+  createBtnText: { fontSize: 13, fontWeight: '700', color: c.onAccent },
+}));

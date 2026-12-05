@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { Pressable, Text } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { hapticLight } from '@/lib/haptics';
 import { useTaskSelection } from '@/lib/task-selection';
+import { makeStyles, useColors } from '@/lib/use-theme';
 import { BottomSheet, useRunAfterDismiss } from './BottomSheet';
 
 export interface ListAction {
@@ -40,7 +41,9 @@ interface Props {
  * the header's height on two different kinds of header, and the sheet lands
  * under the thumb rather than at the far top corner of the screen.
  */
-export function ListActionsMenu({ actions = [], color = '#6366f1' }: Props) {
+export function ListActionsMenu({ actions = [], color }: Props) {
+  const styles = useStyles();
+  const c = useColors();
   const [open, setOpen] = useState(false);
   const selection = useTaskSelection();
 
@@ -76,7 +79,7 @@ export function ListActionsMenu({ actions = [], color = '#6366f1' }: Props) {
         accessibilityRole="button"
         accessibilityLabel="More actions"
       >
-        <Ionicons name="ellipsis-horizontal" size={22} color={color} />
+        <Ionicons name="ellipsis-horizontal" size={22} color={color ?? c.accent} />
       </Pressable>
 
       <BottomSheet
@@ -103,7 +106,7 @@ export function ListActionsMenu({ actions = [], color = '#6366f1' }: Props) {
               pressed && styles.rowPressed,
             ]}
           >
-            <Ionicons name={a.icon} size={20} color="#4b5563" />
+            <Ionicons name={a.icon} size={20} color={c.textTertiary} />
             <Text style={styles.rowLabel}>{a.label}</Text>
           </Pressable>
         ))}
@@ -112,7 +115,7 @@ export function ListActionsMenu({ actions = [], color = '#6366f1' }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   iconBtn: { padding: 4 },
   // BottomSheet draws the grabber, the background and the bottom padding.
   sheet: { paddingHorizontal: 8 },
@@ -124,6 +127,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     borderRadius: 12,
   },
-  rowPressed: { backgroundColor: '#f3f4f6' },
-  rowLabel: { flex: 1, fontSize: 16, fontWeight: '500', color: '#111827' },
-});
+  rowPressed: { backgroundColor: c.fill },
+  rowLabel: { flex: 1, fontSize: 16, fontWeight: '500', color: c.text },
+}));

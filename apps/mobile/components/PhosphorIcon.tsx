@@ -20,11 +20,13 @@ import {
   type PhosphorWeight,
 } from '@do-done/shared';
 
+import { useColors } from '@/lib/use-theme';
+
 export function PhosphorIcon({
   name,
   weight,
   size = 16,
-  color = '#6b7280',
+  color,
 }: {
   /** A key of `PHOSPHOR_PATHS`. */
   name: string;
@@ -32,6 +34,8 @@ export function PhosphorIcon({
   size?: number;
   color?: string;
 }) {
+  const c = useColors();
+  const fill = color ?? c.textMuted;
   const entry = PHOSPHOR_PATHS[name];
   if (!entry) return null;
 
@@ -39,13 +43,13 @@ export function PhosphorIcon({
     <Svg width={size} height={size} viewBox={PHOSPHOR_VIEW_BOX}>
       {weight === 'duotone' ? (
         <>
-          <Path d={entry.duotone.back} fill={color} fillOpacity={0.2} />
+          <Path d={entry.duotone.back} fill={fill} fillOpacity={0.2} />
           {entry.duotone.front.map((d) => (
-            <Path key={d} d={d} fill={color} />
+            <Path key={d} d={d} fill={fill} />
           ))}
         </>
       ) : (
-        entry[weight].map((d) => <Path key={d} d={d} fill={color} />)
+        entry[weight].map((d) => <Path key={d} d={d} fill={fill} />)
       )}
     </Svg>
   );

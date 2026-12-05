@@ -22,6 +22,7 @@ import {
 import { getTasksApi, getUserPrefsApi } from '@/lib/supabase';
 import { queryClient } from '@/lib/query-client';
 import { taskKeys } from '@/lib/task-queries';
+import { makeStyles, useColors } from '@/lib/use-theme';
 
 /**
  * The horizon picker flattens the two stored representations — a day count and
@@ -107,6 +108,7 @@ function ChipRow<T extends string>({
   disabled: boolean;
   onSelect: (v: T) => void;
 }) {
+  const styles = useStyles();
   return (
     <View style={styles.chipRow}>
       {options.map((o) => {
@@ -133,6 +135,8 @@ function ChipRow<T extends string>({
 }
 
 export default function StatusSyncScreen() {
+  const styles = useStyles();
+  const c = useColors();
   const [settings, setSettings] = useState<StatusSyncSettings | 'error' | null>(
     null
   );
@@ -195,7 +199,7 @@ export default function StatusSyncScreen() {
   if (settings === null) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator color="#6366f1" />
+        <ActivityIndicator color={c.accent} />
       </View>
     );
   }
@@ -245,7 +249,7 @@ export default function StatusSyncScreen() {
             value={settings.status_sync_promote}
             disabled={saving}
             onValueChange={(v) => void save({ status_sync_promote: v })}
-            trackColor={{ true: '#6366f1' }}
+            trackColor={{ false: c.borderStrong, true: c.accentFill }}
           />
         </View>
 
@@ -263,7 +267,7 @@ export default function StatusSyncScreen() {
             value={settings.status_sync_backfill}
             disabled={saving}
             onValueChange={(v) => void save({ status_sync_backfill: v })}
-            trackColor={{ true: '#6366f1' }}
+            trackColor={{ false: c.borderStrong, true: c.accentFill }}
           />
         </View>
       </View>
@@ -298,7 +302,7 @@ export default function StatusSyncScreen() {
       </View>
 
       <View style={styles.footnote}>
-        <Ionicons name="information-circle-outline" size={16} color="#9ca3af" />
+        <Ionicons name="information-circle-outline" size={16} color={c.textFaint} />
         <Text style={styles.footnoteText}>
           Both rules are off until you turn them on, and they apply everywhere —
           web, mobile, and anything talking to DoDone through MCP.
@@ -308,36 +312,36 @@ export default function StatusSyncScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f3f4f6' },
+const useStyles = makeStyles((c) => ({
+  container: { flex: 1, backgroundColor: c.background },
   content: { paddingBottom: 40 },
   centered: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 12,
-    backgroundColor: '#f3f4f6',
+    backgroundColor: c.background,
   },
-  errorText: { fontSize: 15, color: '#6b7280' },
-  retryText: { fontSize: 15, color: '#6366f1', fontWeight: '600' },
+  errorText: { fontSize: 15, color: c.textTertiary },
+  retryText: { fontSize: 15, color: c.accent, fontWeight: '600' },
   intro: {
     fontSize: 14,
     lineHeight: 20,
-    color: '#6b7280',
+    color: c.textTertiary,
     marginHorizontal: 16,
     marginTop: 20,
     marginBottom: 16,
   },
   section: {
-    backgroundColor: '#fff',
+    backgroundColor: c.surface,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: '#e5e7eb',
+    borderColor: c.border,
   },
   sectionHeader: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#6b7280',
+    color: c.textTertiary,
     textTransform: 'uppercase',
     letterSpacing: 0.5,
     marginTop: 24,
@@ -351,38 +355,38 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     paddingHorizontal: 16,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#f3f4f6',
+    borderBottomColor: c.border,
   },
   toggleRowLast: { borderBottomWidth: 0 },
   toggleText: { flex: 1 },
-  toggleLabel: { fontSize: 16, color: '#111827', lineHeight: 22 },
+  toggleLabel: { fontSize: 16, color: c.text, lineHeight: 22 },
   toggleHint: {
     fontSize: 13,
-    color: '#9ca3af',
+    color: c.textFaint,
     lineHeight: 18,
     marginTop: 4,
   },
   pickerCard: {
-    backgroundColor: '#fff',
+    backgroundColor: c.surface,
     paddingVertical: 12,
     paddingHorizontal: 12,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: '#e5e7eb',
+    borderColor: c.border,
   },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: {
     paddingVertical: 7,
     paddingHorizontal: 12,
     borderRadius: 16,
-    backgroundColor: '#f3f4f6',
+    backgroundColor: c.fill,
     borderWidth: 1,
-    borderColor: '#e5e7eb',
+    borderColor: c.border,
   },
-  chipActive: { backgroundColor: '#eef2ff', borderColor: '#6366f1' },
+  chipActive: { backgroundColor: c.accentSoft, borderColor: c.accent },
   chipDisabled: { opacity: 0.5 },
-  chipText: { fontSize: 14, color: '#4b5563' },
-  chipTextActive: { color: '#4338ca', fontWeight: '600' },
+  chipText: { fontSize: 14, color: c.textTertiary },
+  chipTextActive: { color: c.accentText, fontWeight: '600' },
   footnote: {
     flexDirection: 'row',
     gap: 8,
@@ -392,7 +396,7 @@ const styles = StyleSheet.create({
   footnoteText: {
     flex: 1,
     fontSize: 12,
-    color: '#9ca3af',
+    color: c.textFaint,
     lineHeight: 17,
   },
-});
+}));

@@ -2,7 +2,6 @@ import React from 'react';
 import {
   Pressable,
   ScrollView,
-  StyleSheet,
   Switch,
   Text,
   View,
@@ -24,6 +23,7 @@ import {
   type DisplayConfig,
   type TaskPriority,
 } from '@do-done/shared';
+import { makeStyles, useColors, useLift } from '@/lib/use-theme';
 import { BottomSheet } from './BottomSheet';
 
 const PRIORITIES: TaskPriority[] = ['p1', 'p2', 'p3', 'p4'];
@@ -46,6 +46,7 @@ interface Props {
 }
 
 export default function DisplaySheet({ visible, onClose, ...rest }: Props) {
+  const styles = useStyles();
   // The body is its own component so that it does not render at all while the
   // sheet is closed. Every list screen keeps one of these mounted.
   return (
@@ -63,6 +64,8 @@ function DisplayBody({
   projects = [],
   availableTags = [],
 }: Omit<Props, 'visible' | 'onClose'>) {
+  const styles = useStyles();
+  const c = useColors();
   const sortField = config.sort[0]?.field ?? 'manual';
   const sortDir = config.sort[0]?.dir ?? 'asc';
   const selectedPriorities = selectedFilterValues(config, 'priority');
@@ -176,7 +179,7 @@ function DisplayBody({
           <Switch
             value={config.showCompleted}
             onValueChange={(v) => onChange({ ...config, showCompleted: v })}
-            trackColor={{ true: '#6366f1', false: '#d1d5db' }}
+            trackColor={{ true: c.accentFill, false: c.borderStrong }}
           />
         </View>
 
@@ -185,7 +188,7 @@ function DisplayBody({
           <Switch
             value={config.showSubtasks}
             onValueChange={(v) => onChange({ ...config, showSubtasks: v })}
-            trackColor={{ true: '#6366f1', false: '#d1d5db' }}
+            trackColor={{ true: c.accentFill, false: c.borderStrong }}
           />
         </View>
       </ScrollView>
@@ -200,6 +203,7 @@ function Section({
   label: string;
   children: React.ReactNode;
 }) {
+  const styles = useStyles();
   return (
     <View style={styles.section}>
       <Text style={styles.sectionLabel}>{label}</Text>
@@ -219,20 +223,24 @@ function Pill({
   accent?: string;
   onPress: () => void;
 }) {
+  const styles = useStyles();
+  const lift = useLift();
+  // A priority or project colour is data, so dark mode lifts it.
+  const tint = accent ? lift(accent) : undefined;
   return (
     <Pressable
       onPress={onPress}
       style={[
         styles.pill,
         active && styles.pillActive,
-        active && accent ? { borderColor: accent } : null,
+        active && tint ? { borderColor: tint } : null,
       ]}
     >
       <Text
         style={[
           styles.pillText,
           active && styles.pillTextActive,
-          active && accent ? { color: accent } : null,
+          active && tint ? { color: tint } : null,
         ]}
       >
         {label}
@@ -241,7 +249,7 @@ function Pill({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   // BottomSheet draws the grabber, the background and the bottom padding.
   sheet: {
     paddingHorizontal: 18,
@@ -253,37 +261,37 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 6,
   },
-  title: { fontSize: 18, fontWeight: '700', color: '#111827' },
-  reset: { fontSize: 13, fontWeight: '600', color: '#6366f1' },
+  title: { fontSize: 18, fontWeight: '700', color: c.text },
+  reset: { fontSize: 13, fontWeight: '600', color: c.accent },
   section: { marginTop: 14 },
   sectionLabel: {
     fontSize: 11,
     fontWeight: '700',
     textTransform: 'uppercase',
     letterSpacing: 0.5,
-    color: '#9ca3af',
+    color: c.textFaint,
     marginBottom: 8,
   },
   pillWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 4 },
   pill: {
     borderWidth: 1,
-    borderColor: '#e5e7eb',
+    borderColor: c.border,
     borderRadius: 999,
     paddingHorizontal: 12,
     paddingVertical: 7,
   },
-  pillActive: { borderColor: '#a5b4fc', backgroundColor: '#eef2ff' },
-  pillText: { fontSize: 13, fontWeight: '500', color: '#4b5563' },
-  pillTextActive: { color: '#4338ca' },
-  hint: { fontSize: 11, color: '#9ca3af', marginTop: 4 },
+  pillActive: { borderColor: c.accentBorder, backgroundColor: c.accentSoft },
+  pillText: { fontSize: 13, fontWeight: '500', color: c.textTertiary },
+  pillTextActive: { color: c.accentText },
+  hint: { fontSize: 11, color: c.textFaint, marginTop: 4 },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginTop: 18,
     borderTopWidth: 1,
-    borderTopColor: '#f3f4f6',
+    borderTopColor: c.border,
     paddingTop: 14,
   },
-  switchLabel: { fontSize: 14, fontWeight: '500', color: '#374151' },
-});
+  switchLabel: { fontSize: 14, fontWeight: '500', color: c.textSecondary },
+}));

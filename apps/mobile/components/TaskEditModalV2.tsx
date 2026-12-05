@@ -136,6 +136,7 @@ import {
   shouldDismiss,
 } from "@/lib/sheet-motion";
 import { ProjectIcon } from '@/components/ProjectIcon';
+import { makeStyles, useColors, useLift } from "@/lib/use-theme";
 
 // ─── Constants ──────────────────────────────────────────────
 
@@ -182,7 +183,11 @@ const PRIORITY_STRIPE_COLORS: Record<TaskPriority, string> = {
   p4: "transparent",
 };
 
-/** Fallback identity for a task with no project: the app's own accent. */
+/**
+ * Fallback identity for a task with no project: the app's own accent. It
+ * stands in for a project's colour, so it is treated as data like one (drawn
+ * raw on the cover, lifted as text), not read from the theme.
+ */
 const NO_PROJECT_COLOR = "#6366f1";
 
 export const ESTIMATE_BUCKETS = [30, 60, 120, 240, 480, 960];
@@ -375,6 +380,7 @@ const CoverArt = React.memo(function CoverArt({
   project: Project | null;
 }) {
   const base = project?.color ?? NO_PROJECT_COLOR;
+  const styles = useStyles();
   const bands = coverBands(base);
   const blobs = coverBlobs(project?.id ?? null);
   return (
@@ -411,7 +417,8 @@ const CoverArt = React.memo(function CoverArt({
       {project?.icon ? (
         <View style={styles.coverMark} pointerEvents="none">
           {/* A drawn icon has no colours of its own, so on the cover it takes
-              white — the same treatment the pill beside it gets. */}
+              white — the same treatment the pill beside it gets. The cover is
+              the project's colour in both schemes, so this stays white. */}
           <ProjectIcon icon={project.icon} size={62} color="#ffffff" />
         </View>
       ) : null}
@@ -437,11 +444,14 @@ function TaskCover({
   /** The save dot, undo and menu, laid over the banner's top row. */
   children: React.ReactNode;
 }) {
+  const styles = useStyles();
   // Urgent and High wear their own colour; Medium and Low wear the pill the
   // project name wears, with the rank's colour as a dot. Those two sit on the
   // project's colour, which can be anything — a solid slate or grey chip
   // vanishes into half the palette.
   const loudPriority = priority === "p1" || priority === "p2";
+  // The priority colours here are drawn raw, not lifted: they sit on the
+  // cover, which is the project's colour in both schemes.
 
   return (
     <View style={styles.cover}>
@@ -532,6 +542,7 @@ function MetaFieldImpl({
   muted?: boolean;
   onPress: () => void;
 }) {
+  const styles = useStyles();
   return (
     <View style={styles.metaField}>
       <Text style={styles.sectionLabel}>{label}</Text>
@@ -585,6 +596,7 @@ export function PickerSheet({
   onClosed,
   ...body
 }: PickerSheetProps) {
+  const styles = useStyles();
   return (
     <BottomSheet
       visible={visible}
@@ -605,6 +617,8 @@ function PickerBody({
   accentByKey,
   header,
 }: Omit<PickerSheetProps, "visible" | "onClose" | "onClosed">) {
+  const styles = useStyles();
+  const c = useColors();
   return (
     <>
       <Text style={styles.pickerTitle}>{title}</Text>
@@ -621,7 +635,8 @@ function PickerBody({
               style={[
                 styles.pickerDot,
                 {
-                  backgroundColor: accentByKey?.(opt.key) ?? "#6366f1",
+                  // Callers lift a chosen colour (a priority's) themselves.
+                  backgroundColor: accentByKey?.(opt.key) ?? c.accent,
                 },
               ]}
             />
@@ -643,12 +658,15 @@ function PickerBody({
  * edit is in hand and not on the server. Rendering them identically also means
  * the debounce elapsing doesn't cause a second, meaningless flicker.
  */
-const SAVE_STATUS_COPY: Record<SaveStatus, { label: string; color: string }> = {
-  idle: { label: "Auto-saves", color: "#9ca3af" },
-  pending: { label: "Saving…", color: "#f59e0b" },
-  saving: { label: "Saving…", color: "#f59e0b" },
-  saved: { label: "Saved", color: "#16a34a" },
-  error: { label: "Save failed", color: "#ef4444" },
+const SAVE_STATUS_COPY: Record<
+  SaveStatus,
+  { label: string; tone: "textFaint" | "star" | "success" | "danger" }
+> = {
+  idle: { label: "Auto-saves", tone: "textFaint" },
+  pending: { label: "Saving…", tone: "star" },
+  saving: { label: "Saving…", tone: "star" },
+  saved: { label: "Saved", tone: "success" },
+  error: { label: "Save failed", tone: "danger" },
 };
 
 function SaveStatusDot({
@@ -660,8 +678,11 @@ function SaveStatusDot({
    *  rather than white, so the dot goes white and the caption near-white. */
   onCover?: boolean;
 }) {
-  const { label, color: statusColor } = SAVE_STATUS_COPY[status];
-  const color = onCover ? "#fff" : statusColor;
+  const styles = useStyles();
+  const c = useColors();
+  const { label, tone } = SAVE_STATUS_COPY[status];
+  // White on the cover in both schemes: the cover is the project's colour.
+  const color = onCover ? "#fff" : c[tone];
   const inFlight = status === "pending" || status === "saving";
 
   // Pulse while there's unsaved work. The colour change alone is a single
@@ -739,6 +760,9 @@ function DayCell({
   onPickDate: (date: string) => void;
   dense?: boolean;
 }) {
+  const styles = useStyles();
+  const c = useColors();
+  const lift = useLift();
   const isWeekend = weekday === 0 || weekday === 6;
   const isPast = date < todayStr;
   const isToday = date === todayStr;
@@ -746,7 +770,9 @@ function DayCell({
   const numLabel = parseInt(date.split("-")[2], 10);
   const dots = (busyByDate.get(date)?.items ?? []).slice(0, dense ? 4 : 8);
 
-  let bg = "#f9fafb";
+  // The indigo washes below are translucent indigo-500 over the sheet. They
+  // read as a tint on both the light and the dark sheet, so they stay literal.
+  let bg = c.surfaceMuted;
   let borderColor: string = "transparent";
   if (isWeekend) bg = "rgba(99,102,241,0.035)";
   // Weekends already carry a 0.035 indigo wash, so the runway needs real
@@ -756,13 +782,15 @@ function DayCell({
     // Today used to be a plain white cell — quieter than every neighbour.
     // It anchors the span now, so it gets its own outline.
     bg = "rgba(99,102,241,0.10)";
+    // indigo-400: between `accentBorder` and `accent` in both schemes, which
+    // is the weight this outline needs. No token sits there.
     borderColor = "#818cf8";
   }
   if (isActive) {
-    bg = "#eef2ff";
-    borderColor = "#6366f1";
+    bg = c.accentSoft;
+    borderColor = c.accent;
   }
-  if (isPast) bg = "#f9fafb";
+  if (isPast) bg = c.surfaceMuted;
 
   return (
     <Pressable
@@ -777,11 +805,11 @@ function DayCell({
       ]}
     >
       {isToday && <View style={styles.todayDot} />}
-      <Text style={[styles.cellNum, isActive && { color: "#4338ca" }]}>
+      <Text style={[styles.cellNum, isActive && { color: c.accentText }]}>
         {numLabel}
       </Text>
       {!dense && (isToday || isActive) && (
-        <Text style={[styles.cellSub, isActive && { color: "#6366f1" }]}>
+        <Text style={[styles.cellSub, isActive && { color: c.accent }]}>
           {isActive ? "selected" : "today"}
         </Text>
       )}
@@ -793,7 +821,7 @@ function DayCell({
               <View key={item.id} style={[styles.dotEvent, { width: w }]} />
             );
           }
-          const color = PRIORITY_COLORS[item.priority ?? "p3"];
+          const color = lift(PRIORITY_COLORS[item.priority ?? "p3"]);
           return (
             <View
               key={item.id}
@@ -896,6 +924,7 @@ function SpanWaveRun({
   rowHeight: number;
   progress: Animated.Value;
 }) {
+  const styles = useStyles();
   const translateX = progress.interpolate({
     inputRange: [0, 1],
     outputRange: [0, wave.totalWidth + wave.bandWidth],
@@ -920,6 +949,8 @@ function SpanWaveRun({
             },
           ]}
         >
+          {/* Translucent indigo-500, which tints the light and the dark
+              sheet alike, so it is not a theme token. */}
           {WAVE_STRIPS.map((alpha, i) => (
             <View
               key={i}
@@ -959,6 +990,7 @@ function ScheduleCalendarImpl({
    */
   onRangeChange?: (startDate: string, endDate: string) => void;
 }) {
+  const styles = useStyles();
   // View modes:
   //   "strip"  — the compact 1- or 2-week horizontal glance (default)
   //   "month"  — a full navigable month grid for reaching any date
@@ -1333,6 +1365,7 @@ export function ScheduledTimeField({
   onChange: (t: string | null) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const styles = useStyles();
 
   return (
     // A chip in the row under the calendar, sized like the ones beside it. It
@@ -1396,6 +1429,7 @@ function TimeSheetBody({
   onChange: (t: string | null) => void;
   onDone: () => void;
 }) {
+  const styles = useStyles();
   const anchorSlot =
     value && TIME_SLOTS.includes(value) ? value : nearestHourSlot(new Date());
   const anchorIdx = TIME_SLOTS.indexOf(anchorSlot);
@@ -1479,6 +1513,8 @@ function TagRowImpl({
   onAdd: (tag: string) => void;
   onRemove: (tag: string) => void;
 }) {
+  const styles = useStyles();
+  const c = useColors();
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
   const inputRef = useRef<TextInput | null>(null);
@@ -1527,7 +1563,10 @@ function TagRowImpl({
             autoCapitalize="none"
             autoCorrect={false}
             placeholder="tag"
-            placeholderTextColor="#a5b4fc"
+            // Light keeps indigo-300 on the indigo chip. No dark token is a
+            // pale accent that still reads on `accentSoft`, so dark uses the
+            // ordinary placeholder grey.
+            placeholderTextColor={c.scheme === "dark" ? c.textFaint : "#a5b4fc"}
             style={styles.tagChipInput}
           />
         </View>
@@ -1579,6 +1618,8 @@ function NotesField({
   /** Why the last save refused these notes, if it did. */
   error?: string;
 }) {
+  const styles = useStyles();
+  const c = useColors();
   const [editing, setEditing] = useState(false);
   const text = value ?? "";
   const remaining = TASK_DESCRIPTION_MAX_LENGTH - text.length;
@@ -1607,7 +1648,7 @@ function NotesField({
           onFocus={() => setEditing(true)}
           onBlur={() => setEditing(false)}
           placeholder="Tap to add notes…"
-          placeholderTextColor="#9ca3af"
+          placeholderTextColor={c.textFaint}
           multiline
           style={[styles.notesInput, error ? styles.notesInputError : null]}
         />
@@ -1663,6 +1704,7 @@ function RepeatRow({
   value: string | null;
   onChange: (rule: string | null) => void;
 }) {
+  const styles = useStyles();
   return (
     <View style={styles.repeatRow}>
       {RECURRENCE_PRESETS.map((p) => {
@@ -1711,6 +1753,7 @@ function SubtaskRow({
   onOpen: () => void;
   onDelete: () => void;
 }) {
+  const styles = useStyles();
   const done = task.status === "done" || task.status === "cancelled";
   return (
     <View style={styles.subtaskRow}>
@@ -1774,6 +1817,8 @@ function SubtasksSectionImpl({
   /** Drill the sheet into a subtask's own editor. */
   onOpenSubtask: (task: Task) => void;
 }) {
+  const styles = useStyles();
+  const c = useColors();
   // Seeded from the rows the lists have already cached, so a task's subtasks
   // are on screen in the first frame instead of arriving with the fetch and
   // pushing Notes down. The seed can be short (a list caches only what its
@@ -1983,7 +2028,7 @@ function SubtasksSectionImpl({
                   setAdding(false);
                 }}
                 placeholder="Subtask title…"
-                placeholderTextColor="#9ca3af"
+                placeholderTextColor={c.textFaint}
                 style={styles.subtaskInput}
               />
             </View>
@@ -2063,6 +2108,7 @@ export default function TaskEditModalV2({
   onClose,
   onSaved,
 }: Props) {
+  const styles = useStyles();
   // Keep the latest close handler in a ref so the once-created PanResponder
   // always calls the current one.
   //
@@ -2535,6 +2581,7 @@ export default function TaskEditModalV2({
  * Every list screen keeps an editor mounted and hidden.
  */
 function KeyboardLift({ children }: { children: React.ReactNode }) {
+  const styles = useStyles();
   const keyboard = useAnimatedKeyboard({
     isStatusBarTranslucentAndroid: true,
     isNavigationBarTranslucentAndroid: true,
@@ -2618,6 +2665,9 @@ function Inner({
   /** Hand the sheet a veto over its own dismissal; null clears it. */
   registerCloseGuard: (guard: CloseGuard | null) => void;
 }) {
+  const styles = useStyles();
+  const c = useColors();
+  const lift = useLift();
   const tasksApiMemo = useMemo(() => {
     // Lazy require avoids loading TasksApi at module init.
     const { TasksApi } = require("@do-done/api-client") as typeof import("@do-done/api-client");
@@ -3002,7 +3052,9 @@ function Inner({
   // reading .color, as the row does.
   const titleCompleted =
     current.status === "done" || current.status === "cancelled";
-  const titleStatusColor = STATUS_CONFIG[current.status]?.color ?? "#94a3b8";
+  const titleStatusColor = lift(
+    STATUS_CONFIG[current.status]?.color ?? c.noProjectRing
+  );
   // Recurrence is a rare setting — keep it folded behind a one-line toggle.
   const [repeatOpen, setRepeatOpen] = useState(false);
 
@@ -3013,11 +3065,11 @@ function Inner({
     : null;
   // The project colour, darkened enough to read as text on white. A hue that
   // works as a 76px banner rarely works as 22px type on a light background.
-  const accentInk = shiftHue(
-    selectedProject?.color ?? NO_PROJECT_COLOR,
-    0,
-    0.26
-  );
+  // On dark the same colour is lifted toward white instead, which is what
+  // makes it read on the dark sheet.
+  const inkBase = selectedProject?.color ?? NO_PROJECT_COLOR;
+  const accentInk =
+    c.scheme === "dark" ? lift(inkBase) : shiftHue(inkBase, 0, 0.26);
 
   const handleProjectCreate = useCallback(
     async (name: string, color: string): Promise<Project | null> => {
@@ -3046,7 +3098,7 @@ function Inner({
       <View
         style={[
           styles.priorityStripe,
-          { backgroundColor: PRIORITY_STRIPE_COLORS[current.priority] },
+          { backgroundColor: lift(PRIORITY_STRIPE_COLORS[current.priority]) },
         ]}
       />
       <TaskCover
@@ -3150,8 +3202,8 @@ function Inner({
               style={[
                 styles.titleCheckbox,
                 {
-                  borderColor: titleCompleted ? "#d4d4d4" : titleStatusColor,
-                  backgroundColor: titleCompleted ? "#d4d4d4" : "transparent",
+                  borderColor: titleCompleted ? c.borderStrong : titleStatusColor,
+                  backgroundColor: titleCompleted ? c.borderStrong : "transparent",
                 },
               ]}
             >
@@ -3164,7 +3216,7 @@ function Inner({
               onChangeText={handleTitleChange}
               onBlur={handleTitleBlur}
               placeholder="Task title…"
-              placeholderTextColor="#9ca3af"
+              placeholderTextColor={c.textFaint}
               // A long title has to be readable in full, so the box grows with
               // the text instead of scrolling it sideways past the edge. Return
               // still closes the keyboard — the wrap is visual, not a newline.
@@ -3229,14 +3281,14 @@ function Inner({
           <MetaField
             label="Estimate"
             value={estimateLabel(current.duration_minutes)}
-            dotColor={current.duration_minutes ? "#6366f1" : "#d1d5db"}
+            dotColor={current.duration_minutes ? c.accent : c.borderStrong}
             muted={!current.duration_minutes}
             onPress={openEstimatePicker}
           />
           <MetaField
             label="Status"
             value={STATUS_CONFIG[current.status].label}
-            dotColor={STATUS_CONFIG[current.status].color}
+            dotColor={lift(STATUS_CONFIG[current.status].color)}
             onPress={openStatusPicker}
           />
         </Reanimated.View>
@@ -3291,7 +3343,7 @@ function Inner({
             setPriPickerOpen(false);
           }}
           onClose={() => setPriPickerOpen(false)}
-          accentByKey={(key) => PRIORITY_COLORS[key as TaskPriority]}
+          accentByKey={(key) => lift(PRIORITY_COLORS[key as TaskPriority])}
         />
         <PickerSheet
           visible={estPickerOpen}
@@ -3321,7 +3373,7 @@ function Inner({
             );
             setEstPickerOpen(false);
           }}
-          accentByKey={(key) => (key === "none" ? "#d1d5db" : "#6366f1")}
+          accentByKey={(key) => (key === "none" ? c.borderStrong : c.accent)}
           onClose={() => setEstPickerOpen(false)}
         />
 
@@ -3335,7 +3387,7 @@ function Inner({
             setStatusPickerOpen(false);
           }}
           onClose={() => setStatusPickerOpen(false)}
-          accentByKey={(key) => STATUS_CONFIG[key as TaskStatus].color}
+          accentByKey={(key) => lift(STATUS_CONFIG[key as TaskStatus].color)}
         />
 
         <ProjectPickerSheet
@@ -3452,6 +3504,7 @@ function TaskMenuSheet({
   onClose: () => void;
   onDelete: () => void;
 }) {
+  const styles = useStyles();
   // The confirmation is an Alert. On iOS it waits for this sheet to finish
   // leaving, for the same reason ListActionsMenu's rows do.
   const { runAfterDismiss, onDismiss } = useRunAfterDismiss();
@@ -3480,7 +3533,7 @@ function TaskMenuSheet({
 
 // ─── Styles ─────────────────────────────────────────────────
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   // Absolute rather than `flex: 1`: in a `Modal` (iOS) either fills the
   // window, but in the root overlay (Android) the sheet is a sibling of the
   // navigator and has to sit over it.
@@ -3495,8 +3548,10 @@ const styles = StyleSheet.create({
   backdrop: {
     ...StyleSheet.absoluteFillObject,
     // Opaque: the dimming is `backdropOpacity`, driven off the sheet's own
-    // position. Leaving the alpha here too would multiply the two.
-    backgroundColor: "#111827",
+    // position. Leaving the alpha here too would multiply the two. So this
+    // is not the `scrim` token, which carries its own alpha. Light keeps
+    // gray-900, which at that opacity is the light scrim; dark uses black.
+    backgroundColor: c.backdrop,
   },
   // Kept in step with SHEET_HEIGHT_RATIO, which is what the slide is measured
   // against — a sheet taller than its travel never fully leaves the screen.
@@ -3504,7 +3559,7 @@ const styles = StyleSheet.create({
   keyboardLift: { flex: 1 },
   sheet: {
     flex: 1,
-    backgroundColor: "#fff",
+    backgroundColor: c.surfaceRaised,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     overflow: "hidden",
@@ -3514,9 +3569,9 @@ const styles = StyleSheet.create({
     width: 40,
     height: 5,
     borderRadius: 3,
-    backgroundColor: "#d1d5db",
+    backgroundColor: c.borderStrong,
   },
-  sheetContent: { flex: 1, backgroundColor: "#fff" },
+  sheetContent: { flex: 1, backgroundColor: c.surfaceRaised },
   drillLayer: { flex: 1 },
 
   menuBtn: {
@@ -3531,13 +3586,15 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    backgroundColor: "#f9fafb",
+    backgroundColor: c.surfaceMuted,
     borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 12,
   },
-  projectFieldChevron: { fontSize: 12, color: "#9ca3af" },
+  projectFieldChevron: { fontSize: 12, color: c.textFaint },
   // ── Project banner ────────────────────────────────────
+  // The cover is drawn in the project's own colour in both schemes, so the
+  // white text and the black and white washes on it stay literal.
   priorityStripe: { height: 4, width: "100%" },
   // `space-between` with both rows in flow, rather than an absolute top row
   // over a bottom-aligned one: at 84px those two overlapped, and the save
@@ -3648,10 +3705,10 @@ const styles = StyleSheet.create({
   // Equal halves, so neither field's width tells you anything about the value
   // inside it.
   metaField: { flex: 1, gap: 6 },
-  metaFieldValueMuted: { color: "#9ca3af", fontWeight: "500" },
+  metaFieldValueMuted: { color: c.textFaint, fontWeight: "500" },
 
   menuRow: { paddingVertical: 12, paddingHorizontal: 4 },
-  menuRowDestructive: { fontSize: 15, fontWeight: "600", color: "#dc2626" },
+  menuRowDestructive: { fontSize: 15, fontWeight: "600", color: c.danger },
 
   statusRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   statusDot: { width: 7, height: 7, borderRadius: 3.5 },
@@ -3676,17 +3733,17 @@ const styles = StyleSheet.create({
     // (1.5px border + 10px padding + half the 15px line).
     marginTop: 10,
   },
-  titleCheckMark: { color: "#fff", fontSize: 13, fontWeight: "700" },
+  titleCheckMark: { color: c.onAccent, fontSize: 13, fontWeight: "700" },
   titleInputFlex: { flex: 1 },
   titleInput: {
     borderWidth: 1.5,
-    borderColor: "#6366f1",
+    borderColor: c.accent,
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 15,
-    color: "#111827",
-    backgroundColor: "#fff",
+    color: c.text,
+    backgroundColor: c.surface,
     // Multiline, so height follows the text: one line looks exactly as it did
     // (minHeight), and it grows to roughly five lines before the box itself
     // starts scrolling rather than eating the rest of the sheet.
@@ -3706,7 +3763,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 2,
-    backgroundColor: "#eef2ff",
+    backgroundColor: c.accentSoft,
     borderRadius: 5,
     paddingLeft: 8,
     paddingRight: 4,
@@ -3718,7 +3775,7 @@ const styles = StyleSheet.create({
   tagChipLabel: {
     fontSize: 11,
     fontWeight: "700",
-    color: "#4338ca",
+    color: c.accentText,
   },
   tagChipRemove: {
     width: 16,
@@ -3729,7 +3786,7 @@ const styles = StyleSheet.create({
   },
   tagChipRemoveText: {
     fontSize: 14,
-    color: "#6366f1",
+    color: c.accent,
     fontWeight: "600",
     lineHeight: 14,
   },
@@ -3737,13 +3794,13 @@ const styles = StyleSheet.create({
     minWidth: 50,
     fontSize: 11,
     fontWeight: "700",
-    color: "#4338ca",
+    color: c.accentText,
     padding: 0,
   },
   tagAddChip: {
     borderWidth: 1,
     borderStyle: "dashed",
-    borderColor: "#d1d5db",
+    borderColor: c.borderStrong,
     borderRadius: 5,
     paddingHorizontal: 8,
     paddingVertical: 3,
@@ -3751,7 +3808,7 @@ const styles = StyleSheet.create({
   tagAddChipText: {
     fontSize: 11,
     fontWeight: "600",
-    color: "#9ca3af",
+    color: c.textFaint,
   },
 
   rowHead: {
@@ -3764,29 +3821,29 @@ const styles = StyleSheet.create({
   sectionLabel: {
     fontSize: 10,
     fontWeight: "700",
-    color: "#9ca3af",
+    color: c.textFaint,
     textTransform: "uppercase",
     letterSpacing: 1,
   },
   sectionValue: {
     fontSize: 13,
     fontWeight: "700",
-    color: "#111827",
+    color: c.text,
   },
   sectionValueHint: {
     fontSize: 12,
     fontWeight: "500",
-    color: "#9ca3af",
+    color: c.textFaint,
   },
   sectionValueTime: {
     fontSize: 12,
     fontWeight: "700",
-    color: "#4338ca",
+    color: c.accentText,
   },
 
 
   subtaskCard: {
-    backgroundColor: "#f9fafb",
+    backgroundColor: c.surfaceMuted,
     borderRadius: 12,
     paddingHorizontal: 8,
     paddingVertical: 6,
@@ -3803,23 +3860,23 @@ const styles = StyleSheet.create({
     height: 20,
     borderRadius: 6,
     borderWidth: 1.5,
-    borderColor: "#d1d5db",
+    borderColor: c.borderStrong,
     alignItems: "center",
     justifyContent: "center",
   },
   subtaskCheckDone: {
-    backgroundColor: "#6366f1",
-    borderColor: "#6366f1",
+    backgroundColor: c.accentFill,
+    borderColor: c.accentFill,
   },
   subtaskCheckGhost: { borderStyle: "dashed" },
-  subtaskCheckMark: { color: "#fff", fontSize: 11, fontWeight: "700" },
+  subtaskCheckMark: { color: c.onAccent, fontSize: 11, fontWeight: "700" },
   subtaskTitle: {
     flex: 1,
     fontSize: 14,
-    color: "#111827",
+    color: c.text,
   },
   subtaskTitleDone: {
-    color: "#9ca3af",
+    color: c.textFaint,
     textDecorationLine: "line-through",
   },
   subtaskDelete: {
@@ -3830,8 +3887,8 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   subtaskTitleBtn: { flex: 1 },
-  subtaskChevron: { fontSize: 18, color: "#c7cdd6", lineHeight: 18 },
-  subtaskDeleteText: { fontSize: 16, color: "#9ca3af", lineHeight: 18 },
+  subtaskChevron: { fontSize: 18, color: c.borderStrong, lineHeight: 18 },
+  subtaskDeleteText: { fontSize: 16, color: c.textFaint, lineHeight: 18 },
   parentCrumb: {
     flexDirection: "row",
     alignItems: "center",
@@ -3839,17 +3896,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingTop: 10,
   },
-  parentCrumbArrow: { fontSize: 15, color: "#6366f1", fontWeight: "700" },
+  parentCrumbArrow: { fontSize: 15, color: c.accent, fontWeight: "700" },
   parentCrumbText: {
     flexShrink: 1,
     fontSize: 13,
-    color: "#6366f1",
+    color: c.accent,
     fontWeight: "600",
   },
   subtaskInput: {
     flex: 1,
     fontSize: 14,
-    color: "#111827",
+    color: c.text,
     padding: 0,
   },
   subtaskAddRow: {
@@ -3859,8 +3916,8 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 6,
   },
-  subtaskAddPlus: { fontSize: 12, color: "#9ca3af", lineHeight: 13 },
-  subtaskAddText: { fontSize: 13, fontWeight: "600", color: "#6b7280" },
+  subtaskAddPlus: { fontSize: 12, color: c.textFaint, lineHeight: 13 },
+  subtaskAddText: { fontSize: 13, fontWeight: "600", color: c.textMuted },
 
   calHeader: { flexDirection: "row", gap: 3, marginBottom: 4 },
   colHead: {
@@ -3868,12 +3925,12 @@ const styles = StyleSheet.create({
     textAlign: "center",
     fontSize: 9,
     fontWeight: "700",
-    color: "#9ca3af",
+    color: c.textFaint,
     textTransform: "uppercase",
     letterSpacing: 0.6,
     paddingBottom: 4,
   },
-  colHeadWeekend: { color: "#6b7280" },
+  colHeadWeekend: { color: c.textMuted },
 
   monthNav: {
     flexDirection: "row",
@@ -3888,13 +3945,13 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#f3f4f6",
+    backgroundColor: c.fill,
   },
-  monthNavArrow: { fontSize: 20, color: "#4338ca", lineHeight: 22, fontWeight: "700" },
+  monthNavArrow: { fontSize: 20, color: c.accentText, lineHeight: 22, fontWeight: "700" },
   monthTitle: {
     fontSize: 14,
     fontWeight: "700",
-    color: "#111827",
+    color: c.text,
   },
 
   calGrid: {
@@ -3927,7 +3984,7 @@ const styles = StyleSheet.create({
     width: 3,
     height: 3,
     borderRadius: 1.5,
-    backgroundColor: "#6366f1",
+    backgroundColor: c.accent,
   },
   // Clips one row's window onto the span the band travels along.
   waveClip: {
@@ -3943,8 +4000,8 @@ const styles = StyleSheet.create({
     bottom: 0,
     flexDirection: "row",
   },
-  cellNum: { fontSize: 13, fontWeight: "600", color: "#111827", lineHeight: 14 },
-  cellSub: { fontSize: 8, color: "#9ca3af", marginTop: 1, lineHeight: 9 },
+  cellNum: { fontSize: 13, fontWeight: "600", color: c.text, lineHeight: 14 },
+  cellSub: { fontSize: 8, color: c.textFaint, marginTop: 1, lineHeight: 9 },
   dotsRow: {
     marginTop: "auto",
     flexDirection: "row",
@@ -3961,7 +4018,7 @@ const styles = StyleSheet.create({
     height: 4,
     borderRadius: 2,
     borderWidth: 1.25,
-    borderColor: "#94a3b8",
+    borderColor: c.textFaint,
     backgroundColor: "transparent",
   },
 
@@ -3973,21 +4030,21 @@ const styles = StyleSheet.create({
   },
   expandChip: {
     flexBasis: "100%",
-    backgroundColor: "#eef2ff",
+    backgroundColor: c.accentSoft,
     borderRadius: 7,
     paddingVertical: 7,
     alignItems: "center",
   },
-  expandChipText: { color: "#4338ca", fontSize: 12, fontWeight: "600" },
+  expandChipText: { color: c.accentText, fontSize: 12, fontWeight: "600" },
   monthChip: {
     flex: 1,
-    backgroundColor: "#eef2ff",
+    backgroundColor: c.accentSoft,
     borderRadius: 7,
     paddingVertical: 7,
     alignItems: "center",
     justifyContent: "center",
   },
-  monthChipText: { color: "#4338ca", fontSize: 11, fontWeight: "700" },
+  monthChipText: { color: c.accentText, fontSize: 11, fontWeight: "700" },
 
   // Sits inside the calendar's action row, so it is a flex child of it rather
   // than a row of its own.
@@ -4003,28 +4060,28 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 5,
-    backgroundColor: "#f9fafb",
+    backgroundColor: c.surfaceMuted,
     borderRadius: 7,
     paddingHorizontal: 8,
     paddingVertical: 7,
   },
-  timeFieldActive: { backgroundColor: "#eef2ff" },
+  timeFieldActive: { backgroundColor: c.accentSoft },
   timeFieldIcon: { fontSize: 11 },
   timeFieldText: {
     fontSize: 11,
     fontWeight: "700",
-    color: "#4338ca",
+    color: c.accentText,
   },
-  timeFieldTextMuted: { color: "#6b7280", fontWeight: "500" },
+  timeFieldTextMuted: { color: c.textMuted, fontWeight: "500" },
   timeClearBtn: {
     width: 22,
     height: 22,
     borderRadius: 7,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#f3f4f6",
+    backgroundColor: c.fill,
   },
-  timeClearBtnText: { fontSize: 15, color: "#6b7280", lineHeight: 17 },
+  timeClearBtnText: { fontSize: 15, color: c.textTertiary, lineHeight: 17 },
 
   timeSlotRow: {
     height: 42, // TIME_SLOT_ROW_H — keep in sync so scroll centering lands
@@ -4034,14 +4091,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     borderRadius: 10,
   },
-  timeSlotRowAnchor: { backgroundColor: "#eef2ff" },
-  timeSlotRowSelected: { backgroundColor: "#6366f1" },
-  timeSlotText: { fontSize: 14, fontWeight: "500", color: "#374151" },
-  timeSlotTextSelected: { color: "#fff", fontWeight: "700" },
+  timeSlotRowAnchor: { backgroundColor: c.accentSoft },
+  timeSlotRowSelected: { backgroundColor: c.accentFill },
+  timeSlotText: { fontSize: 14, fontWeight: "500", color: c.textSecondary },
+  timeSlotTextSelected: { color: c.onAccent, fontWeight: "700" },
   timeSlotNow: {
     fontSize: 9,
     fontWeight: "700",
-    color: "#6366f1",
+    color: c.accent,
     letterSpacing: 1,
   },
   timeSheetClear: {
@@ -4050,7 +4107,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderRadius: 8,
   },
-  timeSheetClearText: { fontSize: 13, fontWeight: "600", color: "#dc2626" },
+  timeSheetClearText: { fontSize: 13, fontWeight: "600", color: c.danger },
 
   repeatToggle: {
     flexDirection: "row",
@@ -4059,38 +4116,38 @@ const styles = StyleSheet.create({
     alignSelf: "flex-start",
     paddingVertical: 4,
   },
-  repeatToggleText: { fontSize: 12, fontWeight: "600", color: "#9ca3af" },
-  repeatToggleChevron: { fontSize: 11, color: "#9ca3af" },
+  repeatToggleText: { fontSize: 12, fontWeight: "600", color: c.textFaint },
+  repeatToggleChevron: { fontSize: 11, color: c.textFaint },
 
   repeatRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   repeatChip: {
-    backgroundColor: "#f9fafb",
+    backgroundColor: c.surfaceMuted,
     borderWidth: 1,
-    borderColor: "#e5e7eb",
+    borderColor: c.border,
     borderRadius: 8,
     paddingVertical: 7,
     paddingHorizontal: 12,
   },
   repeatChipActive: {
-    backgroundColor: "#eef2ff",
-    borderColor: "#c7d2fe",
+    backgroundColor: c.accentSoft,
+    borderColor: c.accentBorder,
   },
-  repeatChipText: { fontSize: 12, color: "#374151", fontWeight: "600" },
-  repeatChipTextActive: { color: "#4338ca", fontWeight: "700" },
+  repeatChipText: { fontSize: 12, color: c.textSecondary, fontWeight: "600" },
+  repeatChipTextActive: { color: c.accentText, fontWeight: "700" },
 
   projectFieldDot: { width: 12, height: 12, borderRadius: 6 },
   projectFieldText: {
     flex: 1,
     fontSize: 14,
     fontWeight: "600",
-    color: "#111827",
+    color: c.text,
   },
   // BottomSheet draws the grabber, the background and the bottom padding.
   pickerSheet: { paddingHorizontal: 16 },
   pickerTitle: {
     fontSize: 11,
     fontWeight: "700",
-    color: "#9ca3af",
+    color: c.textFaint,
     textTransform: "uppercase",
     letterSpacing: 1,
     marginBottom: 8,
@@ -4105,7 +4162,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   pickerRowSelected: {
-    backgroundColor: "#eef2ff",
+    backgroundColor: c.accentSoft,
   },
   pickerDot: {
     width: 8,
@@ -4116,7 +4173,7 @@ const styles = StyleSheet.create({
     width: 32,
     fontSize: 11,
     fontWeight: "700",
-    color: "#6b7280",
+    color: c.textMuted,
     textTransform: "uppercase",
     letterSpacing: 0.6,
   },
@@ -4124,44 +4181,44 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 14,
     fontWeight: "500",
-    color: "#111827",
+    color: c.text,
   },
   pickerCheck: {
     fontSize: 14,
     fontWeight: "700",
-    color: "#4338ca",
+    color: c.accentText,
   },
 
   notesInput: {
-    backgroundColor: "#f9fafb",
+    backgroundColor: c.surfaceMuted,
     borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontSize: 14,
-    color: "#374151",
+    color: c.textSecondary,
     minHeight: 60,
   },
   notesCounter: {
     marginTop: 4,
     textAlign: "right",
     fontSize: 11,
-    color: "#9ca3af",
+    color: c.textFaint,
   },
   notesCounterFull: {
-    color: "#d97706",
+    color: c.warning,
     fontWeight: "500",
   },
   // Tints whichever notes box is showing, so the eye lands on the field the
   // banner up top is talking about.
   notesInputError: {
     borderWidth: 1,
-    borderColor: "#fcd34d",
+    borderColor: c.warningBorder,
   },
   notesError: {
     marginTop: 4,
     fontSize: 11,
     fontWeight: "500",
-    color: "#b45309",
+    color: c.warning,
   },
   saveErrorBanner: {
     flexDirection: "row",
@@ -4170,18 +4227,18 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingHorizontal: 16,
     paddingVertical: 8,
-    backgroundColor: "#fffbeb",
+    backgroundColor: c.warningSoft,
     borderBottomWidth: 1,
-    borderBottomColor: "#fde68a",
+    borderBottomColor: c.warningBorder,
   },
   saveErrorText: {
     flex: 1,
     fontSize: 12,
-    color: "#92400e",
+    color: c.warningStrong,
   },
   saveErrorRetry: {
     borderWidth: 1,
-    borderColor: "#fcd34d",
+    borderColor: c.warningBorder,
     borderRadius: 6,
     paddingHorizontal: 8,
     paddingVertical: 2,
@@ -4189,12 +4246,12 @@ const styles = StyleSheet.create({
   saveErrorRetryText: {
     fontSize: 11,
     fontWeight: "600",
-    color: "#92400e",
+    color: c.warningStrong,
   },
   // Same box as notesInput for the read view — the font lives on the Text
   // inside it, since a View can't carry text styles.
   notesBox: {
-    backgroundColor: "#f9fafb",
+    backgroundColor: c.surfaceMuted,
     borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 12,
@@ -4202,7 +4259,7 @@ const styles = StyleSheet.create({
   },
   notesText: {
     fontSize: 14,
-    color: "#374151",
+    color: c.textSecondary,
   },
 
   bottomBar: {
@@ -4213,7 +4270,8 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     paddingBottom: 22,
     borderTopWidth: 1,
-    borderTopColor: "#f3f4f6",
+    // `fill`, not `border`: this divider is lighter than a card edge.
+    borderTopColor: c.fill,
   },
   closeBarBtn: {
     flex: 1,
@@ -4222,8 +4280,8 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: "#e5e7eb",
-    backgroundColor: "#fff",
+    borderColor: c.border,
+    backgroundColor: c.surfaceRaised,
   },
-  closeBarBtnLabel: { fontSize: 15, fontWeight: "700", color: "#4b5563" },
-});
+  closeBarBtnLabel: { fontSize: 15, fontWeight: "700", color: c.textTertiary },
+}));

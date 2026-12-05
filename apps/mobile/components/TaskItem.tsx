@@ -61,6 +61,7 @@ import { CompletionSpark } from './CompletionSpark';
 import { StruckText } from './StruckText';
 import { useUndoToast } from './UndoToast';
 import { ProjectIcon } from '@/components/ProjectIcon';
+import { makeStyles, useColors, useLift } from '@/lib/use-theme';
 
 export type Task = SharedTask;
 
@@ -91,11 +92,6 @@ const GUTTER_STYLE = {
   p3: { color: PRIORITY_CONFIG.p3.color, size: 6, dot: false },
 } as const;
 
-/** The ring for a task with no project: chosen, not a missing value. */
-const NO_PROJECT_COLOR = '#94a3b8';
-
-/** Struck-out title, and the rule drawn through it — one colour, named once. */
-const TITLE_DONE_COLOR = '#9ca3af';
 
 interface TaskItemProps {
   task: Task;
@@ -213,6 +209,9 @@ function TaskItem({
   arriving = false,
   departing = false,
 }: TaskItemProps) {
+  const styles = useStyles();
+  const c = useColors();
+  const lift = useLift();
   // Optimistic, because the list deliberately holds the row for the length of
   // the completion animation — the cache still says "not done" while the row is
   // busy showing that it is.
@@ -304,7 +303,9 @@ function TaskItem({
   const project = task.project_id
     ? (projects ?? []).find((p) => p.id === task.project_id) ?? null
     : null;
-  const ringColor = project?.color ?? NO_PROJECT_COLOR;
+  // On a dark surface the project's colour is lifted toward white, never
+  // replaced, so Home is still the green the user picked.
+  const ringColor = project?.color ? lift(project.color) : c.noProjectRing;
 
   // Subtask reference: resolve the parent so the row reads "↳ parent" and is
   // recognisable as a subtask wherever it appears in a list.
@@ -552,7 +553,7 @@ function TaskItem({
       <Ionicons
         name={completed ? 'arrow-undo' : 'checkmark-sharp'}
         size={22}
-        color="#fff"
+        color={c.onAccent}
       />
       <Text style={styles.swipeActionText}>{completed ? 'Reopen' : 'Done'}</Text>
     </View>
@@ -675,7 +676,7 @@ function TaskItem({
         {gutter ? (
           <View
             style={{
-              backgroundColor: GUTTER_STYLE[gutter].color,
+              backgroundColor: lift(GUTTER_STYLE[gutter].color),
               height: GUTTER_STYLE[gutter].size,
               width: GUTTER_STYLE[gutter].dot ? 7 : 3,
               borderRadius: GUTTER_STYLE[gutter].dot ? 4 : 2,
@@ -705,8 +706,8 @@ function TaskItem({
             selectionActive
               ? {
                   borderRadius: 6,
-                  borderColor: selected ? '#6366f1' : '#cbd5e1',
-                  backgroundColor: selected ? '#6366f1' : 'transparent',
+                  borderColor: selected ? c.accentFill : c.borderStrong,
+                  backgroundColor: selected ? c.accentFill : 'transparent',
                 }
               : {
                   borderColor: ringColor,
@@ -744,7 +745,7 @@ function TaskItem({
       <View style={styles.content}>
         {isSubtask ? (
           <View style={styles.subtaskRef}>
-            <Ionicons name="return-down-forward" size={12} color="#9ca3af" />
+            <Ionicons name="return-down-forward" size={12} color={c.textFaint} />
             <Text style={styles.subtaskRefText} numberOfLines={1}>
               {parentTitle ?? 'Subtask'}
             </Text>
@@ -752,14 +753,14 @@ function TaskItem({
         ) : null}
         <View style={styles.titleRow}>
           {focused && !completed ? (
-            <Ionicons name="star" size={13} color="#f59e0b" />
+            <Ionicons name="star" size={13} color={c.star} />
           ) : null}
           {/* The strike-through is drawn rather than switched on — see
               `StruckText` for why mobile has to draw the rule itself. */}
           <StruckText
             text={task.title}
             struck={completed}
-            strikeColor={TITLE_DONE_COLOR}
+            strikeColor={c.textFaint}
             style={[
               styles.title,
               // Being late is said in weight as well as in the gutter, so it
@@ -827,6 +828,8 @@ function SwipeActionButton({
   label: string;
   onPress: () => void;
 }) {
+  const styles = useStyles();
+  const c = useColors();
   return (
     <BaseButton
       style={[styles.swipeAction, style]}
@@ -837,13 +840,13 @@ function SwipeActionButton({
       disallowInterruption
       rippleColor="rgba(255,255,255,0.28)"
     >
-      <Ionicons name={icon} size={20} color="#fff" />
+      <Ionicons name={icon} size={20} color={c.onAccent} />
       <Text style={styles.swipeActionText}>{label}</Text>
     </BaseButton>
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   // Crops the row as the completion collapse clamps its height; without this
   // the content just overlaps the row below instead of appearing to leave.
   // Applied only while collapsing — see `CompletionExit.collapsing`.
@@ -856,15 +859,15 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
     paddingLeft: 8,
     paddingRight: 16,
-    backgroundColor: '#fff',
+    backgroundColor: c.surface,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#e5e7eb',
+    borderBottomColor: c.border,
   },
-  pressed: { backgroundColor: '#f9fafb' },
-  selectedRow: { backgroundColor: '#eef2ff' },
+  pressed: { backgroundColor: c.surfaceMuted },
+  selectedRow: { backgroundColor: c.accentSoft },
   // Held to a tint: the row still has to be readable while it is condemned,
-  // because reading it is what the hold is for. red-50.
-  deletingRow: { backgroundColor: '#fef2f2' },
+  // because reading it is what the hold is for. red-50 in light.
+  deletingRow: { backgroundColor: c.dangerSoft },
   swipeAction: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -872,28 +875,29 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   swipeActionText: {
-    color: '#fff',
+    color: c.onAccent,
     fontSize: 12,
     fontWeight: '700',
   },
   swipeLeftAction: {
     width: 96,
-    backgroundColor: '#16a34a',
+    backgroundColor: c.successFill,
   },
   swipeRightActions: {
     flexDirection: 'row',
   },
   swipeTodayAction: {
     width: 80,
-    backgroundColor: '#6366f1',
+    backgroundColor: c.accentFill,
   },
   swipeTomorrowAction: {
     width: 92,
+    // amber-500 in both schemes: the tile is a saturated fill, not text.
     backgroundColor: '#f59e0b',
   },
   swipeDeleteAction: {
     width: 80,
-    backgroundColor: '#dc2626',
+    backgroundColor: c.dangerFill,
   },
   gutter: {
     width: 10,
@@ -930,7 +934,7 @@ const styles = StyleSheet.create({
   // Both are centred in the same 22px circle and only one is ever visible, so
   // the check is taken out of flow rather than laid out beside the emoji.
   ringCheck: { position: 'absolute' },
-  check: { color: '#fff', fontSize: 13, fontWeight: '700' },
+  check: { color: c.onAccent, fontSize: 13, fontWeight: '700' },
   content: {
     flex: 1,
     flexDirection: 'column',
@@ -944,7 +948,7 @@ const styles = StyleSheet.create({
   },
   subtaskRefText: {
     fontSize: 12,
-    color: '#9ca3af',
+    color: c.textFaint,
     fontWeight: '500',
     flexShrink: 1,
   },
@@ -961,20 +965,21 @@ const styles = StyleSheet.create({
   // being a bare Text directly inside `titleRow`; every row without a second
   // element in that row — i.e. every row without a ★ — rendered no title at
   // all, on every screen.)
-  title: { fontSize: 15, lineHeight: 20, color: '#111827' },
+  title: { fontSize: 15, lineHeight: 20, color: c.text },
   titleOverdue: { fontWeight: '600' },
   // No `textDecorationLine` — the rule is drawn by `StruckText` so it can be
   // animated, which the platform's own decoration cannot be.
-  titleDone: { color: TITLE_DONE_COLOR },
-  // neutral-500, not the neutral-400 it was. This line is the only place the
-  // project, the estimate and the schedule are stated on a phone row, and 400
-  // on white is about 2.5:1 — fine for decoration, not for the information the
-  // row is carrying. Same lift as web's quiet row.
-  subline: { fontSize: 12, lineHeight: 16, color: '#6b7280' },
+  // The struck-out title and the rule drawn through it share one colour.
+  titleDone: { color: c.textFaint },
+  // textMuted, not the textFaint it was. This line is the only place the
+  // project, the estimate and the schedule are stated on a phone row, and
+  // gray-400 on white is about 2.5:1 — fine for decoration, not for the
+  // information the row is carrying. Same lift as web's quiet row.
+  subline: { fontSize: 12, lineHeight: 16, color: c.textMuted },
   estimate: {
     fontSize: 12,
     lineHeight: 20,
-    color: '#9ca3af',
+    color: c.textFaint,
     marginLeft: 10,
     minWidth: 32,
     textAlign: 'right',
@@ -983,4 +988,4 @@ const styles = StyleSheet.create({
   // Sentence case, matching web and every other label on the row. The status
   // was the one chip shouting, and upper-casing made the longest one
   // ("In progress") half again as wide for no added meaning.
-});
+}));

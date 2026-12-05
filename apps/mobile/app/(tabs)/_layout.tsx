@@ -7,8 +7,8 @@ import { TabBarMinimizeProvider } from '@/lib/tab-bar-minimize';
 import { useInboxTasks } from '@/lib/task-queries';
 import { useReduceMotion } from '@/lib/reduce-motion';
 import { toggleAgendaMode, toggleTasksMode, useViewMode } from '@/lib/view-mode';
+import { useColors } from '@/lib/use-theme';
 
-const TINT_COLOR = '#6366f1';
 
 /**
  * Re-tapping Lists or Projects goes back up to that tab's index.
@@ -55,6 +55,7 @@ export default function TabLayout() {
   const { data: inbox = [] } = useInboxTasks();
   const inboxCount = tasks === 'all' ? inbox.length : 0;
   const reduceMotion = useReduceMotion();
+  const c = useColors();
 
   return (
     // Wraps the navigator rather than sitting inside it, because both halves
@@ -67,7 +68,8 @@ export default function TabLayout() {
         // a plain style prop — see `components/MinimizingTabBar.tsx`.
         tabBar={(props) => <MinimizingTabBar {...props} />}
         screenOptions={{
-          tabBarActiveTintColor: TINT_COLOR,
+          tabBarActiveTintColor: c.accent,
+          tabBarInactiveTintColor: c.textMuted,
           // Each tab renders its own in-content title bar (see the `topBar` in
           // every screen), so the native navigation header would just duplicate
           // it and waste vertical space.
