@@ -1,0 +1,245 @@
+/**
+ * A timed task on the Agenda timeline.
+ *
+ * Tap opens the task editor. Hold and drag moves it: up and down changes its
+ * time in 15-minute steps, and in the 3-day view sideways changes its day. The
+ * block follows the finger in those steps, so the drop is where it shows.
+ *
+ * Memoised on plain props. A write to another task leaves this block's task
+ * object and its frame unchanged, so it does not re-render.
+ *
+ * After a drop the parent keys the block by its start, so the moved task
+ * mounts fresh at its new place rather than this instance resetting its
+ * offset a frame after the new position arrives.
+ */
+import React, { memo, useCallback, useState } from 'react';
+import { StyleSheet, Text } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, {
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import type { Task } from '@do-done/shared';
+
+import { hapticMedium, hapticSelection } from '@/lib/haptics';
+import { reduceMotionNow } from '@/lib/reduce-motion';
+import { clockLabel, dropTarget, minutesToY } from '@/lib/timeline-layout';
+
+const HOLD_MS = 350;
+const SETTLE = { damping: 20, stiffness: 260 };
+
+interface Props {
+  task: Task;
+  color: string;
+  start: number;
+  end: number;
+  top: number;
+  height: number;
+  /** 0–1 of the column. */
+  left: number;
+  width: number;
+  columnWidth: number;
+  dayIndex: number;
+  dayCount: number;
+  onPress: (task: Task) => void;
+  /** Called once per drop that changed something. */
+  onDrop: (task: Task, start: number, dayIndex: number) => void;
+  onDragChange: (dragging: boolean) => void;
+}
+
+function TimelineTaskBlockInner({
+  task,
+  color,
+  start,
+  end,
+  top,
+  height,
+  left,
+  width,
+  columnWidth,
+  dayIndex,
+  dayCount,
+  onPress,
+  onDrop,
+  onDragChange,
+}: Props) {
+  const tx = useSharedValue(0);
+  const ty = useSharedValue(0);
+  const lifted = useSharedValue(0);
+  const lastStart = useSharedValue(start);
+  const lastDay = useSharedValue(dayIndex);
+  // What the drag label says while the block is held; null at rest.
+  const [dragLabel, setDragLabel] = useState<string | null>(null);
+
+  const length = end - start;
+
+  const showLabel = useCallback(
+    (minutes: number | null) => {
+      setDragLabel(minutes === null ? null : clockLabel(minutes));
+    },
+    []
+  );
+  const step = useCallback((minutes: number) => {
+    hapticSelection();
+    setDragLabel(clockLabel(minutes));
+  }, []);
+  const begin = useCallback(() => {
+    hapticMedium();
+    onDragChange(true);
+    setDragLabel(clockLabel(start));
+  }, [onDragChange, start]);
+  const finish = useCallback(
+    (newStart: number, newDay: number, moved: boolean) => {
+      onDragChange(false);
+      setDragLabel(null);
+      if (moved) onDrop(task, newStart, newDay);
+    },
+    [onDragChange, onDrop, task]
+  );
+  const press = useCallback(() => onPress(task), [onPress, task]);
+
+  const reduce = reduceMotionNow();
+
+  const pan = Gesture.Pan()
+    .activateAfterLongPress(HOLD_MS)
+    .onStart(() => {
+      lastStart.value = start;
+      lastDay.value = dayIndex;
+      lifted.value = reduce ? 1 : withTiming(1, { duration: 120 });
+      runOnJS(begin)();
+    })
+    .onUpdate((e) => {
+      const t = dropTarget({
+        start,
+        length,
+        dy: e.translationY,
+        dx: e.translationX,
+        dayIndex,
+        dayCount,
+        columnWidth,
+      });
+      if (t.start !== lastStart.value || t.dayIndex !== lastDay.value) {
+        lastStart.value = t.start;
+        lastDay.value = t.dayIndex;
+        ty.value = minutesToY(t.start - start);
+        tx.value = (t.dayIndex - dayIndex) * columnWidth;
+        runOnJS(step)(t.start);
+      }
+    })
+    .onEnd((e) => {
+      const t = dropTarget({
+        start,
+        length,
+        dy: e.translationY,
+        dx: e.translationX,
+        dayIndex,
+        dayCount,
+        columnWidth,
+      });
+      if (!t.moved) {
+        tx.value = reduce ? 0 : withSpring(0, SETTLE);
+        ty.value = reduce ? 0 : withSpring(0, SETTLE);
+      }
+      // A moved block stays where it was dropped until the write's optimistic
+      // patch remounts it there (see the module comment).
+      lifted.value = reduce ? 0 : withTiming(0, { duration: 160 });
+      runOnJS(finish)(t.start, t.dayIndex, t.moved);
+    })
+    .onFinalize((_e, success) => {
+      // A hold that was cancelled (the scroll took over, the view unmounted).
+      if (!success && lifted.value > 0) {
+        tx.value = 0;
+        ty.value = 0;
+        lifted.value = 0;
+        runOnJS(showLabel)(null);
+        runOnJS(onDragChange)(false);
+      }
+    });
+
+  const tap = Gesture.Tap().onEnd((_e, success) => {
+    if (success) runOnJS(press)();
+  });
+
+  const gesture = Gesture.Exclusive(pan, tap);
+
+  const animated = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: tx.value },
+      { translateY: ty.value },
+      { scale: 1 + lifted.value * 0.03 },
+    ],
+    shadowOpacity: lifted.value * 0.18,
+    elevation: lifted.value * 6,
+    zIndex: lifted.value > 0 ? 10 : 1,
+  }));
+
+  const tall = height >= 40;
+
+  return (
+    <GestureDetector gesture={gesture}>
+      <Animated.View
+        style={[
+          styles.block,
+          {
+            top,
+            height: Math.max(height - 2, 16),
+            left: `${left * 100}%`,
+            width: `${width * 100}%`,
+            borderLeftColor: color,
+            backgroundColor: tint(color),
+          },
+          animated,
+        ]}
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={`${task.title}, ${clockLabel(start)}`}
+        accessibilityHint="Opens the task. Hold and drag to change its time."
+      >
+        <Text style={styles.title} numberOfLines={tall ? 2 : 1}>
+          {task.title}
+        </Text>
+        {tall || dragLabel ? (
+          <Text style={[styles.time, dragLabel ? styles.timeDragging : null]} numberOfLines={1}>
+            {dragLabel ?? `${clockLabel(start)} – ${clockLabel(end)}`}
+          </Text>
+        ) : null}
+      </Animated.View>
+    </GestureDetector>
+  );
+}
+
+/** The project colour at about 14% over white, as an opaque fill. */
+function tint(hex: string): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return '#eef2ff';
+  const n = parseInt(m[1], 16);
+  const mix = (c: number) => Math.round(255 - (255 - c) * 0.14);
+  const r = mix((n >> 16) & 255);
+  const g = mix((n >> 8) & 255);
+  const b = mix(n & 255);
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
+export const TimelineTaskBlock = memo(TimelineTaskBlockInner);
+
+const styles = StyleSheet.create({
+  block: {
+    position: 'absolute',
+    borderLeftWidth: 3,
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    overflow: 'hidden',
+    shadowColor: '#111827',
+    shadowOffset: { width: 0, height: 3 },
+    shadowRadius: 6,
+    // Two points of air between neighbours sharing a column.
+    marginRight: 2,
+  },
+  title: { fontSize: 13, fontWeight: '600', color: '#111827' },
+  time: { fontSize: 11, color: '#4b5563', marginTop: 1 },
+  timeDragging: { color: '#4338ca', fontWeight: '600' },
+});

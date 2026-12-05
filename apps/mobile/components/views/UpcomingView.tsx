@@ -14,6 +14,7 @@ import TaskItem from '@/components/TaskItem';
 import { RowLift } from '@/components/RowLift';
 import { useSectionTransitions } from '@/lib/use-section-transitions';
 import { AgendaTitle } from '@/components/SwapTitle';
+import { AgendaLayoutToggle } from '@/components/AgendaLayoutToggle';
 import QuickAddButton from '@/components/QuickAddButton';
 import TaskEditModalV2 from '@/components/TaskEditModalV2';
 import DisplaySheet from '@/components/DisplaySheet';
@@ -376,6 +377,7 @@ export function UpcomingView() {
             <Ionicons name="options-outline" size={22} color="#6366f1" />
             {!isDefault ? <View style={styles.activeDot} /> : null}
           </Pressable>
+          <AgendaLayoutToggle />
           <Pressable
             onPress={() => router.push('/search' as never)}
             hitSlop={8}

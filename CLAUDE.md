@@ -584,6 +584,143 @@ of its own, and the Settings row specifically existed because the cart button
 only appeared once a list existed — so there was no way to make a first one.
 The Lists tab is permanent and has its own plus button.
 
+## Agenda timeline (mobile)
+
+**The Agenda tab can draw its two views on a time axis.** Today becomes a day
+view and Upcoming a 3-day view. Timed tasks and Google Calendar events are
+blocks at their time, and everything with a day but no time sits in an
+"Anytime" strip above the grid. A clock button in the header switches to the
+timeline, and a list button switches back.
+
+| Piece | Where |
+| --- | --- |
+| Layout maths: what goes on a day, block positions, overlap columns, drops, swipes | `lib/timeline-layout.ts` (node-tested) |
+| The screen | `components/views/TimelineView.tsx` |
+| Blocks, the strip, the now line | `components/timeline/` |
+| List ⟷ timeline setting | `agendaLayout` in `lib/view-mode.tsx` |
+| Per-day task reads | `useDayTasks` / `prefetchDayTasks` in `lib/task-queries.ts` |
+
+### Where it lives
+
+**It is a layout setting, not a third view.** The swap still means Today ⟷
+Upcoming, so the header button, the tab re-tap and the `dodone://today` and
+`dodone://upcoming` links all keep working on either layout. On the timeline
+the two halves are named for their range, "Day" and "3 days", because "Today"
+would be wrong as soon as the day view is swiped to another day. The date row
+under the title says which days are on screen.
+
+- **The layout is persisted on its own key** (`nav:layout:agenda`), and a deep
+  link does not change it. A link says which half, not how to draw it, so the
+  layout restore runs even when a link set the mode first.
+- **A layout change crossfades like a swap.** `AgendaTab` keys `SwapView` on
+  the mode plus `:timeline`, and `setAgendaLayout` records its change as a
+  swap.
+- **A Display option was the other candidate.** It was rejected because the
+  Display sheet changes what a list shows and how it groups, and none of its
+  axes apply to a time grid. A header button is one tap and says what it does.
+- **No 7-day grid.** Seven columns at phone width leave about 45pt each, too
+  narrow for a title. Upcoming's list already covers a week.
+
+### What goes on a day
+
+`dayContent` decides, so the rules are in one tested function:
+
+- A task scheduled on the day with a `scheduled_time` is a block. Its length
+  is `duration_minutes`, or 30 minutes without one. A block that would run
+  past midnight is cut there.
+- A task scheduled on the day with no time goes in the Anytime strip. Most
+  dated tasks look like this, so on most days the strip holds more than the
+  grid. Each column shows three rows and a "+N" that opens the strip.
+- A task with no scheduled day and a deadline on the day goes in the strip
+  with a flag. A deadline time is not a plan, so it does not become a block.
+- Timed events are blocks from their own RFC3339 clock, the same basis
+  `calendarEventsOnDay` uses. An event that runs past midnight continues on
+  the next day from 00:00. All-day events go in the strip, end date exclusive.
+- Done and cancelled tasks leave, as they leave the lists. Overdue tasks from
+  earlier days are not shown: they belong to Today's list, which says how
+  late they are.
+
+### Reads
+
+**One query per visible day** (`taskKeys.day(day)`, through
+`TasksApi.getDatedBetween(day, day)`). Not `useAllTasks`: that is the first
+500 rows in task order, done ones included, so a dated task past the cutoff
+would be missing from its own day.
+
+- The keys sit under `taskKeys.lists()`, so every optimistic sweep patches
+  them and `invalidateTasks()` refetches them. They hold `Task[]`, so they
+  are persisted with the rest of the cache.
+- The view merges the visible days' caches before bucketing
+  (`mergeTaskLists`). After an edit re-dates a task, the old day's cache
+  already holds it with the new day, so it shows on the new day's column
+  before that day's refetch lands.
+- The pages either side are prefetched, so a swipe usually draws at once.
+- Off view the queries go inactive (`useScreenActive`), and skeleton / error
+  come from `listLoadState`. The skeleton is the empty grid with no blocks and
+  the updating bar. "Nothing scheduled" is only said once every visible day
+  has loaded.
+- Events use `useCalendarEvents` for the visible days plus the day before
+  (for events that run past midnight). A failed fetch shows
+  `CalendarEventsNotice`, as on the lists.
+
+### Overlaps
+
+`layoutOverlaps` groups blocks that overlap, directly or through a chain, and
+splits the group's width into columns. Each block takes the leftmost column
+free at its start, then stretches right across columns nobody in the group uses
+while it is on screen. Events and tasks share the layout.
+
+- **Overlap is judged on the drawn length**, at least `MIN_BLOCK_MINUTES` (25).
+  A 5-minute event is drawn tall enough to read and tap, and a block starting
+  ten minutes later would otherwise be drawn on top of it.
+- **Blocks touching end to start do not overlap.** A 9–10 and a 10–11 each get
+  the full width.
+
+### Interaction
+
+- **Tap a task block** to open `TaskEditModalV2`, the same editor the lists use.
+- **Tap an event** to open its `html_link` in Google Calendar. Events cannot be
+  dragged; they are edited in Google.
+- **Hold a task block and drag** to move it, in 15-minute steps. The block
+  follows the finger in those steps, with a haptic tick and the new time on
+  the block, so the drop lands where it shows. Sideways in the 3-day view
+  changes the day. The drop writes `scheduled_date` and `scheduled_time`
+  through `updateTask`, so the optimistic patch, the auto-sync notice and the
+  rollback on failure are the ones every other write gets. A failed write
+  shows a toast.
+- **A dropped block is keyed by its start** (`id@start`), so the moved task
+  mounts fresh at its new time. Resetting the drag offset on the old instance
+  would land a frame after the new position and draw the block twice as far
+  for that frame.
+- **Swipe sideways, or use the arrows in the date row, to page** by the number
+  of days on screen. The arrows are there for screen readers and for anyone who
+  has not found the swipe. The swipe is a short nudge and fade, not a peek at
+  the next page: rendering the neighbouring pages to peek at would triple the
+  blocks drawn on every write.
+- **It opens scrolled so now is a third of the way down.** A red line marks
+  the time on today's column and ticks once a minute inside `NowLine`, so the
+  grid does not re-render to move it. "Today" in the header returns to today
+  when you have paged away.
+- **The plus button seeds the first visible day**, the way Today's seeds today.
+- **Reduce Motion lands on the end state**: no page nudge, no lift or spring on
+  a drag.
+
+### Rendering cost
+
+Blocks are `memo`ed on plain props (the task object, its frame numbers, a
+colour, stable callbacks). TanStack's structural sharing keeps an unchanged
+task at the same reference, so a write re-renders the blocks it changed and the
+column around them, not every block. The hour lines and labels are drawn once,
+behind all columns.
+
+### Not covered
+
+- **Not seen on Android.** Checked on the iOS simulator only.
+- Creating a task by tapping an empty slot, and dragging a block's bottom edge
+  to change its length, are not built.
+- Dragging does not auto-scroll at the edge of the screen; a block can only be
+  moved within the hours on screen in one drag.
+
 ## Subtasks follow their parent's project
 
 A subtask is the same work as its parent, one level down, so it lives in the

@@ -1,0 +1,59 @@
+/**
+ * The current-time line across today's column.
+ *
+ * It keeps its own clock, ticking on the minute, so the rest of the timeline
+ * does not re-render once a minute to move one line.
+ */
+import React, { useEffect, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+
+import { clockMinutes, minutesToY } from '@/lib/timeline-layout';
+
+export function NowLine() {
+  const [minutes, setMinutes] = useState(() => clockMinutes(new Date()));
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const schedule = () => {
+      const now = new Date();
+      // Wake just after the next minute starts.
+      const wait = (60 - now.getSeconds()) * 1000 - now.getMilliseconds() + 50;
+      timer = setTimeout(() => {
+        setMinutes(clockMinutes(new Date()));
+        schedule();
+      }, wait);
+    };
+    schedule();
+    return () => clearTimeout(timer);
+  }, []);
+
+  return (
+    <View
+      pointerEvents="none"
+      style={[styles.line, { top: minutesToY(minutes) - 1 }]}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      <View style={styles.dot} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  line: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    height: 2,
+    backgroundColor: '#ef4444',
+    zIndex: 20,
+  },
+  dot: {
+    position: 'absolute',
+    left: -4,
+    top: -3,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#ef4444',
+  },
+});
