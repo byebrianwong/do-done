@@ -2,7 +2,6 @@ import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   RefreshControl,
-  StyleSheet,
   Text,
   View,
 } from 'react-native';
@@ -16,6 +15,7 @@ import TaskItem from '@/components/TaskItem';
 import { RowLift } from '@/components/RowLift';
 import OverdueSection from '@/components/OverdueSection';
 import { AgendaTitle } from '@/components/SwapTitle';
+import { AgendaLayoutToggle } from '@/components/AgendaLayoutToggle';
 import QuickAddButton from '@/components/QuickAddButton';
 import TaskEditModalV2 from '@/components/TaskEditModalV2';
 import DisplaySheet from '@/components/DisplaySheet';
@@ -26,7 +26,7 @@ import { ListActionsMenu } from '@/components/ListActionsMenu';
 import {
   SectionCount,
   SectionHeaderButton,
-  sectionHeaderStyles,
+  useSectionHeaderStyles,
 } from '@/components/SectionHeader';
 import SectionedDraggableList, {
   type DraggableSection,
@@ -51,6 +51,7 @@ import { useRefreshOnFocus, usePullToRefresh } from '@/lib/query-client';
 import { useScreenActive } from '@/lib/screen-activity';
 import { useDisplayConfig } from '@/lib/use-display-config';
 import { useSectionTransitions } from '@/lib/use-section-transitions';
+import { makeStyles, useColors } from '@/lib/use-theme';
 import { partitionToday, todayUniverse } from '@do-done/task-engine';
 import {
   calendarEventsOnDay,
@@ -84,6 +85,7 @@ const rowKey = (task: Task, sectionKey: string) =>
 
 /** What Today says when there is nothing on it. Fades in rather than cutting. */
 function TodayEmpty() {
+  const styles = useStyles();
   return (
     <Animated.View entering={FadeIn.duration(220)} style={styles.empty}>
       <Text style={styles.emptyText}>Nothing scheduled today</Text>
@@ -95,6 +97,7 @@ function TodayEmpty() {
 /** Today's Google Calendar events — the fixed skeleton of the day, shown
  *  above the task list so tasks can be planned around them. */
 function TodaySchedule({ events }: { events: CalendarEvent[] }) {
+  const scheduleStyles = useScheduleStyles();
   const todayEvents = calendarEventsOnDay(events, todayLocalISO());
   if (todayEvents.length === 0) return null;
   return (
@@ -107,9 +110,9 @@ function TodaySchedule({ events }: { events: CalendarEvent[] }) {
   );
 }
 
-const scheduleStyles = StyleSheet.create({
+const useScheduleStyles = makeStyles((c) => ({
   card: {
-    backgroundColor: '#fff',
+    backgroundColor: c.surface,
     borderRadius: 12,
     marginHorizontal: 16,
     marginTop: 12,
@@ -121,16 +124,19 @@ const scheduleStyles = StyleSheet.create({
     fontWeight: '700',
     textTransform: 'uppercase',
     letterSpacing: 0.5,
-    color: '#9ca3af',
+    color: c.textFaint,
     paddingHorizontal: 16,
     paddingBottom: 4,
   },
-});
+}));
 
 export function TodayView() {
   // Off view, its lists go inactive rather than refetching on every write.
   // See lib/screen-activity.ts.
   const active = useScreenActive();
+  const styles = useStyles();
+  const sectionHeaderStyles = useSectionHeaderStyles();
+  const c = useColors();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const todayQuery = useTodayTasks({ subscribed: active });
@@ -265,9 +271,9 @@ export function TodayView() {
           <Ionicons
             name={collapsed ? 'chevron-forward' : 'chevron-down'}
             size={14}
-            color="#9ca3af"
+            color={c.textFaint}
           />
-          {isFocus ? <Ionicons name="flash" size={13} color="#6366f1" /> : null}
+          {isFocus ? <Ionicons name="flash" size={13} color={c.accent} /> : null}
           <Text
             style={[sectionHeaderStyles.text, isFocus && styles.focusHeaderText]}
             numberOfLines={1}
@@ -278,7 +284,7 @@ export function TodayView() {
         </SectionHeaderButton>
       );
     },
-    [setConfig]
+    [setConfig, sectionHeaderStyles, styles, c]
   );
 
   // A reschedule leaves Today when the task is no longer in Today's universe
@@ -342,9 +348,15 @@ export function TodayView() {
   // not see a new element on every render of this screen.
   const refreshControl = useMemo(
     () => (
-      <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#6366f1" />
+      <RefreshControl
+        refreshing={refreshing}
+        onRefresh={onRefresh}
+        tintColor={c.accent}
+        // Android draws the spinner on a disc that is white by default.
+        progressBackgroundColor={c.surfaceRaised}
+      />
     ),
-    [refreshing, onRefresh]
+    [refreshing, onRefresh, c]
   );
   const listHeader = useMemo(
     () => (
@@ -363,15 +375,16 @@ export function TodayView() {
         <AgendaTitle />
         <View style={styles.topActions}>
           <Pressable onPress={() => setShowDisplay(true)} hitSlop={8} style={styles.completedBtn}>
-            <Ionicons name="options-outline" size={22} color="#6366f1" />
+            <Ionicons name="options-outline" size={22} color={c.accent} />
             {!isDefault ? <View style={styles.activeDot} /> : null}
           </Pressable>
+          <AgendaLayoutToggle />
           <Pressable
             onPress={() => router.push('/search' as never)}
             hitSlop={8}
             style={styles.completedBtn}
           >
-            <Ionicons name="search" size={22} color="#6366f1" />
+            <Ionicons name="search" size={22} color={c.accent} />
           </Pressable>
           {/* Completed and Settings moved in here when the ⋯ arrived: both are
               destinations rather than actions on this list, and five icons
@@ -464,10 +477,10 @@ export function TodayView() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   container: {
     flex: 1,
-    backgroundColor: '#f3f4f6',
+    backgroundColor: c.background,
   },
   topBar: {
     flexDirection: 'row',
@@ -477,7 +490,7 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     paddingBottom: 4,
   },
-  topTitle: { fontSize: 22, fontWeight: '700', color: '#111827' },
+  topTitle: { fontSize: 22, fontWeight: '700', color: c.text },
   topActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   completedBtn: { padding: 4 },
   activeDot: {
@@ -487,7 +500,7 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 4,
-    backgroundColor: '#6366f1',
+    backgroundColor: c.accent,
   },
   listContent: {
     paddingBottom: 96,
@@ -499,17 +512,19 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingTop: 80,
   },
+  // textTertiary, not textMuted: it sits on `background`, where gray-500 is
+  // under 4.5:1.
   emptyText: {
     fontSize: 16,
-    color: '#6b7280',
+    color: c.textTertiary,
     fontWeight: '600',
   },
   emptyHint: {
     fontSize: 13,
-    color: '#9ca3af',
+    color: c.textFaint,
     marginTop: 4,
   },
   // Focus keeps the accent: it is the one section that is a claim about the
   // day rather than a bucket, and the ⚡ beside it is already indigo.
-  focusHeaderText: { color: '#6366f1' },
-});
+  focusHeaderText: { color: c.accent },
+}));

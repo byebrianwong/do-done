@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 /**
  * GET /api/calendar/list
  *
- * Returns { calendars, selected, hidden } — every calendar in the user's
+ * Returns { calendars, selected, hidden, synced_at } — every calendar in the user's
  * Google list, which one receives synced tasks, and the ids they've switched
  * off for display (`null` = never configured, so Google's own visible flags
  * apply).
@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
 
   const { data: sync } = await supabase
     .from("calendar_sync")
-    .select("google_refresh_token, calendar_id")
+    .select("google_refresh_token, calendar_id, synced_at")
     .eq("user_id", userId)
     .maybeSingle();
   if (!sync) {
@@ -50,6 +50,8 @@ export async function GET(request: NextRequest) {
       calendars,
       selected: sync.calendar_id ?? "primary",
       hidden,
+      // When the last full reconcile ran. Mobile's calendar screen shows it.
+      synced_at: sync.synced_at ?? null,
     });
   } catch (e) {
     const message = e instanceof Error ? e.message : "list_failed";

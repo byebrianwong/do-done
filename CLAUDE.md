@@ -610,6 +610,146 @@ list, so a picked rule reads the same everywhere.
 any other task, on web, mobile and MCP. The rule stays on the done row and no next
 task is created. Until that is built, the rule only changes what the row says.
 
+## Agenda timeline (mobile)
+
+**The Agenda tab can draw its two views on a time axis.** Today becomes a day
+view and Upcoming a 3-day view. Timed tasks and Google Calendar events are
+blocks at their time, and everything with a day but no time sits in an
+"Anytime" strip above the grid. A clock button in the header switches to the
+timeline, and a list button switches back.
+
+| Piece | Where |
+| --- | --- |
+| Layout maths: what goes on a day, block positions, overlap columns, drops, swipes | `lib/timeline-layout.ts` (node-tested) |
+| The screen | `components/views/TimelineView.tsx` |
+| Blocks, the strip, the now line | `components/timeline/` |
+| List ⟷ timeline setting | `agendaLayout` in `lib/view-mode.tsx` |
+| Per-day task reads | `useDayTasks` / `prefetchDayTasks` in `lib/task-queries.ts` |
+
+### Where it lives
+
+**It is a layout setting, not a third view.** The swap still means Today ⟷
+Upcoming, so the header button, the tab re-tap and the `dodone://today` and
+`dodone://upcoming` links all keep working on either layout. On the timeline
+the two halves are named for their range, "Day" and "3 days", because "Today"
+would be wrong as soon as the day view is swiped to another day. The date row
+under the title says which days are on screen.
+
+- **The layout is persisted on its own key** (`nav:layout:agenda`), and a deep
+  link does not change it. A link says which half, not how to draw it, so the
+  layout restore runs even when a link set the mode first.
+- **A layout change crossfades like a swap.** `AgendaTab` keys `SwapView` on
+  the mode plus `:timeline`, and `setAgendaLayout` records its change as a
+  swap.
+- **A Display option was the other candidate.** It was rejected because the
+  Display sheet changes what a list shows and how it groups, and none of its
+  axes apply to a time grid. A header button is one tap and says what it does.
+- **No 7-day grid.** Seven columns at phone width leave about 45pt each, too
+  narrow for a title. Upcoming's list already covers a week.
+
+### What goes on a day
+
+`dayContent` decides, so the rules are in one tested function:
+
+- A task scheduled on the day with a `scheduled_time` is a block. Its length
+  is `duration_minutes`, or 30 minutes without one. A block that would run
+  past midnight is cut there.
+- A task scheduled on the day with no time goes in the Anytime strip. Most
+  dated tasks look like this, so on most days the strip holds more than the
+  grid. Each column shows three rows and a "+N" that opens the strip.
+- A task with no scheduled day and a deadline on the day goes in the strip
+  with a flag. A deadline time is not a plan, so it does not become a block.
+- Timed events are blocks from their own RFC3339 clock, the same basis
+  `calendarEventsOnDay` uses. An event that runs past midnight continues on
+  the next day from 00:00. All-day events go in the strip, end date exclusive.
+- Done and cancelled tasks leave, as they leave the lists. Overdue tasks from
+  earlier days are not shown: they belong to Today's list, which says how
+  late they are.
+
+### Reads
+
+**One query per visible day** (`taskKeys.day(day)`, through
+`TasksApi.getDatedBetween(day, day)`). Not `useAllTasks`: that is the first
+500 rows in task order, done ones included, so a dated task past the cutoff
+would be missing from its own day.
+
+- The keys sit under `taskKeys.lists()`, so every optimistic sweep patches
+  them and `invalidateTasks()` refetches them. They hold `Task[]`, so they
+  are persisted with the rest of the cache.
+- The view merges the visible days' caches before bucketing
+  (`mergeTaskLists`). After an edit re-dates a task, the old day's cache
+  already holds it with the new day, so it shows on the new day's column
+  before that day's refetch lands.
+- The pages either side are prefetched, so a swipe usually draws at once.
+- Off view the queries go inactive (`useScreenActive`), and skeleton / error
+  come from `listLoadState`. The skeleton is the empty grid with no blocks and
+  the updating bar. "Nothing scheduled" is only said once every visible day
+  has loaded.
+- Events use `useCalendarEvents` for the visible days plus the day before
+  (for events that run past midnight). A failed fetch shows
+  `CalendarEventsNotice`, as on the lists.
+
+### Overlaps
+
+`layoutOverlaps` groups blocks that overlap, directly or through a chain, and
+splits the group's width into columns. Each block takes the leftmost column
+free at its start, then stretches right across columns nobody in the group uses
+while it is on screen. Events and tasks share the layout.
+
+- **Overlap is judged on the drawn length**, at least `MIN_BLOCK_MINUTES` (25).
+  A 5-minute event is drawn tall enough to read and tap, and a block starting
+  ten minutes later would otherwise be drawn on top of it.
+- **Blocks touching end to start do not overlap.** A 9–10 and a 10–11 each get
+  the full width.
+
+### Interaction
+
+- **Tap a task block** to open `TaskEditModalV2`, the same editor the lists use.
+- **Tap an event** to open its `html_link` in Google Calendar. Events cannot be
+  dragged; they are edited in Google.
+- **Hold a task block and drag** to move it, in 15-minute steps. The block
+  follows the finger in those steps, with a haptic tick and the new time on
+  the block, so the drop lands where it shows. Sideways in the 3-day view
+  changes the day. The drop writes `scheduled_date` and `scheduled_time`
+  through `updateTask`, so the optimistic patch, the auto-sync notice and the
+  rollback on failure are the ones every other write gets. A failed write
+  shows a toast.
+- **A dropped block is keyed by its start** (`id@start`), so the moved task
+  mounts fresh at its new time. Resetting the drag offset on the old instance
+  would land a frame after the new position and draw the block twice as far
+  for that frame.
+- **Swipe sideways, or use the arrows in the date row, to page** by the number
+  of days on screen. The arrows are there for screen readers and for anyone who
+  has not found the swipe. The swipe is a short nudge and fade, not a peek at
+  the next page: rendering the neighbouring pages to peek at would triple the
+  blocks drawn on every write.
+- **It opens scrolled so now is a third of the way down.** A red line marks
+  the time on today's column and ticks once a minute inside `NowLine`, so the
+  grid does not re-render to move it. "Today" in the header returns to today
+  when you have paged away.
+- **The plus button seeds the first visible day**, the way Today's seeds today.
+- **Reduce Motion lands on the end state**: no page nudge, no lift or spring on
+  a drag.
+
+### Rendering cost
+
+Blocks are `memo`ed on plain props (the task object, its frame numbers, a
+colour, stable callbacks). Colours come from the theme tokens; a project's and
+a calendar's colour go through `useLift()`, and a block's fill is its colour
+mixed over `surface` (`blockTint`), so it reads as a tint in both schemes. TanStack's structural sharing keeps an unchanged
+task at the same reference, so a write re-renders the blocks it changed and the
+column around them, not every block. The hour lines and labels are drawn once,
+behind all columns.
+
+### Not covered
+
+- **Not yet seen on a device or the simulator.** Typecheck, the node tests
+  and a full Metro bundle pass.
+- Creating a task by tapping an empty slot, and dragging a block's bottom edge
+  to change its length, are not built.
+- Dragging does not auto-scroll at the edge of the screen; a block can only be
+  moved within the hours on screen in one drag.
+
 ## Subtasks follow their parent's project
 
 A subtask is the same work as its parent, one level down, so it lives in the
@@ -1465,8 +1605,98 @@ the web pages from one function.
   missing, so the phone reported "couldn't load" on every launch. The routes
   check the token themselves through `authenticateRequest`.
 - **Events are read-only here.** A row opens Google Calendar, which is where
-  events are edited. Connecting the account is a web-only flow, and both the
-  Settings row and the Calendars screen say so.
+  events are edited.
+
+### Connecting, syncing and Find a time (mobile)
+
+**The phone can now connect Google Calendar, manage the connection, and use
+Find a time.** Settings → Google Calendar (`app/google-calendar.tsx`) connects,
+picks the calendar synced tasks are added to, runs Sync now, shows when it last
+synced, and disconnects. The task editor has a **Find a time** chip under its
+calendar. All of these used to be web-only.
+
+Every call goes through the web app with the Bearer token, the same way events
+do (`lib/calendar-actions.ts`). `select`, `sync`, `disconnect` and
+`suggest-slots` now authenticate through `authenticateRequest`, so they take a
+cookie or a Bearer token, and they are in `PUBLIC_PATHS`. `disconnect` answers
+a Bearer caller with JSON and a form post with the 303 web expects.
+
+**Connecting from the phone keeps Google's one registered redirect URI.**
+Google Cloud Console has only `/api/calendar/callback` registered, so the
+phone's flow goes through that callback too:
+
+1. The app posts to `/api/calendar/connect/app` with its Bearer token. The
+   server signs an OAuth `state` holding the user id, a 10-minute expiry, the
+   redirect URI and the SHA-256 of a random verifier. It returns the Google URL,
+   the state and the verifier.
+2. The app opens the URL with `expo-web-browser`'s `openAuthSessionAsync`.
+   After consent, Google redirects to the web callback. The callback sees a
+   phone state (`app1.` prefix), checks the signature and expiry, and redirects
+   to `dodone://calendar/connected` with Google's code and the state.
+3. The app checks the state is the one it started with, then posts the code,
+   the state and the verifier to `/api/calendar/connect/app/finish` with its
+   Bearer token. The server exchanges the code only if the state is valid, its
+   user is the token's user, and the verifier's hash matches.
+
+Why it is built this way:
+
+- **The callback cannot exchange the code itself.** The in-app browser has no
+  DoDone session, so the callback does not know whose connection it is. The
+  signed state says so, but trusting it alone would let someone send a victim a
+  link signed for their own account and receive the victim's calendar. The
+  finish step closes that: the code lands on the victim's phone, and the
+  victim's token names a different user than the state.
+- **The access token never goes in a URL.** Only Google's code does, and it is
+  useless without the client secret. The verifier comes back in a JSON body and
+  stays in memory.
+- **The redirect target is a constant** (`APP_RETURN_URL` in
+  `apps/web/src/lib/calendar-app-connect.ts`). Nothing in the request chooses
+  it, so the callback is not an open redirect. A web-started flow, whose state
+  is a bare user id, behaves exactly as before.
+- **The state is signed with a key derived from `GOOGLE_CLIENT_SECRET`**, so no
+  new environment variable is needed.
+- **The callback and the connect/app routes are in `PUBLIC_PATHS`.** The
+  callback still checks for a cookie session itself on a web-started flow.
+- **`+native-intent.tsx` ignores `dodone://calendar/connected`.** The auth
+  session already receives that URL. On Android the OS also hands it to the
+  running app, and without this the router would open a screen that does not
+  exist.
+- `saveCalendarConnection` (`apps/web/src/lib/calendar-connection.ts`) stores
+  the tokens and queues the first push for both the web callback and the phone's
+  finish route.
+
+**`expo-web-browser` was already in the native build** (a dependency since the
+app was scaffolded), so connecting ships over OTA. It is still required lazily
+inside `connectGoogleCalendar`, so screens that import the module for other
+calls do not load it.
+
+**Find a time** is the web's `schedule-button.tsx` on the phone
+(`components/FindTimeSheet.tsx`). It shows up to three free slots from
+`/api/calendar/suggest-slots`, which counts Google events when connected and
+the user's own timed tasks either way.
+
+- **Each slot now carries its wall-clock `date` and `time` in the user's
+  timezone.** A task stores its scheduled day and time as wall-clock values in
+  that zone, and the server computes slots in that zone too. The phone applies
+  those fields as they are (`slotSchedule` in `lib/find-a-time.ts`). For an
+  older server without them, it reads `start` in the device's zone, which is
+  what web does.
+- **A picked slot goes through the editor's `setField`**, not `updateTask`. The
+  editor's autosave holds the row as it last saw it, and a separate write would
+  race it. It sets the day, the time and the estimate, because the slot was
+  sized for that estimate (30 minutes when the task had none).
+- **The editor sends its current estimate**, which may not be saved yet, so the
+  slots match what the editor shows.
+
+**What has been checked, and what has not.** Node tests cover the state
+signing and checking, the return-URL reading and the slot handling. The routes
+and the callback's redirects were exercised against a local web app. The
+screens have not been looked at on a simulator or a device: the simulator's app
+was signed out, and they were merged on typecheck alone. The real Google
+consent and code exchange have not run end to end either: Google only
+redirects to the registered callback, which is production (or port 3000
+locally), and production only had these routes after merge. Android's handling
+of the return URL has not been seen on a device.
 
 ## Cold start (mobile)
 
@@ -3996,28 +4226,71 @@ appeared.
 - Aesthetic: Things 3 cleanliness, Linear speed
 - Tokens in `packages/ui/src/theme.ts`
 
-### The app is light-only, and says so in one place
+### Mobile follows the system colour scheme
 
-Every screen in `apps/mobile` paints itself from a hardcoded light palette.
-Nothing reads the colour scheme — but the *navigation* theme did, so after sunset
-the header on the handful of screens that use a native one (a list, a project,
-Settings, Completed) turned black above a light body, while every screen that
-draws its own title bar stayed light. Which headers went dark tracked which
-screens have a native header, not anything about the screens themselves, so it
-read as a bug in particular lists.
+**No screen in `apps/mobile` writes a hex colour. It reads a token by what the
+colour is for.** `lib/theme.ts` holds two tables, `LIGHT_COLORS` and
+`DARK_COLORS`, with names like `background`, `surface`, `text`, `textMuted`,
+`border`, `accent` and `dangerSoft`. Each token has a comment saying where it
+goes. The light table is the palette the app was always drawn in (Tailwind gray
+and indigo). The dark table is built around `#191b22`, the dark home-screen
+widget's card, so a phone in dark mode shows the same surface in the app and on
+the home screen.
 
-`APP_THEME` in `app/_layout.tsx` is `DefaultTheme` unconditionally, and
-`userInterfaceStyle` in `app.config.ts` is `"light"` for the native half — the
-keyboard, native alerts, the status bar default. Following the system when only
-the chrome can follow it is worse than not following it at all.
+| Piece | Where |
+| --- | --- |
+| The two tables, `liftColor`, `contrast` | `lib/theme.ts` (pure, node-tested) |
+| `makeStyles`, `useColors`, `useLift`, `useScheme` | `lib/use-theme.ts` |
+| The navigation theme built from the tokens | `navigationTheme` in `app/_layout.tsx` |
+| Contrast checks in both schemes | `lib/theme.test.ts` |
 
-**The two halves ship differently.** The theme is JS and goes out over OTA; the
-config is native and only takes effect on a fresh `eas build`. This is a mobile
-decision only: web carries `dark:` variants throughout and its own
-`prefers-color-scheme` blocks in `globals.css`.
+```ts
+const useStyles = makeStyles((c) => ({ row: { backgroundColor: c.surface } }));
 
-A real dark mode is a separate change, and a large one: it means a token layer
-for every StyleSheet in the app.
+function Row() {
+  const styles = useStyles();
+  const c = useColors(); // for a colour in JSX, such as an icon's `color`
+}
+```
+
+- **Styles are built at most twice for the life of the app**, once per scheme.
+  `makeStyles` caches the `StyleSheet` for each, so a hot row such as `TaskItem`
+  reads a cached object on every render. Each component subscribes to the scheme
+  through `useColorScheme`, so a scheme change re-renders the components that
+  draw colour once, and nothing re-renders for any other reason. A memoised
+  renderer that reads colours lists `styles` or `c` in its dependencies; a new
+  renderer on a scheme change is fine because the change is rare.
+- **A user's colour is lifted, never replaced.** A project's colour, an aisle's,
+  a priority's and a calendar's are data. In dark they go through `useLift()`,
+  which mixes them 28% toward white so they show on the dark surface and keep
+  their hue: someone who picked green for Home finds green in both schemes. The
+  widgets' `themedColor` uses the same `DARK_LIFT` from the same file, so a
+  project is one colour in the app and on the home screen. Swatches in the
+  colour picker are not lifted, since they show the value being picked.
+- **Two accent tokens, because dark needs them to differ.** indigo-500 is 3.4:1
+  on the dark surface, so `accent` (text and icons) is lifted to `#8b8ef9`
+  there. `accentFill` (a button or a ticked box behind white text) stays
+  indigo-500 in both, because white on the lifted colour is only 3.3:1.
+- **The contrast bars hold in both schemes.** `textMuted` clears 4.5:1 on a
+  surface in both; on a fill or the screen background use `textTertiary`, which
+  is why the section header's date and count use it. `textFaint` is for
+  placeholders, done titles and decorative icons only. Dark has more room, so
+  its muted text also clears 4.5:1 on the background. `lib/theme.test.ts`
+  asserts every pair, and pins the two light accent pairs that were already
+  4.47:1.
+- **The native header and the body agree.** `APP_THEME` is built from the same
+  tokens, picked by scheme. Before this it was `DefaultTheme` always: the
+  navigation theme followed the system while the screens could not, so the
+  header on a list, a project, Settings and Completed turned black above a light
+  body.
+
+**The two halves ship differently.** The tokens are JS and go out over OTA.
+`userInterfaceStyle: "automatic"` in `app.config.ts` is native and only takes
+effect on a fresh `eas build`. Until an iOS build carries it, iOS reports light
+and the app stays light, which is a safe state. Web is separate: it carries
+`dark:` variants and its own `prefers-color-scheme` blocks in `globals.css`.
+
+There is no in-app switch. The app follows the system and nothing else.
 
 ### A project's colour and its icon
 
@@ -5047,12 +5320,12 @@ rather than a task list and a rule set.
 - **Shopping-list items never reach the watch**, tasks or counts. A list is
   walked with a phone in your hand.
 
-### The watch is dark, and the phone app is not
+### The watch is always dark
 
-Not drift. The phone's light-only decision is about a screen held in a lit room
-for minutes at a time. A watch screen is OLED, glanced at for two seconds, often
-in the dark, and a white card on a wrist at night is the one thing every Wear OS
-guide agrees not to draw.
+The phone follows the system colour scheme. The watch does not: it is always
+dark. A watch screen is OLED, glanced at for two seconds, often in the dark, and
+a white card on a wrist at night is the one thing every Wear OS guide agrees not
+to draw.
 
 The palette in `wear/.../ui/Theme.kt` also lifts two colours the phone does not:
 the accent goes from `indigo-500` (3.4:1 on black) to `indigo-400` (6.5:1), and

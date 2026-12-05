@@ -66,6 +66,7 @@ import { OFFLINE_MESSAGE, createFailureMessage, isOffline } from '@/lib/connecti
 import { currentConnectivity, startConnectivityWatch } from '@/lib/connectivity-watch';
 import { useVoiceQuickAdd } from '@/lib/use-voice-quick-add';
 import { QUICK_ADD_LAYOUT_MS, quickAddOpenAction } from '@/lib/quick-add-motion';
+import { makeStyles, useColors } from '@/lib/use-theme';
 import ParsePreview from './ParsePreview';
 import VoiceRecorder, { DictatedNote } from './VoiceRecorder';
 import { TagRow } from './TaskEditModalV2';
@@ -202,6 +203,8 @@ export default function QuickAddComposer({
   onCreateProject,
   onExpand,
 }: QuickAddComposerProps) {
+  const styles = useStyles();
+  const c = useColors();
   const [text, setText] = useState('');
   const [submitting, setSubmitting] = useState(false);
   // The double-submit guard. A ref rather than the state above, so a second
@@ -416,7 +419,7 @@ export default function QuickAddComposer({
                   testID="quick-add-input"
                   style={styles.input}
                   placeholder="Add a task…"
-                  placeholderTextColor="#9ca3af"
+                  placeholderTextColor={c.textFaint}
                   value={text}
                   onChangeText={(v) => {
                     setText(fields.absorbTags(v));
@@ -451,7 +454,7 @@ export default function QuickAddComposer({
                     <Ionicons
                       name={voiceQuickAdd.voice.recording ? 'mic' : 'mic-outline'}
                       size={20}
-                      color={voiceQuickAdd.voice.recording ? '#6366f1' : '#6b7280'}
+                      color={voiceQuickAdd.voice.recording ? c.accent : c.textMuted}
                     />
                   </Pressable>
                 ) : null}
@@ -470,7 +473,7 @@ export default function QuickAddComposer({
                     <Ionicons
                       name="open-outline"
                       size={20}
-                      color={text.trim() ? '#6b7280' : '#d1d5db'}
+                      color={text.trim() ? c.textMuted : c.borderStrong}
                     />
                   </Pressable>
                 ) : null}
@@ -485,9 +488,9 @@ export default function QuickAddComposer({
                   hitSlop={4}
                 >
                   {submitting ? (
-                    <ActivityIndicator size="small" color="#fff" />
+                    <ActivityIndicator size="small" color={c.onAccent} />
                   ) : (
-                    <Ionicons name="arrow-up" size={22} color="#fff" />
+                    <Ionicons name="arrow-up" size={22} color={c.onAccent} />
                   )}
                 </Pressable>
               </Animated.View>
@@ -529,7 +532,7 @@ export default function QuickAddComposer({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   // Fills the host so the popover has room to stack above the card; the card
   // itself is pinned to the bottom edge, above the keyboard.
   wrapper: {
@@ -538,12 +541,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: WRAPPER_PADDING_H,
   },
   card: {
-    backgroundColor: '#fff',
+    backgroundColor: c.surfaceRaised,
     borderRadius: 16,
     paddingHorizontal: CARD_PADDING_H,
     paddingTop: 10,
     paddingBottom: 12,
-    shadowColor: '#000',
+    shadowColor: c.shadow,
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.18,
     shadowRadius: 16,
@@ -557,7 +560,7 @@ const styles = StyleSheet.create({
   input: {
     flex: 1,
     fontSize: 16,
-    color: '#111827',
+    color: c.text,
     paddingVertical: 8,
     // Grows with the text to about five lines, then scrolls. The buttons
     // beside it are bottom-aligned (titleRow), so they stay by the keyboard.
@@ -568,12 +571,12 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 12,
-    backgroundColor: '#6366f1',
+    backgroundColor: c.accentFill,
     alignItems: 'center',
     justifyContent: 'center',
   },
   sendBtnMuted: {
-    backgroundColor: '#c7d2fe',
+    backgroundColor: c.accentBorder,
   },
   // Ghost, beside the filled send button: "add" is the primary act here, and
   // the full editor is the way out of quick-add rather than a rival to it.
@@ -585,7 +588,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   expandBtnPressed: {
-    backgroundColor: '#f3f4f6',
+    backgroundColor: c.fill,
   },
   micBtn: {
     width: 40,
@@ -594,10 +597,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  micBtnActive: { backgroundColor: '#eef2ff' },
+  micBtnActive: { backgroundColor: c.accentSoft },
   createError: {
     fontSize: 13,
-    color: '#b91c1c',
+    color: c.dangerStrong,
     paddingTop: 6,
   },
   // Popovers, preview, recorder and card, stacked from the bottom. The arrival
@@ -609,4 +612,4 @@ const styles = StyleSheet.create({
   // stay visible, so a dictation reads as adding to this task rather than
   // starting a different one.
   recorderSlot: { marginBottom: 8 },
-});
+}));

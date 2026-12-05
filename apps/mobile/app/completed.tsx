@@ -3,7 +3,6 @@ import {
   Pressable,
   RefreshControl,
   SectionList,
-  StyleSheet,
   Text,
   View,
 } from 'react-native';
@@ -12,7 +11,7 @@ import { Stack } from 'expo-router';
 import TaskItem from '@/components/TaskItem';
 import {
   SectionCount,
-  sectionHeaderStyles,
+  useSectionHeaderStyles,
 } from '@/components/SectionHeader';
 import DisplaySheet from '@/components/DisplaySheet';
 import GroupedTaskList from '@/components/GroupedTaskList';
@@ -26,6 +25,7 @@ import { useCompletedTasks, useProjects } from '@/lib/task-queries';
 import { useRefreshOnFocus, usePullToRefresh } from '@/lib/query-client';
 import { useDisplayConfig } from '@/lib/use-display-config';
 import { useListLoadState } from '@/lib/list-load-state';
+import { makeStyles, useColors } from '@/lib/use-theme';
 import { filterByConfig, sortTasks, type Task } from '@do-done/shared';
 
 type Section = { title: string; data: Task[] };
@@ -78,6 +78,9 @@ function groupByDay(tasks: Task[]): Section[] {
  * steps were ticked off together otherwise buries the rest of the day.
  */
 export default function CompletedScreen() {
+  const styles = useStyles();
+  const sectionHeaderStyles = useSectionHeaderStyles();
+  const c = useColors();
   const completedQuery = useCompletedTasks();
   const { data: tasks = [], refetch } = completedQuery;
   const loadState = useListLoadState(completedQuery);
@@ -124,7 +127,7 @@ export default function CompletedScreen() {
     <RefreshControl
       refreshing={refreshing}
       onRefresh={onRefresh}
-      tintColor="#6366f1"
+      tintColor={c.accent}
     />
   );
 
@@ -140,7 +143,7 @@ export default function CompletedScreen() {
                 hitSlop={8}
                 style={styles.iconBtn}
               >
-                <Ionicons name="options-outline" size={22} color="#6366f1" />
+                <Ionicons name="options-outline" size={22} color={c.accent} />
                 {!isDefault ? <View style={styles.activeDot} /> : null}
               </Pressable>
               <ListActionsMenu />
@@ -195,8 +198,8 @@ export default function CompletedScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f3f4f6' },
+const useStyles = makeStyles((c) => ({
+  container: { flex: 1, backgroundColor: c.background },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   iconBtn: { padding: 4 },
   activeDot: {
@@ -206,8 +209,8 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 4,
-    backgroundColor: '#6366f1',
+    backgroundColor: c.accent,
   },
   empty: { padding: 32, alignItems: 'center' },
-  emptyText: { color: '#9ca3af', fontSize: 14, textAlign: 'center' },
-});
+  emptyText: { color: c.textFaint, fontSize: 14, textAlign: 'center' },
+}));

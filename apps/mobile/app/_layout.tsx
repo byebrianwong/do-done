@@ -1,5 +1,11 @@
 import FontAwesome from '@expo/vector-icons/FontAwesome';
-import { DefaultTheme, ThemeProvider } from '@react-navigation/native';
+import {
+  DarkTheme,
+  DefaultTheme,
+  ThemeProvider,
+  type Theme,
+} from '@react-navigation/native';
+import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 import { Stack, useRouter } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
@@ -30,6 +36,8 @@ import {
   installNotificationHandler,
 } from '@/lib/notifications';
 import { routeForNotification } from '@/lib/notification-routing';
+import { DARK_COLORS, LIGHT_COLORS, type AppColors } from '@/lib/theme';
+import { useScheme } from '@/lib/use-theme';
 import { refreshTaskWidgets, repaintQuickAddWidget } from '@/lib/widgets';
 import {
   clearListShortcutMenuEntry,
@@ -61,21 +69,35 @@ export const unstable_settings = {
 };
 
 /**
- * The app is light, so its navigation chrome is too.
+ * The navigation chrome follows the same colour tokens as the screens.
  *
- * Every screen in `apps/mobile` paints itself from a hardcoded light palette —
- * `#f3f4f6` behind the list, `#ffffff` cards, `#111827` text. Nothing reads the
- * colour scheme. But the navigation theme did, so after sunset the *header* on
- * the handful of screens that use a native one — a list, a project, Settings,
- * Completed — turned black above a light body, while every screen that draws
- * its own title bar stayed light. That is why only some headers went dark: it
- * tracked which screens have a native header, not which screens they were.
- *
- * `DefaultTheme` unconditionally until the screens themselves have a dark
- * palette to switch to. Following the system when only the chrome can follow it
- * is worse than not following it at all.
+ * The native header on a list, a project, Settings and Completed is drawn by
+ * React Navigation from this theme, while every other screen draws its own
+ * title bar from `lib/theme.ts`. Building the theme from the same tokens is what
+ * keeps the two kinds of header the same colour in both schemes. Before dark
+ * mode, this was `DefaultTheme` always, because a header that followed the
+ * system turned black over a body that could not.
  */
-const APP_THEME = DefaultTheme;
+function navigationTheme(c: AppColors): Theme {
+  const base = c.scheme === 'dark' ? DarkTheme : DefaultTheme;
+  return {
+    ...base,
+    colors: {
+      ...base.colors,
+      primary: c.accent,
+      background: c.background,
+      card: c.surface,
+      text: c.text,
+      border: c.border,
+      notification: c.danger,
+    },
+  };
+}
+
+const NAV_THEMES = {
+  light: navigationTheme(LIGHT_COLORS),
+  dark: navigationTheme(DARK_COLORS),
+} as const;
 
 SplashScreen.preventAutoHideAsync();
 
@@ -139,6 +161,7 @@ export default function RootLayout() {
 
 function RootLayoutNav() {
   const { session, loading } = useAuth();
+  const APP_THEME = NAV_THEMES[useScheme()];
   const router = useRouter();
   // Point `lib/`'s automatic-change notices at the live toast. `show` is
   // stable (see `UndoToastProvider`), so this installs once.
@@ -312,6 +335,7 @@ function RootLayoutNav() {
   if (!loading && !session) {
     return (
       <ThemeProvider value={APP_THEME}>
+        <StatusBar style="auto" />
         <LoginScreen />
         <DevBanner />
       </ThemeProvider>
@@ -320,6 +344,8 @@ function RootLayoutNav() {
 
   return (
     <ThemeProvider value={APP_THEME}>
+      {/* Dark icons on a light screen and light icons on a dark one. */}
+      <StatusBar style="auto" />
       <Stack>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
@@ -329,6 +355,10 @@ function RootLayoutNav() {
         <Stack.Screen
           name="calendars"
           options={{ title: 'Calendars to show' }}
+        />
+        <Stack.Screen
+          name="google-calendar"
+          options={{ title: 'Google Calendar' }}
         />
         <Stack.Screen
           name="status-sync"

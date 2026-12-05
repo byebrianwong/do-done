@@ -1,10 +1,12 @@
 import React from "react";
-import { Linking, StyleSheet, Text, View } from "react-native";
+import { Linking, Text, View } from "react-native";
 import {
   parseMarkdown,
   type MarkdownBlock,
   type MarkdownInline,
 } from "@do-done/shared";
+
+import { makeStyles, type AppColors } from "@/lib/use-theme";
 
 /**
  * Renders Markdown with React Native primitives.
@@ -22,6 +24,7 @@ import {
  */
 
 function InlineNodes({ nodes }: { nodes: MarkdownInline[] }) {
+  const styles = useStyles();
   return (
     <>
       {nodes.map((node, i) => {
@@ -74,30 +77,25 @@ function InlineNodes({ nodes }: { nodes: MarkdownInline[] }) {
   );
 }
 
-function headingStyle(fontSize: number) {
-  return { fontSize, fontWeight: "700" as const, color: "#111827" };
+function headingStyle(c: AppColors, fontSize: number) {
+  return { fontSize, fontWeight: "700" as const, color: c.text };
 }
 
-// h1…h6. The steps are small because these render inside a preview card, not
-// as a page's own hierarchy — an h1 that dwarfed the editor's own headings
-// would make the attachment look like the subject of the screen.
-const HEADING_STYLES = [
-  headingStyle(19),
-  headingStyle(17),
-  headingStyle(15.5),
-  headingStyle(14.5),
-  headingStyle(14),
-  headingStyle(13.5),
-];
+// h1…h6, in `styles`. The steps are small because these render inside a
+// preview card, not as a page's own hierarchy — an h1 that dwarfed the
+// editor's own headings would make the attachment look like the subject of
+// the screen.
+const HEADING_KEYS = ["h1", "h2", "h3", "h4", "h5", "h6"] as const;
 
 /** Left indent per nesting level, matching the web list's `pl-5`. */
 const LIST_INDENT = 16;
 
 function Block({ block }: { block: MarkdownBlock }) {
+  const styles = useStyles();
   switch (block.type) {
     case "heading":
       return (
-        <Text style={[HEADING_STYLES[block.level - 1], styles.headingSpacing]}>
+        <Text style={[styles[HEADING_KEYS[block.level - 1]], styles.headingSpacing]}>
           <InlineNodes nodes={block.children} />
         </Text>
       );
@@ -171,25 +169,31 @@ export function MarkdownView({ source }: { source: string }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
+  h1: headingStyle(c, 19),
+  h2: headingStyle(c, 17),
+  h3: headingStyle(c, 15.5),
+  h4: headingStyle(c, 14.5),
+  h5: headingStyle(c, 14),
+  h6: headingStyle(c, 13.5),
   headingSpacing: { marginTop: 10, marginBottom: 4 },
   paragraph: {
     fontSize: 13.5,
     lineHeight: 20,
-    color: "#374151",
+    color: c.textSecondary,
     marginBottom: 6,
   },
   strong: { fontWeight: "700" },
   em: { fontStyle: "italic" },
-  strike: { textDecorationLine: "line-through", color: "#9ca3af" },
+  strike: { textDecorationLine: "line-through", color: c.textFaint },
   codeSpan: {
     fontFamily: "monospace",
     fontSize: 12.5,
-    backgroundColor: "#e5e7eb",
-    color: "#111827",
+    backgroundColor: c.fillStrong,
+    color: c.text,
   },
   codeBlock: {
-    backgroundColor: "#f3f4f6",
+    backgroundColor: c.fill,
     borderRadius: 8,
     padding: 10,
     marginVertical: 6,
@@ -198,12 +202,12 @@ const styles = StyleSheet.create({
     fontFamily: "monospace",
     fontSize: 12,
     lineHeight: 18,
-    color: "#111827",
+    color: c.text,
   },
-  link: { color: "#4f46e5", textDecorationLine: "underline" },
+  link: { color: c.accent, textDecorationLine: "underline" },
   quote: {
     borderLeftWidth: 2,
-    borderLeftColor: "#d1d5db",
+    borderLeftColor: c.borderStrong,
     paddingLeft: 10,
     marginVertical: 6,
   },
@@ -211,11 +215,11 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     lineHeight: 20,
     fontStyle: "italic",
-    color: "#6b7280",
+    color: c.textMuted,
   },
   rule: {
     height: 1,
-    backgroundColor: "#e5e7eb",
+    backgroundColor: c.border,
     marginVertical: 10,
   },
   list: { marginVertical: 4 },
@@ -223,9 +227,9 @@ const styles = StyleSheet.create({
   listMarker: {
     fontSize: 13.5,
     lineHeight: 20,
-    color: "#6b7280",
+    color: c.textMuted,
     minWidth: 16,
   },
-  listText: { flex: 1, fontSize: 13.5, lineHeight: 20, color: "#374151" },
-  listTextDone: { color: "#9ca3af" },
-});
+  listText: { flex: 1, fontSize: 13.5, lineHeight: 20, color: c.textSecondary },
+  listTextDone: { color: c.textFaint },
+}));

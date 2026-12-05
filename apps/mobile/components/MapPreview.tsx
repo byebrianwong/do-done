@@ -24,7 +24,6 @@ import React, { useMemo, useState } from 'react';
 import {
   Image,
   Platform,
-  StyleSheet,
   Text,
   View,
   type LayoutChangeEvent,
@@ -36,6 +35,7 @@ import {
   zoomForRadius,
   type LatLng,
 } from '@do-done/shared';
+import { makeStyles } from '@/lib/use-theme';
 
 /** Identifies the app to the tile server, as its usage policy requires. */
 const TILE_USER_AGENT = `DoDone/1.0 (${Platform.OS}; +https://github.com/byebrianwong/do-done)`;
@@ -57,6 +57,7 @@ export function MapPreview({
   /** Caption under the map — usually the address of the pin. */
   label?: string;
 }) {
+  const styles = useStyles();
   // Width has to be measured: the sheet is inset by paddings this component
   // has no way to know, and a tile grid built for the wrong width is centred
   // on the wrong point.
@@ -167,18 +168,26 @@ export function MapPreview({
 
 const YOU_SIZE = 14;
 
-const styles = StyleSheet.create({
+/*
+  The tiles are OpenStreetMap's light raster images in both schemes, so what is
+  drawn over them (the region, the blue dot, the attribution) keeps its light
+  colours in dark mode too. Only the frame behind the tiles and the offline
+  fallback, which show no tiles, follow the scheme.
+*/
+const useStyles = makeStyles((c) => ({
   frame: {
     borderRadius: 12,
     overflow: 'hidden',
-    backgroundColor: '#e5e7eb',
+    backgroundColor: c.fillStrong,
     borderWidth: 1,
-    borderColor: '#e5e7eb',
+    borderColor: c.border,
   },
   radius: {
     position: 'absolute',
     borderWidth: 2,
-    borderColor: '#6366f1',
+    // accentFill is indigo-500 in both schemes, which is what a light tile needs.
+    borderColor: c.accentFill,
+    // indigo-500 at 16%, over a light tile in both schemes.
     backgroundColor: 'rgba(99,102,241,0.16)',
   },
   you: {
@@ -186,6 +195,7 @@ const styles = StyleSheet.create({
     width: YOU_SIZE,
     height: YOU_SIZE,
     borderRadius: YOU_SIZE / 2,
+    // The familiar blue dot with a white ring, over a light tile in both schemes.
     backgroundColor: '#2563eb',
     borderWidth: 2,
     borderColor: '#fff',
@@ -203,6 +213,7 @@ const styles = StyleSheet.create({
     right: 4,
     bottom: 2,
     fontSize: 9,
+    // Over a light tile in both schemes.
     color: '#374151',
     backgroundColor: 'rgba(255,255,255,0.7)',
     paddingHorizontal: 3,
@@ -212,7 +223,7 @@ const styles = StyleSheet.create({
 
   fallback: {
     borderRadius: 12,
-    backgroundColor: '#f3f4f6',
+    backgroundColor: c.fill,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
@@ -221,9 +232,9 @@ const styles = StyleSheet.create({
   fallbackPin: { fontSize: 20 },
   fallbackText: {
     fontSize: 12,
-    color: '#374151',
+    color: c.textSecondary,
     fontWeight: '600',
     textAlign: 'center',
   },
-  fallbackHint: { fontSize: 11, color: '#9ca3af' },
-});
+  fallbackHint: { fontSize: 11, color: c.textFaint },
+}));

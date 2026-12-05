@@ -38,8 +38,11 @@ import {
   useLocations,
   useLocationsWithPending,
 } from '@/lib/location-queries';
+import { makeStyles, useColors } from '@/lib/use-theme';
 
 export default function LocationsScreen() {
+  const styles = useStyles();
+  const c = useColors();
   // Every saved place, not just the ones currently armed — a place whose tasks
   // are all done still needs to be renameable and deletable.
   const { data: locations = [], isLoading, error } = useLocations();
@@ -95,7 +98,7 @@ export default function LocationsScreen() {
 
         {overCap ? (
           <View style={styles.warning}>
-            <Ionicons name="warning-outline" size={16} color="#b45309" />
+            <Ionicons name="warning-outline" size={16} color={c.warning} />
             <Text style={styles.warningText}>
               {Platform.OS === 'ios' ? 'iOS' : 'Android'} watches at most {cap}{' '}
               places at once. The {targets.length - cap} with the fewest open
@@ -106,7 +109,7 @@ export default function LocationsScreen() {
 
         {isLoading ? (
           <View style={styles.loading}>
-            <ActivityIndicator color="#6366f1" />
+            <ActivityIndicator color={c.accent} />
           </View>
         ) : error ? (
           <Text style={styles.error}>Could not load your saved places.</Text>
@@ -146,6 +149,8 @@ function PlaceCard({
   editing: boolean;
   onToggleEdit: () => void;
 }) {
+  const styles = useStyles();
+  const c = useColors();
   const [name, setName] = useState(location.name);
   const [saving, setSaving] = useState(false);
 
@@ -242,11 +247,11 @@ function PlaceCard({
           <Ionicons
             name={editing ? 'checkmark' : 'pencil'}
             size={16}
-            color="#6b7280"
+            color={c.textMuted}
           />
         </Pressable>
         <Pressable onPress={confirmDelete} hitSlop={8} style={styles.iconBtn}>
-          <Ionicons name="trash-outline" size={16} color="#dc2626" />
+          <Ionicons name="trash-outline" size={16} color={c.danger} />
         </Pressable>
       </View>
 
@@ -257,7 +262,7 @@ function PlaceCard({
             : `${pendingCount} open ${pendingCount === 1 ? 'task' : 'tasks'}`}
         </Text>
         {paused ? <Text style={styles.pausedTag}>Paused</Text> : null}
-        {saving ? <ActivityIndicator size="small" color="#6366f1" /> : null}
+        {saving ? <ActivityIndicator size="small" color={c.accent} /> : null}
       </View>
 
       {/* A one-off place is here only because it holds a region; it isn't in
@@ -307,44 +312,44 @@ function PlaceCard({
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#f9fafb' },
+const useStyles = makeStyles((c) => ({
+  screen: { flex: 1, backgroundColor: c.background },
   content: { padding: 16, paddingBottom: 40 },
-  blurb: { fontSize: 13, color: '#6b7280', lineHeight: 19, marginBottom: 14 },
+  blurb: { fontSize: 13, color: c.textTertiary, lineHeight: 19, marginBottom: 14 },
   warning: {
     flexDirection: 'row',
     gap: 8,
     alignItems: 'flex-start',
-    backgroundColor: '#fffbeb',
+    backgroundColor: c.warningSoft,
     borderRadius: 10,
     padding: 10,
     marginBottom: 14,
   },
-  warningText: { flex: 1, fontSize: 12, color: '#b45309', lineHeight: 17 },
+  warningText: { flex: 1, fontSize: 12, color: c.warning, lineHeight: 17 },
   loading: { paddingVertical: 40, alignItems: 'center' },
-  error: { fontSize: 13, color: '#dc2626', paddingVertical: 20 },
-  empty: { fontSize: 13, color: '#6b7280', lineHeight: 19, paddingVertical: 20 },
+  error: { fontSize: 13, color: c.danger, paddingVertical: 20 },
+  empty: { fontSize: 13, color: c.textTertiary, lineHeight: 19, paddingVertical: 20 },
 
   card: {
-    backgroundColor: '#fff',
+    backgroundColor: c.surface,
     borderRadius: 14,
     padding: 14,
     marginBottom: 10,
     borderWidth: 1,
-    borderColor: '#f3f4f6',
+    borderColor: c.border,
   },
   cardPaused: { opacity: 0.6 },
   cardHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  name: { fontSize: 15, fontWeight: '600', color: '#111827' },
+  name: { fontSize: 15, fontWeight: '600', color: c.text },
   nameInput: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#111827',
+    color: c.text,
     borderBottomWidth: 1,
-    borderBottomColor: '#c7d2fe',
+    borderBottomColor: c.accentBorder,
     paddingVertical: 2,
   },
-  address: { fontSize: 12, color: '#6b7280', marginTop: 2 },
+  address: { fontSize: 12, color: c.textMuted, marginTop: 2 },
   iconBtn: { padding: 6 },
   metaRow: {
     flexDirection: 'row',
@@ -352,18 +357,18 @@ const styles = StyleSheet.create({
     gap: 8,
     marginTop: 8,
   },
-  meta: { fontSize: 12, color: '#6b7280' },
+  meta: { fontSize: 12, color: c.textMuted },
   pausedTag: {
     fontSize: 10,
     fontWeight: '700',
-    color: '#b45309',
-    backgroundColor: '#fffbeb',
+    color: c.warning,
+    backgroundColor: c.warningSoft,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 6,
     overflow: 'hidden',
   },
-  radiusSummary: { fontSize: 12, color: '#9ca3af', marginTop: 6 },
+  radiusSummary: { fontSize: 12, color: c.textFaint, marginTop: 6 },
   oneOffRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -372,28 +377,28 @@ const styles = StyleSheet.create({
     marginTop: 8,
     paddingTop: 8,
     borderTopWidth: 1,
-    borderTopColor: '#f3f4f6',
+    borderTopColor: c.border,
   },
-  oneOffText: { flex: 1, fontSize: 11, color: '#9ca3af' },
+  oneOffText: { flex: 1, fontSize: 11, color: c.textFaint },
   keepBtn: {
     paddingVertical: 6,
     paddingHorizontal: 12,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#c7d2fe',
+    borderColor: c.accentBorder,
   },
-  keepBtnText: { fontSize: 12, fontWeight: '700', color: '#4338ca' },
+  keepBtnText: { fontSize: 12, fontWeight: '700', color: c.accentText },
   radiusRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
   radiusChip: {
     paddingVertical: 7,
     paddingHorizontal: 12,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#e5e7eb',
+    borderColor: c.border,
     alignItems: 'center',
   },
-  radiusChipOn: { backgroundColor: '#6366f1', borderColor: '#6366f1' },
-  radiusChipText: { fontSize: 12, fontWeight: '700', color: '#374151' },
-  radiusChipMeta: { fontSize: 10, color: '#9ca3af', marginTop: 1 },
-  radiusChipTextOn: { color: '#fff' },
-});
+  radiusChipOn: { backgroundColor: c.accentFill, borderColor: c.accentFill },
+  radiusChipText: { fontSize: 12, fontWeight: '700', color: c.textSecondary },
+  radiusChipMeta: { fontSize: 10, color: c.textFaint, marginTop: 1 },
+  radiusChipTextOn: { color: c.onAccent },
+}));

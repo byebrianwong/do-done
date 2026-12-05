@@ -13,6 +13,11 @@
 import { OVERDUE_COLOR, PRIORITY_CONFIG } from '@do-done/shared';
 import type { Project } from '@do-done/shared';
 
+// The app's dark mode lifts project and aisle colours by the same amount, from
+// the same function, so a project is the same colour in the app and on the
+// home screen. See lib/theme.ts.
+import { DARK_LIFT, parseHex, toHex } from '../lib/theme';
+
 export interface WidgetTheme {
   /** Which table this is — for tests, and for the odd asymmetric decision. */
   scheme: 'light' | 'dark';
@@ -82,13 +87,6 @@ export const DARK_THEME: WidgetTheme = {
 };
 
 /**
- * How far a project's colour is lifted toward white on the dark card. Enough to
- * clear a #191b22 ground; small enough that the colour is still the one the
- * user picked.
- */
-const DARK_LIFT = 0.28;
-
-/**
  * A chosen colour as this theme draws it.
  *
  * The hue is **never** replaced. A user who picked green for Home has to find
@@ -108,7 +106,7 @@ export function themedColor(
   const rgb = color ? parseHex(color) : null;
   if (!rgb) return theme.noProjectRing;
   if (theme.scheme === 'light') return toHex(rgb);
-  return toHex(rgb.map((c) => c + (255 - c) * DARK_LIFT) as Rgb);
+  return toHex(rgb.map((c) => c + (255 - c) * DARK_LIFT) as [number, number, number]);
 }
 
 /** A project's ring colour for a theme. */
@@ -117,22 +115,4 @@ export function ringColor(
   theme: WidgetTheme
 ): string {
   return themedColor(project?.color, theme);
-}
-
-type Rgb = [number, number, number];
-
-function parseHex(value: string): Rgb | null {
-  const m = /^#([0-9a-fA-F]{6})$/.exec(value.trim());
-  if (!m) return null;
-  const n = parseInt(m[1], 16);
-  return [(n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff];
-}
-
-function toHex(rgb: Rgb): string {
-  return (
-    '#' +
-    rgb
-      .map((c) => Math.round(Math.min(255, Math.max(0, c))).toString(16).padStart(2, '0'))
-      .join('')
-  );
 }

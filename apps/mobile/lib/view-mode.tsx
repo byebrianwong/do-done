@@ -22,6 +22,14 @@ export type AgendaMode = 'today' | 'upcoming';
 export type TasksMode = 'all' | 'inbox';
 
 /**
+ * How the Agenda tab draws its two views. `list` is Today and Upcoming as
+ * lists. `timeline` draws the same two ranges on a time axis: Today becomes
+ * the day view and Upcoming the 3-day view. It is a separate setting from the
+ * mode, so the swap and the deep links keep meaning Today ⟷ Upcoming in both.
+ */
+export type AgendaLayout = 'list' | 'timeline';
+
+/**
  * Why a mode last changed. `swap` is the user swapping (the header button or a
  * re-tap of the tab); `set` is anything else — a deep link, a notification, or
  * the launch-time restore. Only a swap animates; see `lib/swap-motion.ts`.
@@ -31,14 +39,16 @@ export type ModeChangeCause = 'swap' | 'set';
 export interface ViewModes {
   agenda: AgendaMode;
   tasks: TasksMode;
+  agendaLayout: AgendaLayout;
 }
 
 const AGENDA_KEY = 'nav:mode:agenda';
 const TASKS_KEY = 'nav:mode:tasks';
+const AGENDA_LAYOUT_KEY = 'nav:layout:agenda';
 
 // Both default to the half people live in, so a first launch — and any launch
 // where the read fails — opens on Today and All.
-let state: ViewModes = { agenda: 'today', tasks: 'all' };
+let state: ViewModes = { agenda: 'today', tasks: 'all', agendaLayout: 'list' };
 
 /**
  * Whether anything has set a mode since launch. A deep link into `/upcoming`
@@ -46,6 +56,8 @@ let state: ViewModes = { agenda: 'today', tasks: 'all' };
  * newer instruction — without this the restore would quietly overrule it.
  */
 let touched = false;
+/** The same, for the layout. Only the header toggle sets it. */
+let layoutTouched = false;
 
 const lastCause: { agenda: ModeChangeCause; tasks: ModeChangeCause } = {
   agenda: 'set',
@@ -98,6 +110,23 @@ export function setTasksMode(
   AsyncStorage.setItem(TASKS_KEY, mode).catch(() => {});
 }
 
+/**
+ * Switch the Agenda tab between lists and the timeline. Recorded as a swap so
+ * the two crossfade, the same as Today ⟷ Upcoming.
+ */
+export function setAgendaLayout(layout: AgendaLayout): void {
+  layoutTouched = true;
+  if (state.agendaLayout === layout) return;
+  lastCause.agenda = 'swap';
+  state = { ...state, agendaLayout: layout };
+  emit();
+  AsyncStorage.setItem(AGENDA_LAYOUT_KEY, layout).catch(() => {});
+}
+
+export function toggleAgendaLayout(): void {
+  setAgendaLayout(state.agendaLayout === 'list' ? 'timeline' : 'list');
+}
+
 export function toggleAgendaMode(): void {
   setAgendaMode(state.agenda === 'today' ? 'upcoming' : 'today', 'swap');
 }
@@ -108,23 +137,36 @@ export function toggleTasksMode(): void {
 
 /** Read back what the app last opened on. Called once, from the root layout. */
 export async function hydrateViewModes(): Promise<void> {
-  let stored: [string | null, string | null];
+  let stored: [string | null, string | null, string | null];
   try {
     stored = (await Promise.all([
       AsyncStorage.getItem(AGENDA_KEY),
       AsyncStorage.getItem(TASKS_KEY),
-    ])) as [string | null, string | null];
+      AsyncStorage.getItem(AGENDA_LAYOUT_KEY),
+    ])) as [string | null, string | null, string | null];
   } catch {
     // The defaults are a good answer; a failed read must not block the tabs.
     return;
   }
-  if (touched) return;
-  const [agenda, tasks] = stored;
+  const [agenda, tasks, layout] = stored;
+  // A deep link that set a mode wins over the stored modes, but says nothing
+  // about the layout, so the layout is restored on its own terms.
   const next: ViewModes = {
-    agenda: agenda === 'upcoming' ? 'upcoming' : 'today',
-    tasks: tasks === 'inbox' ? 'inbox' : 'all',
+    agenda: touched ? state.agenda : agenda === 'upcoming' ? 'upcoming' : 'today',
+    tasks: touched ? state.tasks : tasks === 'inbox' ? 'inbox' : 'all',
+    agendaLayout: layoutTouched
+      ? state.agendaLayout
+      : layout === 'timeline'
+        ? 'timeline'
+        : 'list',
   };
-  if (next.agenda === state.agenda && next.tasks === state.tasks) return;
+  if (
+    next.agenda === state.agenda &&
+    next.tasks === state.tasks &&
+    next.agendaLayout === state.agendaLayout
+  ) {
+    return;
+  }
   lastCause.agenda = 'set';
   lastCause.tasks = 'set';
   state = next;
@@ -133,8 +175,9 @@ export async function hydrateViewModes(): Promise<void> {
 
 /** Test seam. */
 export function resetViewModes(): void {
-  state = { agenda: 'today', tasks: 'all' };
+  state = { agenda: 'today', tasks: 'all', agendaLayout: 'list' };
   touched = false;
+  layoutTouched = false;
   lastCause.agenda = 'set';
   lastCause.tasks = 'set';
   emit();

@@ -18,7 +18,7 @@
  * starts where the old one stopped and turns to its own angle.
  */
 import React, { useEffect } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, {
   Easing,
@@ -28,6 +28,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { reduceMotionNow } from '@/lib/reduce-motion';
+import { makeStyles, useColors } from '@/lib/use-theme';
 import {
   SWAP_GLYPH_MS,
   glyphTurn,
@@ -55,6 +56,8 @@ interface Props {
 }
 
 export function SwapTitle({ tab, label, flipped, onSwap, swapsTo }: Props) {
+  const styles = useStyles();
+  const c = useColors();
   // Read once, at mount: where the previous title left the glyph.
   const angle = useSharedValue(
     (() => {
@@ -107,43 +110,52 @@ export function SwapTitle({ tab, label, flipped, onSwap, swapsTo }: Props) {
         ]}
       >
         <Animated.View style={glyphStyle}>
-          <Ionicons name="swap-horizontal" size={17} color="#4f46e5" />
+          <Ionicons name="swap-horizontal" size={17} color={c.accentText} />
         </Animated.View>
       </Pressable>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((c) => ({
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  title: { fontSize: 22, fontWeight: '700', color: '#111827' },
+  title: { fontSize: 22, fontWeight: '700', color: c.text },
   pill: {
     width: 28,
     height: 28,
     borderRadius: 14,
-    // One step up from the `#eef2ff` the 36px header buttons use: at 28px on
-    // the same grey the lighter tint stops reading as a control at all.
-    backgroundColor: '#e0e7ff',
+    // One step up from the indigo-50 (`accentSoft`) the 36px header buttons
+    // use: at 28px on the same grey the lighter tint stops reading as a
+    // control at all.
+    backgroundColor: c.accentSoftStrong,
     alignItems: 'center',
     justifyContent: 'center',
   },
   pressed: { opacity: 0.7 },
-});
+}));
 
 /**
  * The Agenda tab's title. Reads the mode itself so each of the two views it
  * fronts stays a one-line change from what it was.
+ *
+ * On the timeline the same two halves are named for their range: "Day" and
+ * "3 days". "Today" would be wrong there as soon as the day view is swiped to
+ * another day, and the date row under the title already says which days.
  */
 export function AgendaTitle() {
-  const { agenda } = useViewMode();
-  // The view this title sits in, not the store: see `useShownMode`.
-  const today = (useShownMode() ?? agenda) === 'today';
+  const { agenda, agendaLayout } = useViewMode();
+  // The view this title sits in, not the store: see `useShownMode`. The agenda
+  // tab's shown mode is the agenda mode, with `:timeline` on the timeline.
+  const shown = useShownMode() ?? (agendaLayout === 'timeline' ? `${agenda}:timeline` : agenda);
+  const today = shown.startsWith('today');
+  const timeline = shown.endsWith(':timeline');
+  const names = timeline ? (['Day', '3 days'] as const) : (['Today', 'Upcoming'] as const);
   return (
     <SwapTitle
       tab="agenda"
-      label={today ? 'Today' : 'Upcoming'}
+      label={today ? names[0] : names[1]}
       flipped={!today}
-      swapsTo={today ? 'Upcoming' : 'Today'}
+      swapsTo={today ? names[1] : names[0]}
       onSwap={toggleAgendaMode}
     />
   );
