@@ -584,6 +584,32 @@ of its own, and the Settings row specifically existed because the cart button
 only appeared once a list existed — so there was no way to make a first one.
 The Lists tab is permanent and has its own plus button.
 
+## Repeating tasks
+
+A task repeats when `tasks.recurrence_rule` holds an RRULE string such as
+`FREQ=WEEKLY`. Null means it does not repeat.
+
+**Both editors pick from `RECURRENCE_PRESETS`** (`packages/shared/src/task-row.ts`):
+Daily, Weekdays, Weekly, Monthly. The row subline prints its label from the same
+list, so a picked rule reads the same everywhere.
+
+- **Web's control is a Repeat button in the editor's schedule row**, beside the
+  time and the deadline (`RepeatField` in `task-edit-modal-v2.tsx`). Its rows come
+  from `repeatChoices` in `apps/web/src/lib/repeat-options.ts`.
+- **The null preset reads "Does not repeat" on web**, not "None". In a list of
+  frequencies "None" looks like a missing value rather than a choice.
+- **A rule that is not a preset gets its own selected row**, named by
+  `formatRrule`. Quick-add writes these ("every monday and friday" →
+  `FREQ=WEEKLY;BYDAY=MO,FR`), and without the row the picker would show nothing
+  selected.
+- **Escape in any editor list closes only that list.** `PickerPopover` listens in
+  the capture phase. It used to listen in the bubble phase on `window`, beside the
+  editor's own Esc-to-close handler, so Esc closed the whole editor.
+
+**Nothing rolls a repeating task forward yet.** Completing one marks it done like
+any other task, on web, mobile and MCP. The rule stays on the done row and no next
+task is created. Until that is built, the rule only changes what the row says.
+
 ## Subtasks follow their parent's project
 
 A subtask is the same work as its parent, one level down, so it lives in the

@@ -300,6 +300,87 @@ describe("The row under the calendar", () => {
   });
 });
 
+describe("Repeat", () => {
+  function openRepeat(recurrence_rule: string | null) {
+    render(
+      <TaskEditModalV2
+        task={makeTask({ scheduled_date: isoFromToday(0), recurrence_rule })}
+        open
+        onClose={vi.fn()}
+      />
+    );
+    fireEvent.click(
+      screen.getByLabelText(recurrence_rule ? /^Repeats: / : "Repeat")
+    );
+    return within(screen.getByRole("listbox", { name: "Repeat options" }));
+  }
+
+  it("names the rule the task repeats on", () => {
+    render(
+      <TaskEditModalV2
+        task={makeTask({ recurrence_rule: "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR" })}
+        open
+        onClose={vi.fn()}
+      />
+    );
+    expect(screen.getByLabelText("Repeats: Weekdays")).toBeInTheDocument();
+  });
+
+  it("picking a preset writes its rule", () => {
+    const list = openRepeat(null);
+    fireEvent.click(list.getByText("Weekly"));
+    expect(setFieldSpy).toHaveBeenCalledWith("recurrence_rule", "FREQ=WEEKLY");
+    // The list closes once a choice is made.
+    expect(screen.queryByRole("listbox", { name: "Repeat options" })).toBeNull();
+  });
+
+  it("'Does not repeat' clears the rule", () => {
+    const list = openRepeat("FREQ=DAILY");
+    fireEvent.click(list.getByText("Does not repeat"));
+    expect(setFieldSpy).toHaveBeenCalledWith("recurrence_rule", null);
+  });
+
+  it("re-picking the current rule writes nothing", () => {
+    const list = openRepeat("FREQ=DAILY");
+    fireEvent.click(list.getByText("Daily"));
+    expect(setFieldSpy).not.toHaveBeenCalledWith(
+      "recurrence_rule",
+      expect.anything()
+    );
+  });
+
+  it("shows a rule that is not a preset as the selected row", () => {
+    const list = openRepeat("FREQ=WEEKLY;BYDAY=MO,FR");
+    const selected = list.getByRole("option", { selected: true });
+    expect(selected).toHaveTextContent("Mon, Fri");
+  });
+
+  it("focuses the selected row on open and Escape returns focus to the button", () => {
+    const onClose = vi.fn();
+    render(
+      <TaskEditModalV2
+        task={makeTask({ recurrence_rule: "FREQ=MONTHLY" })}
+        open
+        onClose={onClose}
+      />
+    );
+    fireEvent.click(screen.getByLabelText("Repeats: Monthly"));
+    const list = within(
+      screen.getByRole("listbox", { name: "Repeat options" })
+    );
+    expect(document.activeElement).toBe(
+      list.getByRole("option", { selected: true })
+    );
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("listbox", { name: "Repeat options" })).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByLabelText("Repeats: Monthly")
+    );
+    // Esc closed the list, not the editor under it.
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
 describe("Project cover", () => {
   it("offers a way to file an unfiled task rather than hiding the banner", () => {
     render(
