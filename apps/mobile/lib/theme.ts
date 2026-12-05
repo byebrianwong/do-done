@@ -172,7 +172,9 @@ export const DARK_COLORS: AppColors = {
   // The dark widget card. A row is lighter than the screen behind it, the same
   // order as in light, where white rows sit on gray-100.
   surface: '#191b22',
-  surfaceMuted: '#22252d',
+  // Lighter than both `surface` and `surfaceRaised`, so a field fill still
+  // shows on a sheet.
+  surfaceMuted: '#282b34',
   surfaceRaised: '#20232b',
   fill: '#272b34',
   fillStrong: '#313541',
