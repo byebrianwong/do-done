@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   AisleTermsApi,
   AttachmentsApi,
+  GardenApi,
   LocationsApi,
   ProjectsApi,
   TasksApi,
@@ -10,6 +11,8 @@ import { TASK_COMPLETE_EXIT_MS, compareTaskOrder } from "@do-done/shared";
 import {
   demoAisleTermsApi,
   demoAttachmentsApi,
+  demoGardenApi,
+  demoHistoryDays,
   demoLocationsApi,
   demoProjectsApi,
   demoTasksApi,
@@ -101,6 +104,15 @@ describe("demo api surface", () => {
       expect(
         typeof (demoLocationsApi as unknown as Record<string, unknown>)[name],
         `LocationsApi.${name} is missing from the demo`
+      ).toBe("function");
+    }
+  });
+
+  it("implements every GardenApi method", () => {
+    for (const name of methodsOf(GardenApi.prototype)) {
+      expect(
+        typeof (demoGardenApi as unknown as Record<string, unknown>)[name],
+        `GardenApi.${name} is missing from the demo`
       ).toBe("function");
     }
   });
@@ -414,5 +426,27 @@ describe("isDemoPath", () => {
     expect(isDemoPath("/")).toBe(false);
     // The one a `startsWith("/demo")` test alone would get wrong.
     expect(isDemoPath("/demolition")).toBe(false);
+  });
+});
+
+describe("demo garden", () => {
+  beforeEach(() => resetDemoStore());
+
+  it("starts about two months in, with gaps", () => {
+    const days = demoHistoryDays(new Date(2026, 11, 6, 12));
+    expect(days.length).toBeGreaterThan(50);
+    expect(days.length).toBeLessThan(70);
+    expect(days[days.length - 1]).toBe("2026-12-05");
+  });
+
+  it("adds the days the visitor finishes tasks on", async () => {
+    const { data } = await demoGardenApi.days();
+    const sorted = [...data].sort();
+    expect(data).toEqual(sorted);
+    expect(new Set(data).size).toBe(data.length);
+    // The seed finishes a subtask today, so today counts as worked.
+    const today = new Date();
+    const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+    expect(data).toContain(iso);
   });
 });

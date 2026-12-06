@@ -20,6 +20,7 @@ import {
   withResolvedDates,
 } from "../dates.js";
 import { registerPetTools } from "./pets.js";
+import { registerGardenTools } from "./garden.js";
 
 /**
  * The one paragraph every date-touching tool description leads with. DoDone has
@@ -546,4 +547,7 @@ export function registerTools(
   // Pet tools: get_pet_state, propose_pet_goal, accept_pet_goal,
   // narrate_task_completion, get_pet_history.
   registerPetTools(server, supabase, userId);
+
+  // The garden: get_garden (read-only).
+  registerGardenTools(server, supabase, userId, clock);
 }

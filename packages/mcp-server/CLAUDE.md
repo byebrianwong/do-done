@@ -13,6 +13,8 @@ transports live elsewhere (`apps/mcp` for stdio, `apps/web` for HTTP).
   list_tags
 - `src/tools/pets.ts` — 5 pet tools: get_pet_state, propose_pet_goal,
   accept_pet_goal, narrate_task_completion, get_pet_history
+- `src/tools/garden.ts` — `get_garden`, read-only. The garden grows from
+  `garden_days`, which only a database trigger writes, so no tool can grow it
 - `src/resources/index.ts` — 4 resources: tasks://inbox, tasks://today,
   tasks://upcoming, tasks://projects
 - `src/dates.ts` — pure date rendering + agenda bucketing (tested)
