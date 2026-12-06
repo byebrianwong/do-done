@@ -15,7 +15,7 @@ import { QuickAddProvider } from "@/lib/quick-add-context";
 import { SuggestionProvider } from "@/lib/suggestions";
 import { TaskLocationsProvider } from "@/lib/task-locations-context";
 import { createServerSupabase } from "@/lib/supabase/server";
-import { PIP_HIDDEN_COOKIE } from "@/lib/pip-visibility";
+import { GARDEN_HIDDEN_COOKIE } from "@/lib/garden-visibility";
 import { LocationsApi, ProjectsApi } from "@do-done/api-client";
 import type { Project } from "@do-done/shared";
 
@@ -30,7 +30,7 @@ export default async function AppLayout({
   } = await supabase.auth.getUser();
 
   const cookieStore = await cookies();
-  const pipHidden = cookieStore.get(PIP_HIDDEN_COOKIE)?.value === "1";
+  const gardenHidden = cookieStore.get(GARDEN_HIDDEN_COOKIE)?.value === "1";
 
   let projects: Project[] = [];
   // Whether the sidebar's project list is empty because there is nothing to
@@ -83,7 +83,7 @@ export default async function AppLayout({
                     projectsUnavailable={projectsUnavailable}
                     userEmail={user?.email ?? null}
                     hasPlaces={hasPlaces}
-                    pipHidden={pipHidden}
+                    gardenHidden={gardenHidden}
                   >
                     {children}
                   </AppShell>

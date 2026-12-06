@@ -3,13 +3,13 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Project } from "@do-done/shared";
 import { SidebarNav } from "@/components/sidebar-nav";
-import { PetPanelContainer } from "@/components/pet/PetPanelContainer";
-import { PetRevealTab } from "@/components/pet/PetRevealTab";
+import { GardenPanel } from "@/components/garden/GardenPanel";
+import { GardenRevealTab } from "@/components/garden/GardenRevealTab";
 import { OPEN_COMMAND_PALETTE_EVENT } from "@/components/command-palette";
 import {
-  TOGGLE_PIP_PANEL_EVENT,
-  writePipHiddenCookie,
-} from "@/lib/pip-visibility";
+  TOGGLE_GARDEN_PANEL_EVENT,
+  writeGardenHiddenCookie,
+} from "@/lib/garden-visibility";
 
 /**
  * Responsive application shell.
@@ -28,7 +28,8 @@ export function AppShell({
   projectsUnavailable = false,
   userEmail,
   hasPlaces = false,
-  pipHidden = false,
+  gardenHidden = false,
+  showGarden,
   sidebarFooter,
   children,
 }: {
@@ -42,10 +43,16 @@ export function AppShell({
   /** Whether to offer the Places view — see `SidebarNav`. */
   hasPlaces?: boolean;
   /**
-   * Whether the Pip panel starts collapsed. Read server-side from a cookie so
-   * the first paint already has the right layout (no flash). Device-scoped.
+   * Whether the garden panel starts collapsed. Read server-side from a cookie
+   * so the first paint already has the right layout (no flash). Device-scoped.
    */
-  pipHidden?: boolean;
+  gardenHidden?: boolean;
+  /**
+   * Whether to show the garden column. Defaults to "when signed in". The demo
+   * turns it on without a signed-in user, since its garden comes from the
+   * sandbox.
+   */
+  showGarden?: boolean;
   /**
    * Replaces the account card at the foot of the sidebar. The demo puts its
    * "nothing here is saved" card there, in the slot the signed-in user's
@@ -55,21 +62,22 @@ export function AppShell({
   children: React.ReactNode;
 }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [petHidden, setPetHidden] = useState(pipHidden);
+  const [hidden, setHidden] = useState(gardenHidden);
+  const gardenOn = showGarden ?? !!userEmail;
 
-  const setPipHidden = useCallback((hidden: boolean) => {
-    setPetHidden(hidden);
-    writePipHiddenCookie(hidden);
+  const setGardenHidden = useCallback((next: boolean) => {
+    setHidden(next);
+    writeGardenHiddenCookie(next);
   }, []);
 
-  // Toggle the Pip panel from the keyboard ("p") or a window event (the
-  // command palette's "Toggle Pip panel" action). Mirrors the global "q"
-  // quick-add shortcut: ignore it while a modifier is held (so ⌘P print stays
-  // native) or while focus is in a text field. Only active when there's a
-  // panel to toggle (signed in).
+  // Toggle the garden from the keyboard ("p", the key Pip had, so the habit
+  // carries over) or a window event (the command palette's "Toggle garden").
+  // Mirrors the global "q" quick-add shortcut: ignore it while a modifier is
+  // held (so ⌘P print stays native) or while focus is in a text field. Only
+  // active when there's a panel to toggle.
   useEffect(() => {
-    if (!userEmail) return;
-    const toggle = () => setPipHidden(!petHidden);
+    if (!gardenOn) return;
+    const toggle = () => setGardenHidden(!hidden);
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key.toLowerCase() !== "p") return;
@@ -85,12 +93,12 @@ export function AppShell({
       toggle();
     };
     window.addEventListener("keydown", onKey);
-    window.addEventListener(TOGGLE_PIP_PANEL_EVENT, toggle);
+    window.addEventListener(TOGGLE_GARDEN_PANEL_EVENT, toggle);
     return () => {
       window.removeEventListener("keydown", onKey);
-      window.removeEventListener(TOGGLE_PIP_PANEL_EVENT, toggle);
+      window.removeEventListener(TOGGLE_GARDEN_PANEL_EVENT, toggle);
     };
-  }, [userEmail, petHidden, setPipHidden]);
+  }, [gardenOn, hidden, setGardenHidden]);
 
   // Lock body scroll while the mobile drawer is open so the page behind it
   // doesn't scroll under the finger.
@@ -258,16 +266,16 @@ export function AppShell({
           <div className="p-4 sm:p-6 lg:p-8">{children}</div>
         </main>
 
-        {userEmail ? (
-          petHidden ? (
+        {gardenOn ? (
+          hidden ? (
             // Out of flow (fixed) so the main column reclaims the full width.
             // xl-only, matching where the panel itself lives.
             <div className="fixed right-0 top-1/2 z-30 hidden -translate-y-1/2 xl:block">
-              <PetRevealTab onShow={() => setPipHidden(false)} />
+              <GardenRevealTab onShow={() => setGardenHidden(false)} />
             </div>
           ) : (
-            <PetPanelContainer
-              onHide={() => setPipHidden(true)}
+            <GardenPanel
+              onHide={() => setGardenHidden(true)}
               className="border-l border-neutral-200 dark:border-neutral-800"
             />
           )

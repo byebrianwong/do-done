@@ -10,6 +10,7 @@ import {
 } from "react";
 import { completionDays, isStreakDay, todayLocalISO } from "@do-done/shared";
 import { getClientTasksApi } from "@/lib/supabase/tasks-client";
+import { announceGardenMayHaveGrown } from "@/lib/garden-events";
 
 /**
  * Whether a completion is the one keeping the user's run of days alive.
@@ -75,6 +76,9 @@ export function CompletionStreakProvider({ children }: { children: ReactNode }) 
   }, []);
 
   const claimStreakDay = useCallback(() => {
+    // Every completion passes through here, which makes it the one place
+    // that can tell the garden to look again.
+    announceGardenMayHaveGrown();
     const have = days.current;
     if (!have) return false;
     const today = todayLocalISO();
