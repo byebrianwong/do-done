@@ -186,6 +186,21 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
             updatePeriodMillis: 1800000,
           },
           {
+            // The garden, as the last picture the app drew of it. A widget
+            // can't run 3D, so the app saves a PNG while it's open and this
+            // shows it. Tapping opens the full garden.
+            name: "Garden",
+            label: "DoDone — Garden",
+            description: "Your garden, which grows on days you finish a task",
+            minWidth: "180dp",
+            minHeight: "110dp",
+            targetCellWidth: 3,
+            targetCellHeight: 2,
+            resizeMode: "horizontal|vertical",
+            previewImage: "./assets/images/icon.png",
+            updatePeriodMillis: 0,
+          },
+          {
             // Everything in one list or project, picked in the widget itself.
             // The default footprint is a cell taller than Today's, because this
             // is the only widget that has to ask a question before it can
