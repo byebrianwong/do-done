@@ -30,6 +30,7 @@ import {
   compareTaskOrder,
   rankBetween,
   TASK_ORDER_STEP,
+  completionDays,
 } from "@do-done/shared";
 import type { Aisle, AisleMemory } from "@do-done/shared";
 import type {
@@ -39,6 +40,7 @@ import type {
   LocationsApi,
   LocationWithPending,
   PantryApi,
+  GardenApi,
   ProjectsApi,
   TasksApi,
   UserPrefsApi,
@@ -1172,10 +1174,36 @@ class DemoPantryApiImpl {
   }
 }
 
+/**
+ * The sandbox's days worked.
+ *
+ * A visitor has no history of their own, and a garden on its first day is a
+ * patch of dirt with one seed. So the demo starts about two months in: a
+ * history of days generated back from today, with the gaps a real person
+ * leaves. Days on which the visitor finishes tasks in the demo are added on
+ * top, the way the real trigger records them, so the garden reacts.
+ */
+export function demoHistoryDays(today: Date = new Date()): string[] {
+  const out: string[] = [];
+  for (let i = 70; i >= 1; i--) {
+    if (i % 7 === 3 || i % 11 === 0) continue;
+    out.push(addDaysLocalISO(-i, today));
+  }
+  return out;
+}
+
+class DemoGardenApiImpl {
+  async days() {
+    const worked = completionDays(getDemoState().tasks.filter((t) => !t.is_list_item && !t.deleted_at).map((t) => t.completed_at));
+    return { data: [...new Set([...demoHistoryDays(), ...worked])].sort(), error: null };
+  }
+}
+
 const demoLocations = new DemoLocationsApiImpl();
 const demoProjects = new DemoProjectsApiImpl();
 const demoAisleTerms = new DemoAisleTermsApiImpl();
 const demoPantry = new DemoPantryApiImpl();
+const demoGarden = new DemoGardenApiImpl();
 const demoPrefs = new DemoUserPrefsApiImpl();
 
 // Structural doubles, so the casts are the seam's one deliberate lie. They are
@@ -1188,6 +1216,7 @@ export const demoProjectsApi = demoProjects as unknown as ProjectsApi;
 export const demoUserPrefsApi = demoPrefs as unknown as UserPrefsApi;
 export const demoAisleTermsApi = demoAisleTerms as unknown as AisleTermsApi;
 export const demoPantryApi = demoPantry as unknown as PantryApi;
+export const demoGardenApi = demoGarden as unknown as GardenApi;
 /** Lets the seed install a history, so a visitor arrives with one. */
 export const preloadDemoPantry = (listId: string, entries: PantryEntry[]) =>
   demoPantry.preload(listId, entries);
