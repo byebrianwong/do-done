@@ -1,4 +1,7 @@
 import "react-native-url-polyfill/auto";
+// Before createClient: gives auth-js the Web Crypto it needs for an S256
+// PKCE challenge. See web-crypto-polyfill.ts.
+import "./web-crypto-polyfill";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createClient } from "@supabase/supabase-js";
 import {
@@ -33,7 +36,8 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     // PKCE, so Google sign-in returns a one-time code rather than the tokens
     // themselves. On Android any app can register the `dodone://` scheme, and
     // a code is useless to it without the verifier this client stored. See
-    // lib/google-sign-in.ts.
+    // lib/google-sign-in.ts. The challenge is S256 once web-crypto-polyfill.ts
+    // has expo-crypto to work with, and "plain" on a build without it.
     flowType: 'pkce',
   },
   // A stuck request must fail rather than wait forever. See fetch-timeout.ts.

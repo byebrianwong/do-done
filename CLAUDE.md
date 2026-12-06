@@ -5854,13 +5854,29 @@ The flow, in `lib/google-sign-in.ts`:
   other auth call this affects is email sign-up: its confirmation link now ends
   on the web with `?code=` instead of a token fragment. The address is
   confirmed either way, and the user then signs in with their password.
-- **The PKCE challenge is "plain", not SHA-256.** React Native has no Web
-  Crypto, so auth-js sends the verifier itself as the challenge and logs
-  "WebCrypto API is not supported". The return URL is still useless to another
-  app, because it carries only the code. The verifier did travel in the
-  authorize URL, though, so this is weaker than S256. Fixing it means a
-  `crypto.subtle.digest` polyfill backed by `expo-crypto`, which is a native
-  module and needs a fresh `eas build`.
+- **The PKCE challenge is S256, on a build that has `expo-crypto`.** auth-js
+  picks the method by looking at the global `crypto`. With no `crypto.subtle`
+  it sends the verifier itself as the challenge ("plain") and logs
+  "WebCrypto API is not supported". With no `crypto` at all it also builds the
+  verifier from `Math.random`. Hermes has neither. `lib/web-crypto-polyfill.ts`
+  fills in `crypto.getRandomValues` and `crypto.subtle.digest` (SHA-256 only)
+  from `expo-crypto`, and `supabase.ts` imports it before `createClient`. The
+  rules are in `lib/web-crypto.ts`, and its test runs auth-js's own helpers, so
+  a later auth-js that decides some other way fails there rather than on the
+  phone.
+  - `expo-crypto` is a native module, so this needs a fresh `eas build`. It is
+    checked with `requireOptionalNativeModule` and required lazily. On an older
+    build nothing is installed and sign-in uses "plain" as before. The return
+    URL is useless to another app either way, because it carries only the code.
+    Because nothing throws on an older build, the app version did not change.
+  - Checked on the iOS simulator with a build that has the module: no warning,
+    the authorize URL carries `code_challenge_method=s256`, and Supabase
+    answers it with a redirect to Google. The same bundle also ran on an older
+    build without the module and did not crash. Not seen on Android.
+  - The polyfill's `subtle` has `digest` and nothing else. auth-js's
+    `getClaims()` reads `'subtle' in crypto` as full Web Crypto and calls
+    `importKey`, so on mobile it would throw for an asymmetric JWT instead of
+    falling back to `getUser()`. Do not call `getClaims()` on mobile.
 - **`dodone://auth-callback` must be in the Supabase redirect allowlist**
   (Dashboard → Authentication → URL Configuration → Redirect URLs). If it is
   not, Supabase silently sends the browser to the Site URL instead, and the
