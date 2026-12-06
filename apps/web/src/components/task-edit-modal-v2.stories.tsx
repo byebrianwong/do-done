@@ -360,6 +360,32 @@ export const PickingDeadlineDate: Story = {
 };
 
 /**
+ * A repeating task, with the Repeat list opened. The button names the rule
+ * ("Weekdays"), and the list offers the shared presets plus "Does not repeat"
+ * to clear it.
+ */
+export const PickingRepeat: Story = {
+  args: {
+    task: makeTask({
+      title: "Morning stand-up",
+      priority: "p3",
+      scheduled_date: today,
+      recurrence_rule: "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
+      tags: ["team"],
+    }),
+    open: true,
+    onClose: () => {},
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByTitle("Repeats weekdays"));
+    await waitFor(() =>
+      expect(canvas.getByText("Does not repeat")).toBeInTheDocument()
+    );
+  },
+};
+
+/**
  * The do-time scroller, opened automatically. Half-hour slots auto-centered on
  * the hour nearest now; the precise native input is tucked behind "Specific
  * time" for the rare exact-minute case.
