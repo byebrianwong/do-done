@@ -71,7 +71,9 @@ export function createGardenView(T: Three, initial: GardenState, opts: GardenVie
   scene.background = new T.Color(GARDEN_FOG);
   scene.fog = new T.Fog(GARDEN_FOG, 19, 31);
 
-  const camera = new T.PerspectiveCamera(30, opts.width / opts.height, 0.1, 120);
+  // near is 1, not 0.1: mobile GPUs often have a 16-bit depth buffer, and a
+  // near plane that close leaves too little precision for the far meadow.
+  const camera = new T.PerspectiveCamera(30, opts.width / opts.height, 1, 150);
   const view = { theta: 0, phi: DEFAULT_PHI, dist: 20, target: new T.Vector3(0, 0, 0.3) };
 
   const hemi = new T.HemisphereLight(0xfff4dc, 0x4f6f3c, 1.55);
@@ -89,6 +91,13 @@ export function createGardenView(T: Three, initial: GardenState, opts: GardenVie
   const grassTop = grassMaterial(T);
   grassTop.userData.base = new T.Color(0xffffff);
   kit.materials.set("grassTop", grassTop);
+
+  // On phones three.js shadow maps fail (expo-gl reports INVALID_OPERATION
+  // and draws nothing), so the phone turns them off and every plant gets a
+  // soft round shadow drawn on the lawn instead.
+  const blob = new T.MeshBasicMaterial({ color: 0x1d3a14, transparent: true, opacity: 0.22, depthWrite: false });
+  const blobGeo = new T.CircleGeometry(1, 20).rotateX(-Math.PI / 2);
+  blob.userData.geo = blobGeo;
 
   let world = new T.Group();
   scene.add(world);
@@ -117,7 +126,9 @@ export function createGardenView(T: Three, initial: GardenState, opts: GardenVie
       const b = buildPlant(kit, p);
       world.add(b.group);
       anim.heads.push(...b.heads);
+      if (!shadows) world.add(blobShadow(T, blob, b.group.position.x, b.group.position.z, blobSize(p.species, p.stage)));
     }
+    if (!shadows && s.cherryStage >= 0) world.add(blobShadow(T, blob, 0.15, 0.1, s.cherryStage >= 3 ? 0.35 + s.cherryStage * 0.12 : 0.3));
 
     buildWiltExtras(T, kit, world, anim, rx, rz, s.seed);
     if (s.cherryStage >= 5) buildPetals(T, kit, world, anim, cherry.top);
@@ -148,7 +159,10 @@ export function createGardenView(T: Three, initial: GardenState, opts: GardenVie
     const { rx, rz } = size;
     const vfov = (camera.fov * Math.PI) / 180;
     const hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
-    view.dist = Math.max(rx * 2.4 + 2.5, rz * 3.3 + 2.5, (rx * 0.82) / Math.tan(hfov / 2));
+    // A tall screen needs more room: the near edge of the block is closer to
+    // the camera than its middle, so it is wider on screen than rx suggests.
+    const fit = camera.aspect < 0.7 ? 1.05 : 0.82;
+    view.dist = Math.max(rx * 2.4 + 2.5, rz * 3.3 + 2.5, (rx * fit) / Math.tan(hfov / 2));
     scene.fog = new T.Fog(GARDEN_FOG, view.dist * 0.9, view.dist * 1.55);
   }
 
@@ -251,6 +265,8 @@ export function createGardenView(T: Three, initial: GardenState, opts: GardenVie
       disposeTree(world, kit);
       kit.dispose();
       grassTop.map?.dispose();
+      blob.dispose();
+      blobGeo.dispose();
       renderer.dispose();
     },
   };
@@ -331,7 +347,9 @@ function buildGround(T: Three, k: Kit, world: THREE.Group, grassTop: THREE.Mater
   const strata = new T.Mesh(block.clone().scale(1.004, 0.35, 1.004).translate(0, -0.42, 0), [k.mat(0x6e4a30), k.mat(0x6e4a30)]);
   world.add(strata);
 
-  const meadow = k.mesh(new T.CircleGeometry(60, 48).rotateX(-Math.PI / 2), k.mat(0x4f8a3e), false, true);
+  // A grid of small triangles, not one big disc: on phone GPUs a triangle 60
+  // units long clips and fogs badly and showed as white wedges.
+  const meadow = k.mesh(new T.PlaneGeometry(120, 120, 24, 24).rotateX(-Math.PI / 2), k.mat(0x4f8a3e), false, true);
   meadow.position.y = -0.7;
   world.add(meadow);
 
@@ -465,12 +483,29 @@ function butterfly(
   return g;
 }
 
+function blobShadow(T: Three, m: THREE.MeshBasicMaterial, x: number, z: number, r: number): THREE.Mesh {
+  const mesh = new T.Mesh(m.userData.geo as THREE.BufferGeometry, m);
+  mesh.position.set(x + r * 0.15, 0.012, z + r * 0.1);
+  mesh.scale.set(r, 1, r * 0.8);
+  mesh.renderOrder = 1;
+  mesh.userData.sharedGeometry = true;
+  return mesh;
+}
+
+function blobSize(species: string, stage: number): number {
+  if (species === "bush") return 0.25 + stage * 0.12;
+  if (species === "fern") return 0.2 + stage * 0.08;
+  if (species === "rock") return 0.25;
+  if (species === "grass" || species === "clover") return 0.12 + stage * 0.04;
+  return 0.1 + stage * 0.04;
+}
+
 /** Free everything built for one state, except the kit's shared geometry and materials. */
 function disposeTree(root: THREE.Object3D, k: Kit) {
   const shared = new Set<THREE.BufferGeometry>(Object.values(k.geo));
   root.traverse((o) => {
     const m = o as THREE.Mesh;
-    if (m.geometry && !shared.has(m.geometry)) m.geometry.dispose();
+    if (m.geometry && !shared.has(m.geometry) && !m.userData?.sharedGeometry) m.geometry.dispose();
     if (m.userData?.ownMaterial) (m.material as THREE.Material).dispose();
   });
 }

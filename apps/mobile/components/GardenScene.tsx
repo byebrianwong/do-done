@@ -1,9 +1,11 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import { PanResponder, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import type { GardenState } from '@do-done/shared';
-import type { GardenView } from '@do-done/garden-3d';
+import * as THREE from 'three';
+import { createGardenView, type GardenView } from '@do-done/garden-3d';
 import { loadGLView, type GardenGL, type GLViewLike } from '@/lib/garden-gl';
 import { reduceMotionNow } from '@/lib/reduce-motion';
+import { ensureFinalizationRegistry } from '@/lib/finalization-registry-shim';
 
 export interface GardenSceneHandle {
   /** A PNG of the current frame, written to the cache directory. */
@@ -14,9 +16,10 @@ export interface GardenSceneHandle {
  * The 3D garden on the phone: the same renderer as web, drawn into an expo-gl
  * surface.
  *
- * three.js is required when the GL context arrives rather than at the top of
- * the file, so it costs nothing at launch and nothing on a screen that never
- * shows the garden.
+ * three.js is a static ES import. `require('three')` would get three's
+ * CommonJS build, which calls process.emitWarning at load, and React Native's
+ * process has no such function. A dynamic import() hung in Metro's dev
+ * server, so the module loads with the screen instead.
  *
  * The animation loop runs only while `active` and not under Reduce Motion.
  * With `interactive`, a horizontal drag turns the garden.
@@ -26,7 +29,9 @@ export const GardenScene = forwardRef<GardenSceneHandle, {
   active: boolean;
   interactive?: boolean;
   style?: StyleProp<ViewStyle>;
-}>(function GardenScene({ state, active, interactive = false, style }, ref) {
+  /** Called once the first frame is on the surface, e.g. to take a snapshot. */
+  onReady?: () => void;
+}>(function GardenScene({ state, active, interactive = false, style, onReady }, ref) {
   const GLView = loadGLView();
   const viewRef = useRef<GardenView | null>(null);
   const glRef = useRef<GLViewLike | null>(null);
@@ -53,10 +58,7 @@ export const GardenScene = forwardRef<GardenSceneHandle, {
   };
 
   const onContextCreate = (gl: GardenGL) => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const THREE = require('three') as typeof import('three');
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { createGardenView } = require('@do-done/garden-3d') as typeof import('@do-done/garden-3d');
+    ensureFinalizationRegistry();
     const width = gl.drawingBufferWidth;
     const height = gl.drawingBufferHeight;
     // three.js wants a canvas for its size and event hooks. With a context
@@ -71,12 +73,27 @@ export const GardenScene = forwardRef<GardenSceneHandle, {
         pixelRatio: 1,
         reduceMotion: reduceMotionNow(),
         onFrame: () => gl.endFrameEXP(),
+        // Shadow maps fail on expo-gl (INVALID_OPERATION, nothing drawn). The
+        // renderer draws soft round shadows under each plant instead.
+        shadows: false,
       });
       viewRef.current.resize(width, height);
-    } catch {
+    } catch (e) {
+      console.warn('Garden: the 3D view could not start', e instanceof Error ? e.message : String(e));
       viewRef.current = null;
       return;
     }
+    // Draw again over the next two frames. A frame drawn inside
+    // onContextCreate can land before the surface is on screen, and with the
+    // loop off (Reduce Motion, or a screen not in view) nothing would ever
+    // replace it: the garden stayed blank on a cold start.
+    requestAnimationFrame(() => {
+      viewRef.current?.render();
+      requestAnimationFrame(() => {
+        viewRef.current?.render();
+        onReady?.();
+      });
+    });
     if (activeRef.current) rafRef.current = requestAnimationFrame(loop);
   };
 
