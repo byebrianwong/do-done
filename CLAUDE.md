@@ -5854,10 +5854,20 @@ The flow, in `lib/google-sign-in.ts`:
   other auth call this affects is email sign-up: its confirmation link now ends
   on the web with `?code=` instead of a token fragment. The address is
   confirmed either way, and the user then signs in with their password.
+- **The PKCE challenge is "plain", not SHA-256.** React Native has no Web
+  Crypto, so auth-js sends the verifier itself as the challenge and logs
+  "WebCrypto API is not supported". The return URL is still useless to another
+  app, because it carries only the code. The verifier did travel in the
+  authorize URL, though, so this is weaker than S256. Fixing it means a
+  `crypto.subtle.digest` polyfill backed by `expo-crypto`, which is a native
+  module and needs a fresh `eas build`.
 - **`dodone://auth-callback` must be in the Supabase redirect allowlist**
   (Dashboard → Authentication → URL Configuration → Redirect URLs). If it is
   not, Supabase silently sends the browser to the Site URL instead, and the
-  sheet never returns to the app.
+  sheet never returns to the app. It shows the DoDone website inside the sheet.
+  A sign-in started about a minute after the URL was added still landed on the
+  website, and the next one worked, so a change may take a little while to
+  apply.
 - **Google's OAuth client must list Supabase's callback.** Supabase sends
   Google `https://qvglgxixiwoolsxnmsag.supabase.co/auth/v1/callback` as the
   redirect URI, for the phone and the web alike. If that URL is not under
