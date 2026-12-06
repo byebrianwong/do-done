@@ -14,6 +14,7 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 import TaskItem from '@/components/TaskItem';
 import { RowLift } from '@/components/RowLift';
 import OverdueSection from '@/components/OverdueSection';
+import { GardenStrip } from '@/components/GardenStrip';
 import { AgendaTitle } from '@/components/SwapTitle';
 import { AgendaLayoutToggle } from '@/components/AgendaLayoutToggle';
 import QuickAddButton from '@/components/QuickAddButton';
@@ -361,11 +362,12 @@ export function TodayView() {
   const listHeader = useMemo(
     () => (
       <>
+        <GardenStrip active={active} />
         <TodaySchedule events={events} />
         <OverdueSection tasks={overdue} />
       </>
     ),
-    [events, overdue]
+    [events, overdue, active]
   );
   const emptyState = useMemo(() => <TodayEmpty />, []);
 

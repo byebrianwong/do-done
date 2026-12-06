@@ -10,7 +10,7 @@ import { useFonts } from 'expo-font';
 import { Stack, useRouter } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import 'react-native-reanimated';
 import 'react-native-gesture-handler';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -53,6 +53,7 @@ import {
   loadCompletionStreak,
   resetCompletionStreak,
 } from '@/lib/completion-streak';
+import { loadGarden, refreshGardenDay, resetGarden } from '@/lib/garden';
 
 // NOTE: the widget task handler is registered in `index.js`, the bundle entry —
 // deliberately not here. The launcher's widget update runs headlessly, with no
@@ -230,6 +231,25 @@ function RootLayoutNav() {
     }
     void loadCompletionStreak();
     return resetCompletionStreak;
+  }, [session?.user?.id]);
+
+  // The garden grows from the days worked, read once per signed-in session
+  // and again on every return to the app: the day may have changed while it
+  // was in the background, and a wilt is measured in days. Cleared on the way
+  // out, so the next account never sees this one's garden.
+  useEffect(() => {
+    if (!session?.user) {
+      resetGarden();
+      return;
+    }
+    void loadGarden();
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') refreshGardenDay();
+    });
+    return () => {
+      sub.remove();
+      resetGarden();
+    };
   }, [session?.user?.id]);
 
   // Catch tasks whose scheduled day arrived while the app was closed. No-op
