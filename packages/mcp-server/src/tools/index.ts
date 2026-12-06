@@ -19,7 +19,6 @@ import {
   summarizeTaskDates,
   withResolvedDates,
 } from "../dates.js";
-import { registerPetTools } from "./pets.js";
 import { registerGardenTools } from "./garden.js";
 
 /**
@@ -215,10 +214,7 @@ export function registerTools(
       tags: z.array(z.string()).optional(),
     },
     async ({ id, ...updates }) => {
-      // Tasks completed via MCP are tagged actor='claude' so Pip's activity
-      // log honestly attributes the work. Other updates also pass 'claude'
-      // — feeding only fires on status→done transitions inside TasksApi.update.
-      const { data, error } = await tasks.update(id, updates, "claude");
+      const { data, error } = await tasks.update(id, updates);
       if (error) return { content: [{ type: "text" as const, text: `Error: ${error.message}` }] };
       const { todayISO } = await clock.now();
       const dates = data ? summarizeTaskDates(data, todayISO).summary : null;
@@ -235,10 +231,10 @@ export function registerTools(
 
   server.tool(
     "complete_task",
-    "Mark a task as done. The completion is automatically tagged as performed by Claude in Pip's activity log so the user sees honest attribution. After completing, consider calling `narrate_task_completion` to add a brief story about what you actually did.",
+    "Mark a task as done.",
     { id: z.string().uuid() },
     async ({ id }) => {
-      const { data, error } = await tasks.complete(id, "claude");
+      const { data, error } = await tasks.complete(id);
       if (error) return { content: [{ type: "text" as const, text: `Error: ${error.message}` }] };
       return {
         content: [
@@ -543,10 +539,6 @@ export function registerTools(
       };
     }
   );
-
-  // Pet tools: get_pet_state, propose_pet_goal, accept_pet_goal,
-  // narrate_task_completion, get_pet_history.
-  registerPetTools(server, supabase, userId);
 
   // The garden: get_garden (read-only).
   registerGardenTools(server, supabase, userId, clock);

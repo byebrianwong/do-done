@@ -2,7 +2,7 @@
 //
 // Scheduling needs to turn a *wall-clock* time in the user's timezone (e.g.
 // "9:00 AM in America/New_York") into an absolute UTC instant — the inverse of
-// the read-side `localParts` trick used by pet-decay.ts. JS's Date has no
+// the read-side `localParts` trick. JS's Date has no
 // built-in for this (Date constructors interpret components as either local or
 // UTC, never an arbitrary IANA zone), so we derive the zone's offset via
 // Intl.DateTimeFormat and correct for it.

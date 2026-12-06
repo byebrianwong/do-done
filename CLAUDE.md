@@ -1300,8 +1300,8 @@ way to drive the real UI, which the login wall made impossible.
   `/demo` when inside it**, derived from `usePathname()` rather than passed down. A
   bare `/today` would bounce the visitor to the login wall the demo exists to
   avoid. Settings is dropped from the demo nav (there is no account behind it), and
-  `AppShell` takes `userEmail={null}`, which suppresses the Pip panel — Pip reads
-  its state from the database.
+  `AppShell` takes `userEmail={null}` and `showGarden`: no account footer, but
+  the garden column, which reads the sandbox's days worked (`DemoGardenApi`).
 
 ## `#` in a title: project first, tag otherwise
 
@@ -2556,6 +2556,56 @@ finishes inside the completion envelope.
   dipping and popping, the new ring overshooting by about 5% and the count pill
   growing about 14%. On web each animation fires once per action.
 
+## The garden
+
+**The garden grows one step for each day worked, never shrinks, and never dies.**
+A day worked is a local day with at least one finished task. It replaced Pip,
+the virtual pet.
+
+| Piece | Where |
+| --- | --- |
+| Days worked, recorded by a trigger | `supabase/migrations/20261206000001_garden_days.sql` |
+| Reading them | `GardenApi.days()` in `packages/api-client/src/garden.ts` |
+| Growth, wilting, the words | `buildGarden`, `gardenCaption` in `packages/shared/src/garden/` |
+| The 3D scene | `createGardenView` in `packages/garden-3d` |
+| Web | `components/garden/GardenPanel.tsx`, the right-hand column at `xl` |
+| Phone | `components/GardenStrip.tsx` on Today, `app/garden.tsx`, `lib/garden.ts` |
+| Android widget | `widgets/GardenWidget.tsx`, `components/GardenWidgetSnapshot.tsx` |
+| Agents | `get_garden`, read-only |
+
+- **Days live in their own table, written only by a trigger on `tasks`.**
+  Computing them from `completed_at` would lose a day whenever a finished task
+  is deleted (soft delete, purged an hour later) or un-completed. The trigger
+  covers every write path, the Wear app's direct writes included. It buckets by
+  `user_preferences.timezone`, skips list items and deleted rows, never deletes,
+  and never fails the task write.
+- **Nothing about the garden is stored.** `buildGarden` replays the days with
+  randomness seeded by the user id and each day's date, so every device draws
+  the same garden and a new day only adds to it. Its tests hold it to that.
+- **Wilting is a level the renderer draws, not damage.** 5, 10 and 21 days
+  without a finished task droop, close and sleep the garden. The first day
+  back brings it halfway back until the next day worked. No plant is ever
+  removed.
+- **The host passes three.js in** (`createGardenView(THREE, …)`), so web and the
+  phone each load one copy. three is pinned to **0.166.1**, the version
+  expo-three supports: later versions need `FinalizationRegistry`, which
+  Hermes lacks. Colour management is off so hex colours draw as picked.
+- **On the phone, three is a static ES import and shadow maps are off.**
+  `require('three')` loads a build that calls `process.emitWarning`, and
+  expo-gl fails shadow maps with `INVALID_OPERATION`. The renderer draws a
+  round shadow under each plant when shadows are off. expo-gl is a native
+  module required lazily, so an OTA bundle on an older build simply shows no
+  garden.
+- **The widget shows a picture the app took.** A headless widget update can't
+  open a GL context, so the app snapshots an invisible GL view at the widget's
+  size whenever what the widget shows changes. The picture only updates while
+  the app runs.
+- **Web loads three.js in its own chunk** with a dynamic import inside
+  `GardenCanvas`, and never on the server.
+- **Not yet seen on a real phone.** The strip and the full garden were seen on
+  the iOS simulator, where GL is software and too slow to judge speed or
+  dragging. `docs/garden-verification.md` is the checklist.
+
 ## Shopping lists
 
 A list of things to buy is not a project and not a note. People keep them in
@@ -2624,9 +2674,9 @@ Four rules that are not in that function:
   is inside that function so neither row component can forget it. The streak is
   gated at the two call sites instead, because `claimStreakDay()` has a side
   effect and has to be turned away *before* the call.
-- **Lists do not count.** `busyness`, the pet's project and tag tallies and its
-  last-activity proxy all carry `is_list_item = false` explicitly, since none of
-  them go through `TasksApi.read()`.
+- **Lists do not count.** `busyness` carries `is_list_item = false` explicitly,
+  since it doesn't go through `TasksApi.read()`, and the `garden_days` trigger
+  skips list items, so buying milk never grows the garden.
 
 The calendar trigger learned the same clause: a dated item re-parented into a
 list would otherwise leave a live event pointing at a tin of tomatoes.
@@ -3258,8 +3308,7 @@ remembered shop is still the best guess there is.
 write through. `clearGot` was the other candidate and would miss two cases: an item
 ticked but never cleared, and an item deleted by hand after being bought.
 
-The write is fire-and-forget, and its errors are swallowed, for the same reason as
-the pet code beside it. The task row is already correct. A lost pantry entry costs
+The write is fire-and-forget, and its errors are swallowed. The task row is already correct. A lost pantry entry costs
 one extra correction later; a failed tick costs the user the thing they came to
 buy.
 
@@ -3588,7 +3637,7 @@ pass.
 **Nothing is destroyed when you delete.** `tasks.deleted_at` is stamped, the row is
 hidden from every read, and `restore()` clears the column again. So the task that comes
 back is the same row: same id, same subtasks, same attachments, same location links,
-same pet history — and every `/task/<id>` link handed out before the delete still works.
+— and every `/task/<id>` link handed out before the delete still works.
 
 It used to recreate from a client-side snapshot (`create(toCreateInput(task))`), which
 gave back a *new* row wearing the old title. Its subtasks and files had gone with the
@@ -3608,7 +3657,7 @@ back. The Undo button was misreporting what it did.
 - **Every read filters, and there is one place to forget it.** `TasksApi.read()` is the
   private helper all fifteen reads start from, and it is the *whole* mechanism:
   **`tasks_select` is the plain `user_id = auth.uid()` and must stay that way.** Reads
-  outside `TasksApi` — busyness, project counts, the pet tallies, the calendar re-push
+  outside `TasksApi` — busyness, project counts, the calendar re-push
   routes — each carry the filter explicitly, because a deleted task that still counts
   against its project makes the sidebar disagree with the list it opens.
 - **A select policy may not hide a deleted row, and this was tried.**
@@ -5339,12 +5388,11 @@ and read at arm's length in whatever light there is.
 | Complete, reschedule | the phone when it is reachable, Supabase directly when it is not |
 | Create | the phone, always — queued when it is not reachable |
 
-A completion is one field. `TasksApi.update` does a few more things around it —
-stamps `completed_at`, feeds the pet, records a shopping item in the pantry — and
-of those only the stamp changes what the user sees, so `WearWriter` does that
-part itself and is right about the row. **The pet is not fed by a completion made
-directly by the watch**, and that is the whole cost of the direct path. It is
-paid only when the phone is out of range.
+A completion is one field. `TasksApi.update` does a little more around it —
+stamps `completed_at` and records a shopping item in the pantry — and of those
+only the stamp changes what the user sees, so `WearWriter` does that part itself
+and is right about the row. The garden's day worked is recorded by a database
+trigger, so a completion made directly by the watch grows the garden too.
 
 A create cannot be done that way. `parseTaskInput` is what makes "call the bank
 tomorrow" a task scheduled tomorrow, and it is several hundred lines of

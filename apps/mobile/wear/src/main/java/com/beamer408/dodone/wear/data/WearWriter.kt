@@ -28,11 +28,11 @@ import java.util.TimeZone
  *
  * The split is about what a write needs to be correct.
  *
- * A completion is one field. `TasksApi.update` does a few more things around it
- * — stamps `completed_at`, feeds the pet, records a shopping item in the pantry
- * — and of those only the stamp changes what the user sees, so the watch can do
- * that part itself and be right about the row. The pet feed is the one thing a
- * direct write skips, and it is skipped only when the phone is out of range.
+ * A completion is one field. `TasksApi.update` does a little more around it —
+ * stamps `completed_at` and records a shopping item in the pantry — and of those
+ * only the stamp changes what the user sees, so the watch can do that part
+ * itself and be right about the row. The garden's day worked is recorded by a
+ * database trigger, so a direct write grows the garden too.
  *
  * A create cannot be done that way. `parseTaskInput` is what turns "call the
  * bank tomorrow" into a task scheduled tomorrow, and it is a few hundred lines
@@ -130,8 +130,7 @@ object WearWriter {
       val body = entry.toJson().toString().toByteArray()
       val client = Wearable.getMessageClient(context)
       // One reachable node is enough. Sending to all of them would apply the
-      // write once per paired phone, and completing twice is not idempotent for
-      // the pet history.
+      // write once per paired phone.
       client.sendMessage(nodes.first().id, WearContract.PATH_REQUEST_SYNC, body).await()
       true
     }

@@ -4,8 +4,8 @@
  * The watch relays a write here rather than making it itself whenever the phone
  * is in range, because this is the side that has `TasksApi` — the one door web,
  * mobile and MCP all write through. A completion relayed here stamps
- * `completed_at`, feeds the pet and records a shopping item in the pantry; the
- * same completion made directly by the watch, out of range, does only the first.
+ * `completed_at` and records a shopping item in the pantry; the same completion
+ * made directly by the watch, out of range, does only the first.
  *
  * A create is *only* ever done here. `parseTaskInput` is what turns "call the
  * bank tomorrow" into a task scheduled tomorrow, and it is several hundred lines

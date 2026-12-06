@@ -37,7 +37,7 @@ apps/web       Next.js 16 (App Router) — also hosts the MCP HTTP endpoint at /
 apps/mobile    React Native / Expo (expo-router)
 apps/mcp       thin stdio entry point for the MCP server
 packages/shared       Zod schemas, constants, date/tz utils      (leaf)
-packages/api-client   Supabase client + TasksApi/ProjectsApi/LocationsApi/PetsApi/…
+packages/api-client   Supabase client + TasksApi/ProjectsApi/LocationsApi/GardenApi/…
 packages/task-engine  NLP parser, focus algorithm, scheduler
 packages/mcp-server   15 MCP tools + resources, shared by both transports
 packages/ui           design tokens
@@ -354,8 +354,7 @@ applied with `supabase migration repair --status applied …` rather than re-run
 Reference docs: [`autofill-setup.md`](autofill-setup.md),
 [`android-widget-verification.md`](android-widget-verification.md),
 [`mobile-web-parity-plan.md`](mobile-web-parity-plan.md),
-[`mobile-roadmap.md`](mobile-roadmap.md), [`pet-feature.md`](pet-feature.md),
-[`task-input-design/`](task-input-design/).
+[`mobile-roadmap.md`](mobile-roadmap.md), [`garden-verification.md`](garden-verification.md), [`task-input-design/`](task-input-design/).
 
 ---
 

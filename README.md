@@ -73,7 +73,7 @@ apps/
   mcp/      MCP server — exposes tasks to Claude Code over stdio
 packages/
   shared/        @do-done/shared       Zod schemas, types, constants, utils (leaf, no workspace deps)
-  api-client/    @do-done/api-client   Supabase clients + TasksApi/ProjectsApi/LocationsApi/PetsApi/UserPrefsApi
+  api-client/    @do-done/api-client   Supabase clients + TasksApi/ProjectsApi/LocationsApi/GardenApi/UserPrefsApi
   task-engine/   @do-done/task-engine  NLP parser, focus algorithm, scheduler, categorizer, recurrence
   ui/            @do-done/ui           Design tokens (theme.ts)
 supabase/
@@ -85,7 +85,7 @@ docs/            Design records + HANDOFF.md (current state)
 ### What each package exports (quick reference)
 
 - **`@do-done/shared`** — `TaskSchema`, `ProjectSchema`, `LocationSchema`, `UserPreferencesSchema`, … plus enums (`TaskStatus`, `TaskPriority`); constants (`PRIORITY_CONFIG`, `STATUS_CONFIG`, `FOCUS_SCORES`); utils (`todayLocalISO()`, `isOverdue()`, `formatTimeOfDay()`, `resolveQuickSchedule()`); and the sort/group/filter `display` engine shared by web + mobile.
-- **`@do-done/api-client`** — `createAnonClient()` (apps, RLS-scoped) / `createServiceClient()` (MCP, service role + explicit userId); `TasksApi` (`list`, `getById`, `create`, `update`, `complete`, `getInbox`, `getToday`, `getUpcoming`, `search`), `ProjectsApi`, `LocationsApi`, `PetsApi`, `UserPrefsApi`; the `useAutoSaveTask()` React hook.
+- **`@do-done/api-client`** — `createAnonClient()` (apps, RLS-scoped) / `createServiceClient()` (MCP, service role + explicit userId); `TasksApi` (`list`, `getById`, `create`, `update`, `complete`, `getInbox`, `getToday`, `getUpcoming`, `search`), `ProjectsApi`, `LocationsApi`, `GardenApi`, `UserPrefsApi`; the `useAutoSaveTask()` React hook.
 - **`@do-done/task-engine`** — `parseTaskInput()` (free text → structured task: `p1`, `#size`, `/today`, `/Project`, NLP dates), `generateFocusList()`, `generateWeeklySummary()`, `scheduleTasks()`, `detectRecurrence()`.
 - **`@do-done/ui`** — `colors`, `spacing`, `typography`, `radius` design tokens (`as const`).
 

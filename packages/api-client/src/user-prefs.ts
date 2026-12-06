@@ -5,13 +5,6 @@ import type {
   UserPreferences,
 } from "@do-done/shared";
 
-// Subset writable via the pet settings panel.
-export interface PetSettingsPatch {
-  hunger_daily_decay?: number;
-  happiness_weekly_decay?: number;
-  week_end_day?: number;
-}
-
 export class UserPrefsApi {
   constructor(
     private supabase: SupabaseClient,
@@ -83,18 +76,6 @@ export class UserPrefsApi {
       data: (insert.data as UserPreferences | null) ?? null,
       error: insert.error as Error | null,
     };
-  }
-
-  /** Update the pet settings subset. */
-  async updatePetSettings(
-    patch: PetSettingsPatch
-  ): Promise<{ data: UserPreferences | null; error: Error | null }> {
-    if (Object.keys(patch).length === 0) {
-      // Nothing to write — short-circuit a `.get()` so the caller still gets
-      // the current row back.
-      return this.get();
-    }
-    return this.patchPrefs({ ...patch }, "UserPrefsApi.updatePetSettings");
   }
 
   /**

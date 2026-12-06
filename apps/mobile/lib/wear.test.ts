@@ -131,7 +131,7 @@ describe('a write relayed from the watch', () => {
     expect(order).toEqual(['write', 'sync']);
   });
 
-  it('goes through TasksApi, which is what feeds the pet and stamps the row', async () => {
+  it('goes through TasksApi, which is what stamps the row', async () => {
     await runWearTask({ write: '{"op":"reschedule","taskId":"t1","value":"2026-09-09"}' });
     expect(update).toHaveBeenCalledWith('t1', { scheduled_date: '2026-09-09' });
   });
