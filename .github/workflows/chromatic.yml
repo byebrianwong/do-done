@@ -28,8 +28,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build packages (shared, api-client, task-engine)
-        run: pnpm build --filter=@do-done/shared --filter=@do-done/api-client --filter=@do-done/task-engine --filter=@do-done/ui
+      - name: Build packages (shared, api-client, task-engine, ui, garden-3d)
+        run: pnpm build --filter=@do-done/shared --filter=@do-done/api-client --filter=@do-done/task-engine --filter=@do-done/ui --filter=@do-done/garden-3d
 
       - name: Run Chromatic
         # v16 matches the chromatic@^16.6.0 dep in apps/web/package.json.
