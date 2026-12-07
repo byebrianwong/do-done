@@ -1,0 +1,477 @@
+import type * as THREE from "three";
+import type { GardenState } from "@do-done/shared";
+import { at, createKit, rng, type Kit, type Three } from "./kit.js";
+import { buildCherry, buildPlant } from "./plants.js";
+
+export interface GardenViewOptions {
+  /** A real canvas on web. On React Native, a stand-in object with width and height. */
+  canvas?: HTMLCanvasElement | OffscreenCanvas | object;
+  /** An existing GL context, from expo-gl on the phone. */
+  context?: WebGLRenderingContext | WebGL2RenderingContext;
+  width: number;
+  height: number;
+  pixelRatio?: number;
+  /** Draw one still frame per change instead of animating. */
+  reduceMotion?: boolean;
+  /** Keep the last frame readable, so snapshot() works on web. */
+  preserveDrawingBuffer?: boolean;
+  /** Called after every frame is drawn. expo-gl needs gl.endFrameEXP() here. */
+  onFrame?: () => void;
+  /** Turn shadows off on slow devices. */
+  shadows?: boolean;
+}
+
+export interface GardenView {
+  setState(state: GardenState): void;
+  resize(width: number, height: number): void;
+  /** Turn the camera. dx and dy are in pixels of drag. */
+  rotateBy(dx: number, dy: number): void;
+  resetView(): void;
+  /** Advance animation to a time in milliseconds and draw. */
+  frame(timeMs: number): void;
+  /** Draw once without advancing animation. */
+  render(): void;
+  /** A PNG data URL of the current frame (web, with preserveDrawingBuffer). */
+  snapshot(): string | null;
+  dispose(): void;
+}
+
+/** The mist the meadow fades into. Also the scene background. */
+export const GARDEN_FOG = 0xe8efe2;
+
+const DEFAULT_PHI = 0.92;
+
+/**
+ * The garden as a 3D scene: a block of grass with soil sides, sitting in a
+ * meadow that fades into mist, lit by a low sun with soft shadows.
+ *
+ * Everything is rebuilt from a GardenState. The view never decides what
+ * grows; it only draws what the engine in @do-done/shared worked out.
+ */
+export function createGardenView(T: Three, initial: GardenState, opts: GardenViewOptions): GardenView {
+  const renderer = new T.WebGLRenderer({
+    canvas: opts.canvas as HTMLCanvasElement | undefined,
+    context: opts.context as WebGL2RenderingContext | undefined,
+    antialias: true,
+    preserveDrawingBuffer: !!opts.preserveDrawingBuffer,
+  });
+  renderer.setPixelRatio(opts.pixelRatio ?? 1);
+  renderer.setSize(opts.width, opts.height, false);
+  const shadows = opts.shadows !== false;
+  renderer.shadowMap.enabled = shadows;
+  renderer.shadowMap.type = T.PCFSoftShadowMap;
+  // Colours in this file are picked as they should appear on screen, the way
+  // the art test drew them. Colour management would convert every hex value
+  // and shift the palette. The garden is the only three.js scene in the app,
+  // so switching it off globally affects nothing else.
+  T.ColorManagement.enabled = false;
+  renderer.outputColorSpace = T.LinearSRGBColorSpace;
+
+  const scene = new T.Scene();
+  scene.background = new T.Color(GARDEN_FOG);
+  scene.fog = new T.Fog(GARDEN_FOG, 19, 31);
+
+  const camera = new T.PerspectiveCamera(30, opts.width / opts.height, 0.1, 120);
+  const view = { theta: 0, phi: DEFAULT_PHI, dist: 20, target: new T.Vector3(0, 0, 0.3) };
+
+  const hemi = new T.HemisphereLight(0xfff4dc, 0x4f6f3c, 1.55);
+  scene.add(hemi);
+  const sun = new T.DirectionalLight(0xfff0d6, 2.45);
+  sun.position.set(-7, 13, 6);
+  sun.castShadow = shadows;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.bias = -0.0008;
+  sun.shadow.normalBias = 0.02;
+  scene.add(sun);
+  scene.add(sun.target);
+
+  const kit = createKit(T);
+  const grassTop = grassMaterial(T);
+  grassTop.userData.base = new T.Color(0xffffff);
+  kit.materials.set("grassTop", grassTop);
+
+  let world = new T.Group();
+  scene.add(world);
+  let anim = emptyAnim();
+  let state = initial;
+  let size = { rx: 1, rz: 1 };
+
+  function build(s: GardenState) {
+    disposeTree(world, kit);
+    scene.remove(world);
+    world = new T.Group();
+    scene.add(world);
+    anim = emptyAnim();
+    state = s;
+
+    const { rx, rz } = padClearing(s.clearing);
+    buildGround(T, kit, world, grassTop, rx, rz, s.seed);
+
+    const cherry = buildCherry(kit, s.cherryStage);
+    world.add(cherry.group);
+    anim.blossoms = cherry.blossoms;
+    anim.cherryTop = cherry.top;
+    anim.cherryStage = s.cherryStage;
+
+    for (const p of s.plants) {
+      const b = buildPlant(kit, p);
+      world.add(b.group);
+      anim.heads.push(...b.heads);
+    }
+
+    buildWiltExtras(T, kit, world, anim, rx, rz, s.seed);
+    if (s.cherryStage >= 5) buildPetals(T, kit, world, anim, cherry.top);
+    if (s.daysWorked >= 7) {
+      anim.flies.push(butterfly(T, kit, world, 0xf7d36a, 0xf2b544, { cx: rx * 0.25, cz: -rz * 0.35, r: Math.min(1.4, rx * 0.25), h: 0.9, sp: 0.35 }));
+    }
+    if (s.daysWorked >= 30) {
+      anim.flies.push(butterfly(T, kit, world, 0xcfe3ff, 0xa9c6f2, { cx: -rx * 0.45, cz: rz * 0.2, r: 1, h: 0.7, sp: -0.28 }));
+    }
+
+    size = { rx, rz };
+    view.target.set(0, 0, rz * 0.06);
+    frameGarden();
+    const sc = sun.shadow.camera;
+    const reach = Math.max(rx, rz) + 2;
+    sc.left = -reach; sc.right = reach; sc.top = reach; sc.bottom = -reach; sc.near = 1; sc.far = 60;
+    sc.updateProjectionMatrix();
+
+    applyWilt(s.wilt);
+  }
+
+  /**
+   * Close in on a small garden and pull back as it grows. The distance also
+   * has to fit the garden's width, which matters in a tall, narrow panel
+   * where the horizontal field of view is much smaller than the vertical one.
+   */
+  function frameGarden() {
+    const { rx, rz } = size;
+    const vfov = (camera.fov * Math.PI) / 180;
+    const hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
+    view.dist = Math.max(rx * 2.4 + 2.5, rz * 3.3 + 2.5, (rx * 0.82) / Math.tan(hfov / 2));
+    scene.fog = new T.Fog(GARDEN_FOG, view.dist * 0.9, view.dist * 1.55);
+  }
+
+  function applyWilt(w: number) {
+    const grey = new T.Color(0x9a9a86);
+    kit.materials.forEach((m) => {
+      const base = m.userData.base as THREE.Color | undefined;
+      if (!base) return;
+      m.color.copy(base).lerp(grey, base.getHex() === 0xffffff ? w * 0.28 : w * 0.34);
+      if (m.map) m.color.lerp(new T.Color(0xd8d2b4), w * 0.3);
+    });
+    anim.weeds.forEach((o) => (o.visible = w >= 0.15));
+    anim.fallen.forEach((o, i) => (o.visible = w >= 0.5 || (w >= 0.15 && i % 4 === 0)));
+    anim.blossoms.forEach((o) => (o.visible = w < 0.5));
+    anim.flies.forEach((o, i) => (o.visible = w === 0 || (w < 0.5 && i === 0)));
+    anim.petals.forEach((o) => (o.visible = w === 0 && !opts.reduceMotion));
+    sun.intensity = 2.45 - w * 0.75;
+    anim.wilt = w;
+  }
+
+  function place() {
+    camera.position.set(
+      view.target.x + view.dist * Math.sin(view.theta) * Math.cos(view.phi),
+      view.target.y + view.dist * Math.sin(view.phi),
+      view.target.z + view.dist * Math.cos(view.theta) * Math.cos(view.phi)
+    );
+    camera.lookAt(view.target);
+  }
+
+  function step(t: number) {
+    const s = t / 1000;
+    const still = !!opts.reduceMotion;
+    const droop = anim.wilt * 1.25;
+    for (const h of anim.heads) {
+      const sway = still ? 0 : Math.sin(s * 1.6 + h.userData.phase) * 0.08;
+      h.rotation.z = droop * h.userData.droop + sway;
+      const inner = h.children[0];
+      if (inner) inner.scale.y = inner.scale.x * (anim.wilt >= 0.6 ? 0.6 : 1);
+    }
+    for (const f of anim.flies) {
+      const p = f.userData.path;
+      const a = s * p.sp;
+      f.position.set(p.cx + Math.cos(a) * p.r, p.h + Math.sin(s * 2.1) * 0.12, p.cz + Math.sin(a * 1.3) * p.r * 0.7);
+      f.rotation.y = -a + (p.sp > 0 ? 0 : Math.PI);
+      const flap = still ? 0.4 : Math.sin(s * 22) * 0.9;
+      f.userData.wl.rotation.z = flap;
+      f.userData.wr.rotation.z = -flap;
+    }
+    for (const p of anim.petals) {
+      const k = (p.userData.t + s * 0.09) % 1;
+      p.position.set(p.userData.ox + k * 0.6, p.userData.top - k * anim.cherryTop, p.userData.oz + Math.sin(k * 9) * 0.12);
+      p.rotation.set(k * 7, k * 5, 0);
+    }
+  }
+
+  function draw() {
+    place();
+    renderer.render(scene, camera);
+    opts.onFrame?.();
+  }
+
+  build(initial);
+  step(0);
+
+  return {
+    setState(next) {
+      build(next);
+      step(0);
+      draw();
+    },
+    resize(width, height) {
+      renderer.setSize(width, height, false);
+      camera.aspect = width / height;
+      camera.fov = width / height < 1.2 ? 40 : 30;
+      camera.updateProjectionMatrix();
+      frameGarden();
+      draw();
+    },
+    rotateBy(dx, dy) {
+      view.theta -= dx * 0.008;
+      view.phi = Math.max(0.5, Math.min(1.3, view.phi + dy * 0.004));
+      draw();
+    },
+    resetView() {
+      view.theta = 0;
+      view.phi = DEFAULT_PHI;
+      draw();
+    },
+    frame(t) {
+      step(t);
+      draw();
+    },
+    render: draw,
+    snapshot() {
+      draw();
+      const c = renderer.domElement as HTMLCanvasElement;
+      return typeof c.toDataURL === "function" ? c.toDataURL("image/png") : null;
+    },
+    dispose() {
+      disposeTree(world, kit);
+      kit.dispose();
+      grassTop.map?.dispose();
+      renderer.dispose();
+    },
+  };
+}
+
+interface Anim {
+  heads: THREE.Group[];
+  blossoms: THREE.Object3D[];
+  weeds: THREE.Object3D[];
+  fallen: THREE.Object3D[];
+  flies: THREE.Group[];
+  petals: THREE.Mesh[];
+  cherryTop: number;
+  cherryStage: number;
+  wilt: number;
+}
+
+function emptyAnim(): Anim {
+  return { heads: [], blossoms: [], weeds: [], fallen: [], flies: [], petals: [], cherryTop: 0, cherryStage: -1, wilt: 0 };
+}
+
+/** The block is a little wider than the clearing, so plants never sit on its edge. */
+function padClearing(c: { rx: number; rz: number }) {
+  return { rx: c.rx + 0.9, rz: c.rz + 0.75 };
+}
+
+function grassMaterial(T: Three): THREE.MeshStandardMaterial {
+  // A soft checker with flecks, like the tile grid in farming games. Drawn
+  // into a DataTexture rather than a canvas, so it also works on the phone.
+  const N = 128;
+  const data = new Uint8Array(N * N * 4);
+  const r = rng(4);
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const dark = (x < N / 2) === (y < N / 2);
+      let c = dark ? [0x86, 0xbb, 0x56] : [0x8f, 0xc3, 0x5e];
+      const fleck = r();
+      if (fleck < 0.035) c = [0x74, 0xaa, 0x48];
+      else if (fleck < 0.07) c = [0xa8, 0xd2, 0x76];
+      const i = (y * N + x) * 4;
+      data[i] = c[0]; data[i + 1] = c[1]; data[i + 2] = c[2]; data[i + 3] = 255;
+    }
+  }
+  const tex = new T.DataTexture(data, N, N);
+  tex.wrapS = tex.wrapT = T.RepeatWrapping;
+  tex.repeat.set(0.5, 0.5);
+  tex.magFilter = T.NearestFilter;
+  tex.needsUpdate = true;
+  return new T.MeshStandardMaterial({ map: tex, roughness: 1, metalness: 0 });
+}
+
+function buildGround(T: Three, k: Kit, world: THREE.Group, grassTop: THREE.Material, rx: number, rz: number, seed: number) {
+  const r = rng(seed ^ 0x51ed);
+  const N = 64;
+  const shape = new T.Shape();
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2;
+    const f = 1 + Math.sin(a * 3 + 1.2) * 0.05 + Math.sin(a * 7) * 0.025 + (r() - 0.5) * 0.03;
+    const x = Math.cos(a) * rx * f, y = -Math.sin(a) * rz * f;
+    if (i === 0) shape.moveTo(x, y);
+    else shape.lineTo(x, y);
+  }
+  shape.closePath();
+  const H = 0.55;
+  const block = new T.ExtrudeGeometry(shape, { depth: H, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.1, bevelSegments: 2, curveSegments: 4 });
+  block.rotateX(-Math.PI / 2);
+  block.translate(0, -H - 0.08, 0);
+  const soil = k.mat(0x8a6040);
+  const b = new T.Mesh(block, [grassTop, soil]);
+  b.receiveShadow = true;
+  world.add(b);
+  const lipGeo = new T.ExtrudeGeometry(shape, { depth: 0.1, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.13, bevelSegments: 2, curveSegments: 4 });
+  lipGeo.rotateX(-Math.PI / 2);
+  lipGeo.translate(0, -0.1, 0);
+  const lip = new T.Mesh(lipGeo, [grassTop, k.mat(0x6aa448)]);
+  lip.receiveShadow = true;
+  world.add(lip);
+  const strata = new T.Mesh(block.clone().scale(1.004, 0.35, 1.004).translate(0, -0.42, 0), [k.mat(0x6e4a30), k.mat(0x6e4a30)]);
+  world.add(strata);
+
+  const meadow = k.mesh(new T.CircleGeometry(60, 48).rotateX(-Math.PI / 2), k.mat(0x4f8a3e), false, true);
+  meadow.position.y = -0.7;
+  world.add(meadow);
+
+  const inside = (x: number, z: number, m: number) => (x / (rx - m)) ** 2 + (z / (rz - m)) ** 2 < 1;
+  const area = Math.PI * rx * rz;
+  const far = Math.max(rx, rz) * 2.6 + 8;
+  field(T, world, Math.round(1600 + area * 18), (q) => {
+    const a = q() * Math.PI * 2, d = Math.max(rx, rz) * 0.9 + q() * far;
+    const x = Math.cos(a) * d * 1.1, z = Math.sin(a) * d;
+    return inside(x, z, -0.35) ? null : [x, -0.7, z];
+  }, 0.42, 0.05, [0x4b8639, 0x558f42, 0x467f36, 0x50893d], seed, k);
+  field(T, world, Math.round(area * 4), (q) => {
+    const x = (q() - 0.5) * rx * 2, z = (q() - 0.5) * rz * 2;
+    return inside(x, z, 0.35) && Math.abs(x) + Math.abs(z) > 1.2 ? [x, 0, z] : null;
+  }, 0.2, 0.026, [0x80b858, 0x8cc25e, 0x74ad4f], seed + 1, k);
+  field(T, world, Math.round((rx + rz) * 22), (q) => {
+    const a = q() * Math.PI * 2, f = 0.9 + q() * 0.1;
+    return [Math.cos(a) * rx * f, 0, Math.sin(a) * rz * f];
+  }, 0.34, 0.035, [0x6ea74f, 0x62994a, 0x78b257], seed + 2, k);
+}
+
+/** Lots of blades of grass as one instanced mesh. */
+function field(
+  T: Three,
+  world: THREE.Group,
+  count: number,
+  place: (r: () => number) => [number, number, number] | null,
+  h: number,
+  radius: number,
+  colors: number[],
+  seed: number,
+  k: Kit
+) {
+  if (count <= 0) return;
+  const geo = new T.ConeGeometry(radius, h, 3).translate(0, h / 2, 0);
+  const material = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true });
+  material.userData.base = new T.Color(0xffffff);
+  // Registered with the kit so wilting dulls the grass with everything else.
+  // The key is per field, so a rebuild replaces the entry instead of piling up.
+  k.materials.set(`field-${seed}`, material);
+  const im = new T.InstancedMesh(geo, material, count);
+  im.userData.ownMaterial = true;
+  const d = new T.Object3D();
+  const col = new T.Color();
+  const r = rng(seed + count);
+  let n = 0;
+  for (let tries = 0; n < count && tries < count * 8; tries++) {
+    const p = place(r);
+    if (!p) continue;
+    d.position.set(p[0], p[1], p[2]);
+    d.rotation.set((r() - 0.5) * 0.5, r() * Math.PI, (r() - 0.5) * 0.5);
+    const s = 0.7 + r() * 0.6;
+    d.scale.set(s, s * (0.8 + r() * 0.5), s);
+    d.updateMatrix();
+    im.setMatrixAt(n, d.matrix);
+    col.set(colors[Math.floor(r() * colors.length)]);
+    im.setColorAt(n, col);
+    n++;
+  }
+  im.count = n;
+  im.receiveShadow = true;
+  world.add(im);
+}
+
+/** Dandelions and fallen leaves that only show while the garden wilts. */
+function buildWiltExtras(T: Three, k: Kit, world: THREE.Group, anim: Anim, rx: number, rz: number, seed: number) {
+  const r = rng(seed ^ 0xabc);
+  const weeds = Math.round(4 + rx * rz * 0.25);
+  for (let i = 0; i < weeds; i++) {
+    const a = r() * Math.PI * 2, d = 0.3 + r() * 0.55;
+    const g = new T.Group();
+    for (let j = 0; j < 5; j++) {
+      const lf = k.mesh(k.geo.leaf, k.mat(j % 2 ? 0x7b9a3a : 0x6b8a30));
+      const pv = new T.Group();
+      pv.rotation.y = j * 1.26 + r();
+      at(lf, 0.1, 0.02, 0, 0.12, 0.012, 0.035);
+      pv.add(lf);
+      g.add(pv);
+    }
+    g.add(at(k.mesh(k.geo.stem, k.mat(0x6b8a30), false), 0, 0, 0, 1, 0.22, 1));
+    g.add(at(k.mesh(k.geo.ball1, k.mat(0xf2e86a)), 0, 0.23, 0, 0.045));
+    g.position.set(Math.cos(a) * rx * d, 0, Math.sin(a) * rz * d);
+    g.visible = false;
+    world.add(g);
+    anim.weeds.push(g);
+  }
+  const leaves = Math.round(10 + rx * rz * 0.6);
+  for (let i = 0; i < leaves; i++) {
+    const a = r() * 6.28, d = r() * 0.85;
+    const lf = k.mesh(k.geo.leaf, k.mat([0xc8873a, 0xd9a043, 0xb8743a][i % 3]), false);
+    at(lf, Math.cos(a) * rx * d, 0.012, Math.sin(a) * rz * d, 0.07, 0.008, 0.035);
+    lf.rotation.y = r() * 3;
+    lf.visible = false;
+    world.add(lf);
+    anim.fallen.push(lf);
+  }
+}
+
+function buildPetals(T: Three, k: Kit, world: THREE.Group, anim: Anim, top: number) {
+  const geo = new T.PlaneGeometry(0.06, 0.04);
+  for (let i = 0; i < 6; i++) {
+    const p = k.mesh(geo, k.mat(0xf6b5c8, { side: T.DoubleSide }), false, false);
+    p.userData.t = i / 6;
+    p.userData.ox = (i - 3) * 0.12;
+    p.userData.oz = 0;
+    p.userData.top = top;
+    world.add(p);
+    anim.petals.push(p);
+  }
+}
+
+function butterfly(
+  T: Three,
+  k: Kit,
+  world: THREE.Group,
+  c1: number,
+  c2: number,
+  path: { cx: number; cz: number; r: number; h: number; sp: number }
+): THREE.Group {
+  const g = new T.Group();
+  const wl = new T.Group(), wr = new T.Group();
+  [wl, wr].forEach((w, i) => {
+    const s = i ? 1 : -1;
+    w.add(at(k.mesh(k.geo.leaf, k.mat(c1, { side: T.DoubleSide }), false), s * 0.07, 0, -0.02, 0.07, 0.006, 0.055));
+    w.add(at(k.mesh(k.geo.leaf, k.mat(c2, { side: T.DoubleSide }), false), s * 0.05, 0, 0.05, 0.045, 0.006, 0.04));
+    g.add(w);
+  });
+  g.add(at(k.mesh(k.geo.box, k.mat(0x4a3a2a), false), 0, 0, 0, 0.02, 0.02, 0.12));
+  g.userData = { wl, wr, path };
+  world.add(g);
+  return g;
+}
+
+/** Free everything built for one state, except the kit's shared geometry and materials. */
+function disposeTree(root: THREE.Object3D, k: Kit) {
+  const shared = new Set<THREE.BufferGeometry>(Object.values(k.geo));
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.geometry && !shared.has(m.geometry)) m.geometry.dispose();
+    if (m.userData?.ownMaterial) (m.material as THREE.Material).dispose();
+  });
+}
+

@@ -3,7 +3,7 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AppShell } from "./app-shell";
 import { OPEN_COMMAND_PALETTE_EVENT } from "./command-palette";
-import { TOGGLE_PIP_PANEL_EVENT } from "@/lib/pip-visibility";
+import { TOGGLE_GARDEN_PANEL_EVENT } from "@/lib/garden-visibility";
 import { SAMPLE_PROJECTS } from "./__stories__/mocks";
 
 // SidebarNav reads usePathname; AppShell renders nothing else from the router.
@@ -13,9 +13,10 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-// The pet panel polls Supabase on mount — not relevant to the shell layout.
-vi.mock("./pet/PetPanelContainer", () => ({
-  PetPanelContainer: () => null,
+// The garden reads Supabase and loads three.js on mount — not relevant to
+// the shell layout.
+vi.mock("./garden/GardenPanel", () => ({
+  GardenPanel: () => null,
 }));
 
 // Render Links as plain anchors that don't trigger jsdom's unimplemented
@@ -48,7 +49,9 @@ vi.mock("next/link", () => ({
 }));
 
 function renderShell(props?: {
-  pipHidden?: boolean;
+  gardenHidden?: boolean;
+  userEmail?: string | null;
+  showGarden?: boolean;
   projects?: typeof SAMPLE_PROJECTS;
   projectsUnavailable?: boolean;
 }) {
@@ -56,8 +59,9 @@ function renderShell(props?: {
     <AppShell
       projects={props?.projects ?? SAMPLE_PROJECTS}
       projectsUnavailable={props?.projectsUnavailable}
-      userEmail="beamer408@gmail.com"
-      pipHidden={props?.pipHidden}
+      userEmail={props?.userEmail === undefined ? "beamer408@gmail.com" : props.userEmail}
+      gardenHidden={props?.gardenHidden}
+      showGarden={props?.showGarden}
     >
       <p>Page content</p>
     </AppShell>
@@ -135,33 +139,33 @@ describe("AppShell — responsive navigation", () => {
     expect(getSidebar(container).className).toContain("-translate-x-full");
   });
 
-  it("shows the pet panel (no reveal tab) by default", () => {
+  it("shows the garden panel (no reveal tab) by default", () => {
     renderShell();
-    expect(screen.queryByLabelText("Show Pip")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Show the garden")).not.toBeInTheDocument();
   });
 
-  it("collapses to a 'Show Pip' tab when pipHidden, and reveals on click", async () => {
+  it("collapses to a 'Show the garden' tab when gardenHidden, and reveals on click", async () => {
     const user = userEvent.setup();
-    renderShell({ pipHidden: true });
+    renderShell({ gardenHidden: true });
 
-    const tab = screen.getByLabelText("Show Pip");
+    const tab = screen.getByLabelText("Show the garden");
     expect(tab).toBeInTheDocument();
 
     await user.click(tab);
 
     // Clicking the tab flips back to the panel, so the tab is gone.
-    expect(screen.queryByLabelText("Show Pip")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Show the garden")).not.toBeInTheDocument();
   });
 
-  it("toggles the pet panel with the 'p' keyboard shortcut", () => {
+  it("toggles the garden panel with the 'p' keyboard shortcut", () => {
     renderShell();
-    expect(screen.queryByLabelText("Show Pip")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Show the garden")).not.toBeInTheDocument();
 
     fireEvent.keyDown(document.body, { key: "p" });
-    expect(screen.getByLabelText("Show Pip")).toBeInTheDocument();
+    expect(screen.getByLabelText("Show the garden")).toBeInTheDocument();
 
     fireEvent.keyDown(document.body, { key: "p" });
-    expect(screen.queryByLabelText("Show Pip")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Show the garden")).not.toBeInTheDocument();
   });
 
   it("ignores 'p' with a modifier or while typing in a field", () => {
@@ -169,23 +173,35 @@ describe("AppShell — responsive navigation", () => {
 
     // ⌘P / ⌃P stay native (print) — no toggle.
     fireEvent.keyDown(document.body, { key: "p", metaKey: true });
-    expect(screen.queryByLabelText("Show Pip")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Show the garden")).not.toBeInTheDocument();
 
     // Typing "p" in a text field must not collapse the panel.
     const input = document.createElement("input");
     document.body.appendChild(input);
     input.focus();
     fireEvent.keyDown(input, { key: "p" });
-    expect(screen.queryByLabelText("Show Pip")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Show the garden")).not.toBeInTheDocument();
     input.remove();
   });
 
-  it("toggles the pet panel when the TOGGLE_PIP_PANEL_EVENT fires (palette action)", () => {
+  it("toggles the garden panel when the TOGGLE_GARDEN_PANEL_EVENT fires (palette action)", () => {
     renderShell();
-    expect(screen.queryByLabelText("Show Pip")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Show the garden")).not.toBeInTheDocument();
 
-    fireEvent(window, new Event(TOGGLE_PIP_PANEL_EVENT));
-    expect(screen.getByLabelText("Show Pip")).toBeInTheDocument();
+    fireEvent(window, new Event(TOGGLE_GARDEN_PANEL_EVENT));
+    expect(screen.getByLabelText("Show the garden")).toBeInTheDocument();
+  });
+
+  it("offers the garden in the demo, with no signed-in user, when asked to", () => {
+    renderShell({ userEmail: null, showGarden: true, gardenHidden: true });
+    expect(screen.getByLabelText("Show the garden")).toBeInTheDocument();
+  });
+
+  it("has no garden when signed out and not asked for", () => {
+    renderShell({ userEmail: null, gardenHidden: true });
+    expect(screen.queryByLabelText("Show the garden")).not.toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: "p" });
+    expect(screen.queryByLabelText("Show the garden")).not.toBeInTheDocument();
   });
 
   it("lets mobile users reach the command palette via the search button", async () => {

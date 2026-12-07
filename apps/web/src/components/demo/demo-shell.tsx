@@ -23,9 +23,9 @@ import { useDemoData } from "@/lib/demo/use-demo-data";
  * sandbox instead of Supabase.
  *
  * `userEmail` is null on purpose. It's what AppShell keys the account footer
- * and the Pip panel off, and both want a real signed-in user — the footer to
- * sign out of, and Pip to read its state from the database. The demo supplies
- * its own footer in their place.
+ * off, which wants a real signed-in user to sign out of. The demo supplies its
+ * own footer in its place. The garden is turned on with `showGarden`: it reads
+ * the sandbox's days worked, so it needs no account.
  */
 export function DemoShell({ children }: { children: React.ReactNode }) {
   const { projects, locations } = useDemoData();
@@ -49,6 +49,7 @@ export function DemoShell({ children }: { children: React.ReactNode }) {
                     projects={projects}
                     userEmail={null}
                     hasPlaces={locations.length > 0}
+                    showGarden
                     sidebarFooter={<DemoSidebarFooter />}
                   >
                     {children}
