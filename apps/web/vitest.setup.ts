@@ -27,6 +27,27 @@ if (typeof window !== "undefined" && !window.matchMedia) {
     }) as unknown as MediaQueryList;
 }
 
+// Use jsdom's localStorage and sessionStorage, not Node's.
+//
+// Node 25 puts its own `localStorage` and `sessionStorage` on globalThis. In
+// vitest's jsdom environment `window` is globalThis, so Node's getter wins over
+// jsdom's. Without `--localstorage-file`, Node's localStorage is an empty object
+// with no methods, and `localStorage.clear()` throws "is not a function".
+// Pointing both names back at the jsdom window fixes it on every Node version;
+// on Node 20 they already are jsdom's, so this changes nothing there. A Node
+// flag would not work: Node 20 rejects `--no-experimental-webstorage`.
+const jsdomWindow = (globalThis as { jsdom?: { window: Window } }).jsdom
+  ?.window;
+if (jsdomWindow) {
+  for (const key of ["localStorage", "sessionStorage"] as const) {
+    Object.defineProperty(globalThis, key, {
+      configurable: true,
+      enumerable: true,
+      get: () => jsdomWindow[key],
+    });
+  }
+}
+
 // Any Supabase code path that slips past the client alias still needs these
 // to avoid throwing on missing config.
 process.env.NEXT_PUBLIC_SUPABASE_URL ||= "https://placeholder.supabase.co";
