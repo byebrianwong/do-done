@@ -606,9 +606,108 @@ list, so a picked rule reads the same everywhere.
   the capture phase. It used to listen in the bubble phase on `window`, beside the
   editor's own Esc-to-close handler, so Esc closed the whole editor.
 
-**Nothing rolls a repeating task forward yet.** Completing one marks it done like
-any other task, on web, mobile and MCP. The rule stays on the done row and no next
-task is created. Until that is built, the rule only changes what the row says.
+### Completing a repeating task creates the next one
+
+**The completed task stays done, and its next occurrence is a new row.**
+`TasksApi.update` does it on the transition into done, so web, mobile, MCP and
+the bulk bar all get it. The new row's `repeated_from` points back at the task
+it came from. `apps/web/src/lib/demo/api.ts` mirrors it by hand.
+
+| Piece | Where |
+| --- | --- |
+| Reading the rule, the next date | `nextOccurrenceDates` in `packages/shared/src/recurrence.ts` |
+| Creating and withdrawing occurrences | `createNextOccurrence`, `withdrawOccurrences` in `packages/api-client/src/tasks.ts` |
+| The link column | `supabase/migrations/20261207000001_task_repeated_from.sql` |
+| The toast's "Next: Mon, Dec 14" | `nextOccurrenceNotice` in `packages/shared/src/task-row.ts` |
+
+**Why a new row rather than moving the same row forward.** Moving one row would
+keep one id, so `/task/<id>` links, attachments and place reminders would stay
+put. It would also erase the completion. The Completed list, the weekly
+summary, the streak and the garden's days worked all read `completed_at` on a
+done row. A new row leaves all of them working unchanged,
+and keeps a history of each finished occurrence. The rest follows from that:
+
+- **Subtasks are copied fresh.** Each one comes back unticked, with any date
+  moved by the same number of days as the parent. Cancelled subtasks are left
+  out. The done occurrence keeps its own subtasks as they were.
+- **Place reminders are copied.** The new row links to the same places. The
+  done row keeps its links; geofencing only registers places with open tasks.
+- **Attachments are not copied.** They stay on the occurrence they were added
+  to. Copying the row would point two tasks at one Storage object, and the purge
+  would delete the bytes under the other. This is the main cost of the choice.
+- **A link to the old id opens the done occurrence.** That is accurate, but a
+  link handed out last week does not follow the series.
+- **Google Calendar needs nothing.** The push trigger already removes the event
+  of a task that becomes done and adds one for a new open task with a date.
+- **The garden counts the day once.** Its trigger fires when `completed_at` is
+  set, and the new row starts without one.
+- **The new row is placed directly after the completed one** in the task order
+  (`place`), not at the top where a new top-level row goes.
+- **It starts in the status the task had**, except In progress, which becomes
+  Not started. The status ↔ schedule rule then applies as it does to a create.
+
+**The next date counts from the task's date, not from when it was completed.**
+A bill scheduled for the 1st and paid on the 5th comes back on the 1st.
+Counting from the completion would push the series later with every late
+payment.
+
+- **Dates that have passed are skipped.** The next occurrence is the first one
+  after both the task's date and today, so a daily task finished a week late
+  comes back tomorrow, once. Today is skipped too, since the task was just done.
+  Completed early, it still counts from its date: a weekly Friday task done on
+  Monday comes back the Friday after.
+- **"Today" is the user's day**, from `user_preferences.timezone`, not the
+  process clock. The hosted MCP endpoint and the web server run in UTC.
+- **The scheduled date is what repeats.** A deadline beside it moves by the
+  same number of days. A task with only a deadline repeats the deadline. A task
+  with neither is scheduled from today. Times are kept.
+- **Monthly on the 31st lands on the last day of a short month**, and the next
+  month goes back to the 31st within one completion. Across completions the
+  anchor is the clamped date, so a series started on Jan 31 drifts to the 28th
+  after February. Not fixed: it needs the series' first date stored.
+- **Only the RRULE parts DoDone writes are read**: FREQ (daily to yearly),
+  INTERVAL, plain BYDAY, one BYMONTHDAY, UNTIL. Anything else (COUNT, "1MO",
+  HOURLY) gives no next occurrence, and the task completes like a one-off. A
+  guessed date would file the task on a day nobody chose. A rule past its UNTIL
+  also stops.
+- **Shopping-list items never repeat**, whatever their rule says.
+
+### Undo takes the occurrence back
+
+**Reopening a completed task soft-deletes the open occurrence its completion
+created**, subtasks included. Both doors out of done do it, `update()` and
+`reopen()`, so the undo toast, the editor's checkbox and the Completed list all
+behave the same. A finished occurrence is left alone: it is history too.
+
+- **Mobile serialises completion writes per task id** (`completionChains`), so
+  an undo always reaches the server after the completion that created the
+  occurrence. The reopen also drops rows with `repeated_from` set to the task
+  from every cached list on the tap.
+- **A reopen that lands mid-completion cannot leave a copy behind.** After the
+  insert, `createNextOccurrence` reads the source again and deletes the new row
+  if the task is no longer done. A reopen that lands after that check finds the
+  row itself.
+- **Completing again reuses an open occurrence** instead of adding a second, in
+  case a withdrawal failed.
+- **The trade:** reopening a completed task takes back its occurrence even if
+  someone has since edited it, since "I did not do this" means the next one
+  should not exist yet. The row is soft-deleted, so it is gone after the purge
+  an hour later. Reopening an occurrence two steps back, after the next one was
+  finished, leaves two open copies of the task.
+
+### What each surface shows
+
+- **The completion toast says when the task comes back**: "Completed “Water the
+  plants”. Next: Mon, Dec 14", on web and mobile. A task completed on Today
+  leaves the list like any other, and the new row usually lands on a day not on
+  screen, so without this nothing says it will return.
+- **The new row opens up when the refresh brings it in** (`markArrival` on web,
+  `markArriving` on mobile). Neither app inserts it into a list itself: which
+  lists should hold it depends on each list's filter, and the refetch after
+  every completion already brings it.
+- **MCP's `complete_task` and `update_task` name the new task's id** and its
+  date (`describeNextOccurrence` in `packages/mcp-server/src/dates.ts`). A
+  client that goes on to edit "the task" would otherwise edit the finished one.
 
 ## Agenda timeline (mobile)
 

@@ -25,6 +25,9 @@ import {
   TASK_TRASH_RETENTION_MS,
   QUICK_WIN_PARTIAL_MAX_MINUTES,
   compareTaskOrder,
+  nextOccurrenceDates,
+  addDaysISO,
+  daysBetweenISO,
 } from "@do-done/shared";
 import { AttachmentsApi } from "./attachments.js";
 
@@ -146,6 +149,32 @@ export interface StatusSyncApplied {
   notice: string;
 }
 
+/**
+ * What `update()` and `complete()` return.
+ *
+ * `next` is set only when the write completed a repeating task: the row
+ * created as its next occurrence, or null when the rule gives no next date
+ * (or the creation failed, which `repeatError` then says).
+ */
+export interface TaskWriteResult {
+  data: Task | null;
+  error: Error | null;
+  autoSync?: StatusSyncApplied;
+  next?: Task | null;
+  repeatError?: Error;
+}
+
+/**
+ * The status a repeated task's new occurrence starts in. It keeps where the
+ * task sat in the queue (Inbox, Not started, Next), but nothing about the new
+ * one has been started or finished yet.
+ */
+function freshStatus(status: TaskStatus): TaskStatus {
+  return status === "in_progress" || status === "done" || status === "cancelled"
+    ? "not_started"
+    : status;
+}
+
 /** Resolved sync context for one moment in time. */
 interface StatusSyncContext {
   settings: StatusSyncSettings;
@@ -205,6 +234,46 @@ export class TasksApi {
    */
   private readItems<Q extends string = "*">(columns: Q = "*" as Q) {
     return this.base(columns).eq("is_list_item", true);
+  }
+
+  // ── The user's calendar day ──────────────────────────
+
+  private todayCache: { at: number; timezone: string | null } | null = null;
+
+  /**
+   * Today in the user's own timezone (`user_preferences.timezone`), falling
+   * back to the process clock when there is none. A deployed web server and
+   * the hosted MCP endpoint run in UTC, so the process clock is a day out for
+   * part of every evening. The timezone is cached for a minute; the day is
+   * recomputed on every call, since a long-lived process sits through
+   * midnight.
+   */
+  private async userTodayISO(): Promise<string> {
+    const now = Date.now();
+    if (!this.todayCache || now - this.todayCache.at >= STATUS_SYNC_TTL_MS) {
+      let timezone: string | null = null;
+      try {
+        let query = this.supabase
+          .from("user_preferences")
+          .select("timezone")
+          .limit(1);
+        if (this.userId) query = query.eq("user_id", this.userId);
+        const { data } = await query.maybeSingle();
+        timezone = (data as { timezone?: string | null } | null)?.timezone ?? null;
+      } catch {
+        timezone = null;
+      }
+      this.todayCache = { at: now, timezone };
+    }
+    const { timezone } = this.todayCache;
+    if (timezone) {
+      try {
+        return todayISOInZone(timezone);
+      } catch {
+        // An unknown zone name falls through to the process clock.
+      }
+    }
+    return todayLocalISO();
   }
 
   // ── Status ↔ schedule auto-sync ──────────────────────
@@ -656,11 +725,7 @@ export class TasksApi {
   async update(
     id: string,
     input: UpdateTaskInput
-  ): Promise<{
-    data: Task | null;
-    error: Error | null;
-    autoSync?: StatusSyncApplied;
-  }> {
+  ): Promise<TaskWriteResult> {
     // Read the prior row to detect a status→done transition (which stamps
     // completed_at and records a shopping item in the pantry) and to give
     // status sync and the project cascade the row as it was. One extra SELECT
@@ -687,11 +752,11 @@ export class TasksApi {
     // kept a completed_at, and every surface that reads completion off the
     // stamp rather than the status (the Completed list, the weekly summary)
     // went on counting it as finished.
-    if (
+    const isReopenTransition =
       input.status !== undefined &&
       input.status !== "done" &&
-      priorStatus === "done"
-    ) {
+      priorStatus === "done";
+    if (isReopenTransition) {
       patch.completed_at = null;
     }
 
@@ -808,13 +873,247 @@ export class TasksApi {
       })();
     }
 
+    // A repeating task's next occurrence. Awaited, unlike the pantry work
+    // above, so the caller's refetch already includes the new row and the
+    // caller can say where it went.
+    if (
+      isCompletionTransition &&
+      prior &&
+      updated.recurrence_rule &&
+      !updated.is_list_item
+    ) {
+      const repeat = await this.createNextOccurrence(updated, prior.status);
+      return { data: updated, error: null, autoSync, ...repeat };
+    }
+    // Reopening a completed task takes back the occurrence its completion
+    // created. Every way out of done comes through here or `reopen()`, so the
+    // undo toast, the editor's checkbox and the Completed list all get it.
+    if (isReopenTransition) {
+      await this.withdrawOccurrences(id);
+    }
+
     return { data: updated, error: null, autoSync };
   }
 
   async complete(
     id: string
-  ): Promise<{ data: Task | null; error: Error | null }> {
+  ): Promise<TaskWriteResult> {
     return this.update(id, { status: "done" });
+  }
+
+  // ── Repeating tasks ──────────────────────────────────
+  //
+  // Completing a task with a `recurrence_rule` leaves it done, as history, and
+  // creates the next occurrence as a new row whose `repeated_from` points back
+  // at it. Reopening the completed task removes that row again. See root
+  // CLAUDE.md, *Repeating tasks*, for why a new row rather than moving the
+  // same one forward.
+
+  /** Live, open rows created from `id` when it was completed. */
+  private async openOccurrencesOf(id: string): Promise<Task[]> {
+    let query = this.base()
+      .eq("repeated_from", id)
+      .not("status", "in", "(done,cancelled)");
+    if (this.userId) query = query.eq("user_id", this.userId);
+    const { data, error } = await query;
+    // A database without the column answers with an error: nothing to find.
+    if (error) return [];
+    return normalizeTasks((data as Task[] | null) ?? []);
+  }
+
+  /**
+   * Soft-delete the open occurrences created from `id`, subtasks included.
+   * A done occurrence stays: it was finished, and it is history now too.
+   * Best-effort, because the reopen it follows has already landed.
+   */
+  private async withdrawOccurrences(id: string): Promise<string[]> {
+    const withdrawn: string[] = [];
+    try {
+      for (const occurrence of await this.openOccurrencesOf(id)) {
+        const { ids, error } = await this.delete(occurrence.id);
+        if (!error) withdrawn.push(...ids);
+      }
+    } catch {
+      // swallow — the reopen itself succeeded
+    }
+    return withdrawn;
+  }
+
+  /**
+   * Create the next occurrence of `done`, which has just been completed.
+   * `priorStatus` is the status it held before, which the new row starts in
+   * (In progress becomes Not started: the new occurrence has not been begun).
+   *
+   * The completion has already landed, so nothing here fails it. A failure is
+   * reported as `repeatError` and the task simply does not come back.
+   */
+  private async createNextOccurrence(
+    done: Task,
+    priorStatus: TaskStatus
+  ): Promise<{ next?: Task | null; repeatError?: Error }> {
+    try {
+      // Completed, reopened with a withdrawal that failed, completed again:
+      // the occurrence from the first time is still there, so reuse it.
+      const [existing] = await this.openOccurrencesOf(done.id);
+      if (existing) return { next: existing };
+
+      const dates = nextOccurrenceDates(done, await this.userTodayISO());
+      if (!dates) return { next: null };
+
+      const row: Record<string, unknown> = {
+        user_id: done.user_id,
+        title: done.title,
+        description: done.description,
+        status: freshStatus(priorStatus),
+        priority: done.priority,
+        project_id: done.project_id,
+        scheduled_date: dates.scheduled_date,
+        scheduled_time: dates.scheduled_date ? done.scheduled_time : null,
+        deadline_date: dates.deadline_date,
+        deadline_time: dates.deadline_date ? done.deadline_time : null,
+        duration_minutes: done.duration_minutes,
+        recurrence_rule: done.recurrence_rule,
+        tags: done.tags ?? [],
+        parent_task_id: done.parent_task_id,
+        repeated_from: done.id,
+      };
+      // The new date counts as a date arriving, so the status ↔ schedule rule
+      // applies the way it does to a create.
+      const syncCtx = await this.statusSyncContext();
+      if (syncCtx) {
+        Object.assign(
+          row,
+          statusSyncPatch({
+            prior: null,
+            patch: {
+              status: row.status as TaskStatus,
+              scheduled_date: dates.scheduled_date ?? undefined,
+            },
+            settings: syncCtx.settings,
+            horizonISO: syncCtx.horizonISO,
+          })
+        );
+      }
+
+      const { data, error } = await this.supabase
+        .from("tasks")
+        .insert(row)
+        .select()
+        .single();
+      if (error || !data) {
+        return { next: null, repeatError: (error as Error) ?? new Error("Insert returned no row") };
+      }
+      let next = normalizeTask(data as Task);
+
+      // A reopen can land between the completion and this insert. It looked
+      // for an occurrence before there was one, so check the source is still
+      // done and take the new row back if not. A reopen that lands after this
+      // check finds the row itself. Either way no copy is left behind.
+      const { data: source } = await this.base("status").eq("id", done.id).maybeSingle();
+      if ((source as { status?: string } | null)?.status !== "done") {
+        await this.delete(next.id);
+        return { next: null };
+      }
+
+      // A new top-level row is placed first in the user's order by the
+      // database. Put it where the task it replaces was instead. Best-effort:
+      // first is a fine place too.
+      if (!next.parent_task_id) {
+        const placed = await this.place(next.id, { after: done.id, before: null });
+        if (!placed.error && placed.data !== null) {
+          next = { ...next, sort_order: placed.data };
+        }
+      }
+
+      await this.copySubtasks(done.id, next.id, dates.scheduled_date && done.scheduled_date
+        ? daysBetweenISO(done.scheduled_date, dates.scheduled_date)
+        : 0);
+      await this.copyLocationLinks(done.id, next.id);
+
+      return { next };
+    } catch (e) {
+      return { next: null, repeatError: e as Error };
+    }
+  }
+
+  /**
+   * Give the new occurrence fresh copies of the completed task's subtasks:
+   * the same steps, none of them ticked off. Dated subtasks move by the same
+   * number of days as the parent. Two levels, the depth the database allows.
+   * Best-effort.
+   */
+  private async copySubtasks(
+    fromId: string,
+    toId: string,
+    shiftDays: number
+  ): Promise<void> {
+    try {
+      let parents: Array<[string, string]> = [[fromId, toId]];
+      for (let level = 0; level < 2 && parents.length > 0; level++) {
+        const map = new Map(parents);
+        let query = this.base().in("parent_task_id", [...map.keys()]);
+        if (this.userId) query = query.eq("user_id", this.userId);
+        const { data, error } = await query;
+        if (error) return;
+        const children = (normalizeTasks((data as Task[] | null) ?? []))
+          .filter((c) => c.status !== "cancelled")
+          .sort(compareTaskOrder);
+        const next: Array<[string, string]> = [];
+        for (const child of children) {
+          const shift = (d: string | null) =>
+            d && shiftDays ? addDaysISO(d, shiftDays) : d;
+          const { data: copy } = await this.supabase
+            .from("tasks")
+            .insert({
+              user_id: child.user_id,
+              title: child.title,
+              description: child.description,
+              status: freshStatus(child.status),
+              priority: child.priority,
+              project_id: child.project_id,
+              scheduled_date: shift(child.scheduled_date),
+              scheduled_time: child.scheduled_time,
+              deadline_date: shift(child.deadline_date),
+              deadline_time: child.deadline_time,
+              duration_minutes: child.duration_minutes,
+              tags: child.tags ?? [],
+              parent_task_id: map.get(child.parent_task_id!)!,
+            })
+            .select("id")
+            .single();
+          const copyId = (copy as { id?: string } | null)?.id;
+          if (copyId) next.push([child.id, copyId]);
+        }
+        parents = next;
+      }
+    } catch {
+      // swallow — a missing step is better than a failed completion
+    }
+  }
+
+  /**
+   * Point the new occurrence at the same places as the completed task, so a
+   * "when I get to the shop" reminder keeps working. The completed task keeps
+   * its links as history; geofencing only registers places with open tasks.
+   */
+  private async copyLocationLinks(fromId: string, toId: string): Promise<void> {
+    try {
+      const { data, error } = await this.supabase
+        .from("task_locations")
+        .select("location_id, trigger_type")
+        .eq("task_id", fromId);
+      if (error || !data || (data as unknown[]).length === 0) return;
+      await this.supabase.from("task_locations").upsert(
+        (data as { location_id: string; trigger_type: string }[]).map((l) => ({
+          task_id: toId,
+          location_id: l.location_id,
+          trigger_type: l.trigger_type,
+        })),
+        { onConflict: "task_id,location_id,trigger_type", ignoreDuplicates: true }
+      );
+    } catch {
+      // swallow
+    }
   }
 
   /**
@@ -992,6 +1291,9 @@ export class TasksApi {
       .eq("id", id)
       .select()
       .single();
+    // Take back the next occurrence the completion created, if the task
+    // repeats. This is what makes the undo toast an undo for a repeating task.
+    if (!error) await this.withdrawOccurrences(id);
     return {
       data: normalizeTask(data as Task | null),
       error: error as Error | null,

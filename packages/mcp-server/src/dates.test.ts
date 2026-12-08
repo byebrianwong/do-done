@@ -4,6 +4,7 @@ import {
   addDaysISO,
   buildAgenda,
   daysBetweenISO,
+  describeNextOccurrence,
   describeTask,
   isOverdueOn,
   relativeDayLabel,
@@ -299,5 +300,37 @@ describe("describeTask", () => {
     expect(describeTask(task({ id: "abc", scheduled_date: TODAY }), TODAY)).toBe(
       "[p2] Clean up room — scheduled for 2026-08-03 (Monday, today) (id: abc)"
     );
+  });
+});
+
+describe("describeNextOccurrence", () => {
+  it("names the new task's id and when it is scheduled", () => {
+    const next = task({
+      id: "00000000-0000-4000-8000-000000000042",
+      title: "Water the plants",
+      scheduled_date: "2026-08-10",
+    });
+    const line = describeNextOccurrence(
+      { data: { recurrence_rule: "FREQ=WEEKLY" }, next },
+      TODAY
+    );
+    expect(line).toContain("00000000-0000-4000-8000-000000000042");
+    expect(line).toContain("scheduled for 2026-08-10");
+  });
+
+  it("says so when the rule has no further date or the create failed", () => {
+    expect(
+      describeNextOccurrence({ data: { recurrence_rule: "FREQ=WEEKLY;UNTIL=20260801" }, next: null }, TODAY)
+    ).toMatch(/no further date/);
+    expect(
+      describeNextOccurrence(
+        { data: { recurrence_rule: "FREQ=DAILY" }, next: null, repeatError: new Error("boom") },
+        TODAY
+      )
+    ).toMatch(/could not be created: boom/);
+  });
+
+  it("adds nothing for a task that does not repeat", () => {
+    expect(describeNextOccurrence({ data: { recurrence_rule: null } }, TODAY)).toBeNull();
   });
 });

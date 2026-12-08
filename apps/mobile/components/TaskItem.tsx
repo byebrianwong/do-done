@@ -25,6 +25,7 @@ import {
   rowEstimate,
   rowGutter,
   rowSubline,
+  nextOccurrenceNotice,
   todayLocalISO,
 } from '@do-done/shared';
 import type { Task as SharedTask, UpdateTaskInput } from '@do-done/shared';
@@ -423,7 +424,7 @@ function TaskItem({
       // done rows, or it vanishes and comes back under Done a round trip later.
       keepInLists: nextCompleted && keepsCompleted,
     })
-      .then(() => {
+      .then((result) => {
         // The toast is the row's receipt, so it waits for the write to land.
         // Announcing the completion up front meant an offline tap put
         // "Completed" on screen beside a row that had just snapped back — and
@@ -431,7 +432,15 @@ function TaskItem({
         // lost by waiting: the hold keeps the row on screen until this resolves,
         // so the toast still arrives as the row leaves.
         if (nextCompleted) {
-          toast.show({ message: `Completed “${task.title}”`, undo: undoComplete });
+          // A repeating task comes back as a new row, usually on a day not on
+          // screen, so the receipt says when.
+          const repeat = nextOccurrenceNotice(result?.next);
+          toast.show({
+            message: repeat
+              ? `Completed “${task.title}”. ${repeat}`
+              : `Completed “${task.title}”`,
+            undo: undoComplete,
+          });
         }
       })
       .catch(() => {

@@ -17,6 +17,7 @@ export * from "./project-icons.js";
 export * from "./phosphor.js";
 export * from "./voice.js";
 export * from "./task-row.js";
+export * from "./recurrence.js";
 export * from "./tags.js";
 export * from "./suggest.js";
 export * from "./spark.js";

@@ -14,6 +14,7 @@ import { createClock } from "../clock.js";
 import {
   addDaysISO,
   buildAgenda,
+  describeNextOccurrence,
   describeTask,
   renderAgenda,
   summarizeTaskDates,
@@ -214,15 +215,19 @@ export function registerTools(
       tags: z.array(z.string()).optional(),
     },
     async ({ id, ...updates }) => {
-      const { data, error } = await tasks.update(id, updates);
+      const result = await tasks.update(id, updates);
+      const { data, error } = result;
       if (error) return { content: [{ type: "text" as const, text: `Error: ${error.message}` }] };
       const { todayISO } = await clock.now();
       const dates = data ? summarizeTaskDates(data, todayISO).summary : null;
+      const repeat = describeNextOccurrence(result, todayISO);
       return {
         content: [
           {
             type: "text" as const,
-            text: `Updated task: ${data?.title} (${data?.id})${dates ? ` — ${dates}` : ""}`,
+            text:
+              `Updated task: ${data?.title} (${data?.id})${dates ? ` — ${dates}` : ""}` +
+              (repeat ? `\n${repeat}` : ""),
           },
         ],
       };
@@ -231,16 +236,20 @@ export function registerTools(
 
   server.tool(
     "complete_task",
-    "Mark a task as done.",
+    "Mark a task as done. If the task repeats (it has a recurrence_rule), the completed task stays done and its next occurrence is created as a new task with its own id; " +
+      "the result names that task and its scheduled_date.",
     { id: z.string().uuid() },
     async ({ id }) => {
-      const { data, error } = await tasks.complete(id);
+      const result = await tasks.complete(id);
+      const { data, error } = result;
       if (error) return { content: [{ type: "text" as const, text: `Error: ${error.message}` }] };
+      const { todayISO } = await clock.now();
+      const repeat = describeNextOccurrence(result, todayISO);
       return {
         content: [
           {
             type: "text" as const,
-            text: `Completed task: ${data?.title}`,
+            text: `Completed task: ${data?.title}` + (repeat ? `\n${repeat}` : ""),
           },
         ],
       };

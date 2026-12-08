@@ -63,6 +63,15 @@ const INTERNAL = new Set([
   // the demo store is seeded fresh per visit, so nothing in it is waiting for
   // a day to arrive.
   "recordSweptThrough",
+  // Reads the user's timezone. The demo's day is the reader's own.
+  "userTodayISO",
+  // The repeat helpers `update` and `reopen` call. The demo folds the same
+  // work into its own `nextOccurrenceRows` / `withdrawOccurrences`.
+  "openOccurrencesOf",
+  "withdrawOccurrences",
+  "createNextOccurrence",
+  "copySubtasks",
+  "copyLocationLinks",
 ]);
 
 function methodsOf(proto: object): string[] {
@@ -448,5 +457,61 @@ describe("demo garden", () => {
     const today = new Date();
     const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
     expect(data).toContain(iso);
+  });
+});
+
+describe("demo repeating tasks", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetDemoStore();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const live = () => getDemoState().tasks.filter((t) => !t.deleted_at);
+
+  it("completing one creates its next occurrence after it in the order", async () => {
+    const { data: created } = await demoTasksApi.create({
+      title: "Water the plants",
+      scheduled_date: "2020-01-06",
+      recurrence_rule: "FREQ=WEEKLY",
+    });
+    const res = await demoTasksApi.complete(created!.id);
+
+    expect(res.data?.status).toBe("done");
+    const next = res.next!;
+    expect(next).toMatchObject({
+      title: "Water the plants",
+      status: "inbox",
+      recurrence_rule: "FREQ=WEEKLY",
+      repeated_from: created!.id,
+    });
+    // Past dates are skipped: the next one is after today, on a Monday.
+    expect(next.scheduled_date! > new Date().toISOString().slice(0, 10)).toBe(true);
+    expect(new Date(`${next.scheduled_date}T00:00:00Z`).getUTCDay()).toBe(1);
+    // Directly after the completed task, not at the top.
+    const order = [...live()].sort(compareTaskOrder).map((t) => t.id);
+    expect(order.indexOf(next.id)).toBe(order.indexOf(created!.id) + 1);
+  });
+
+  it("reopening takes the occurrence back", async () => {
+    const { data: created } = await demoTasksApi.create({
+      title: "Water the plants",
+      scheduled_date: "2020-01-06",
+      recurrence_rule: "FREQ=WEEKLY",
+    });
+    const before = live().length;
+    await demoTasksApi.complete(created!.id);
+    expect(live()).toHaveLength(before + 1);
+    await demoTasksApi.reopen(created!.id, "inbox");
+    expect(live()).toHaveLength(before);
+    expect(live().find((t) => t.id === created!.id)?.status).toBe("inbox");
+  });
+
+  it("a task that does not repeat adds nothing", async () => {
+    const { data: created } = await demoTasksApi.create({ title: "Once" });
+    const before = live().length;
+    const res = await demoTasksApi.complete(created!.id);
+    expect(res.next).toBeUndefined();
+    expect(live()).toHaveLength(before);
   });
 });

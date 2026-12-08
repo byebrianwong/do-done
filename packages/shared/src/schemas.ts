@@ -120,6 +120,16 @@ export const TaskSchema = z
      * Undefined means false.
      */
     is_list_item: z.boolean().optional(),
+    /**
+     * The task this one was created from when that task, which repeats, was
+     * completed. Null for every task a person created.
+     *
+     * It is how reopening a completed repeating task finds the occurrence it
+     * created and takes it back (`TasksApi.update` / `reopen`). Optional for
+     * the same reason as `is_list_item`: fixtures and a deploy that lands
+     * ahead of its migration do not have it. Undefined means null.
+     */
+    repeated_from: z.string().uuid().nullable().optional(),
   });
 export type Task = z.infer<typeof TaskSchema>;
 

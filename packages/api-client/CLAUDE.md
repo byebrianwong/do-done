@@ -36,6 +36,11 @@ Supabase client wrapper and typed API classes.
   toast's Undo, which captured the row as it was) pass it; a bare uncheck has no
   earlier state and gets `not_started`. `done` is refused, or the Undo button
   would visibly do nothing.
+- **Completing a repeating task creates its next occurrence; reopening takes
+  it back.** `update()` does both, on the transition into and out of done, and
+  `reopen()` does the second. The new row carries `repeated_from` and comes back
+  as `next` on the result. Root CLAUDE.md, *Repeating tasks*, has the rules and
+  why it is a new row rather than the same one moved forward.
 - **Deleting is reversible, and every read has to know.** `delete()` stamps
   `deleted_at` across the subtree and returns the ids it touched; `restore(ids)`
   clears it; `purgeDeleted()` does the real destroying once the retention window

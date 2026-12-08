@@ -44,6 +44,7 @@ import {
   rowGutter,
   rowSchedule,
   rowSubline,
+  nextOccurrenceNotice,
 } from "@do-done/shared";
 import type {
   Task,
@@ -87,7 +88,7 @@ import {
 } from "./task-edit-modal-v2";
 import { ProjectPickerPopover } from "./project-picker";
 import { TaskContextMenu } from "./task-context-menu";
-import { claimArrival, playArrival } from "@/lib/happy-motion";
+import { claimArrival, markArrival, playArrival } from "@/lib/happy-motion";
 import { BulkActionMenu } from "./bulk-action-menu";
 import { useUndoToast } from "./undo-toast";
 import {
@@ -1028,14 +1029,20 @@ export function TaskItem({
     };
 
     let error: Error | null = null;
+    // The row a repeating task's completion created, so the toast can say when
+    // it comes back and the row can open up when the refresh brings it in.
+    let repeat: Task | null | undefined;
     try {
       const tasks = await getClientTasksApi();
-      ({ error } = next
-        ? await tasks.complete(task.id)
-        : await tasks.reopen(task.id));
+      if (next) {
+        ({ error, next: repeat } = await tasks.complete(task.id));
+      } else {
+        ({ error } = await tasks.reopen(task.id));
+      }
     } catch (err) {
       error = err as Error;
     }
+    if (repeat) markArrival(repeat.id);
 
     if (error) {
       revert();
@@ -1048,11 +1055,16 @@ export function TaskItem({
       // clicked — the closure captured it before the write — so Undo puts the
       // task back at that status rather than at the generic Not started.
       const priorStatus = task.status;
+      const repeatNotice = nextOccurrenceNotice(repeat);
       toast.show({
-        message: `Completed “${task.title}”`,
+        message: repeatNotice
+          ? `Completed “${task.title}”. ${repeatNotice}`
+          : `Completed “${task.title}”`,
         undo: async () => {
           // The row comes back into the list, so the watcher fades it in and
-          // opens a gap for it rather than letting the rows below jump.
+          // opens a gap for it rather than letting the rows below jump. For a
+          // repeating task, reopen also takes the next occurrence back, and
+          // the watcher fades that row out.
           const end = motion.begin();
           const api = await getClientTasksApi();
           await api.reopen(task.id, priorStatus);
