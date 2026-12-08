@@ -945,6 +945,15 @@ async function runToggleComplete(
       // again in any active list that still held it as done.
       patchTaskLists(without, taskKeys.completed());
       patchTaskLists(inPlace, taskKeys.lists());
+      // The reopen also withdraws the next occurrence its completion created,
+      // if the task repeats (`TasksApi.reopen`). Take that row out now rather
+      // than a round trip later.
+      patchTaskLists((old) =>
+        old.filter(
+          (t) =>
+            !(t.repeated_from === id && t.status !== 'done' && t.status !== 'cancelled')
+        )
+      );
     }
     for (const root of KEEPS_DONE_ROOTS) patchTaskLists(inPlace, root);
     // A shopping list keeps its items either way: ticking one moves it into
@@ -970,12 +979,19 @@ async function runToggleComplete(
   if (holdMs === 0) dropFromLists();
 
   const startedAt = Date.now();
+  // A repeating task's completion creates its next occurrence as a new row.
+  // The caller's toast says when it comes back.
+  let next: Task | null | undefined;
   try {
     const api = await getTasksApi();
-    const { error } = complete
-      ? await api.complete(id)
-      : await api.reopen(id, options.restoreStatus);
-    if (error) throw error;
+    if (complete) {
+      const res = await api.complete(id);
+      if (res.error) throw res.error;
+      next = res.next;
+    } else {
+      const { error } = await api.reopen(id, options.restoreStatus);
+      if (error) throw error;
+    }
   } catch (e) {
     // A no-op when we never dropped anything, which is exactly right — the
     // caller un-collapses the row and it was never missing from the list.
@@ -999,7 +1015,13 @@ async function runToggleComplete(
   // task as done and pull the row out from under it. Skipped when superseded —
   // the write queued behind us invalidates on its own, and this one's refetch
   // would only race it with an answer the user has already taken back.
+  //
+  // The next occurrence of a repeating task arrives with this refetch. Marked
+  // so its row opens up wherever it lands rather than appearing at full
+  // height.
+  if (next) markArriving([next.id]);
   if (!superseded()) invalidateTasks();
+  return { next };
 }
 
 export interface UpdateTaskOptions {

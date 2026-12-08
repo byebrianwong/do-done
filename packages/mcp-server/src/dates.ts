@@ -346,3 +346,37 @@ export function renderAgenda(agenda: Agenda): string {
 
   return lines.join("\n").trimEnd();
 }
+
+/**
+ * The line `complete_task` and `update_task` add when the write completed a
+ * repeating task. `next` is the occurrence the completion created, or null
+ * when the rule gave no further date; `repeatError` says the creation failed.
+ * Returns null for a task that does not repeat, so the caller adds nothing.
+ *
+ * The next occurrence is a new task with its own id. Naming the id matters: a
+ * client that goes on to edit "the task" would otherwise edit the finished
+ * one.
+ */
+export function describeNextOccurrence(
+  result: {
+    data: Pick<Task, "recurrence_rule"> | null;
+    next?: Task | null;
+    repeatError?: Error;
+  },
+  todayISO: string
+): string | null {
+  if (result.next) {
+    const { summary } = summarizeTaskDates(result.next, todayISO);
+    return (
+      `It repeats, so the next occurrence was created as a new task: ` +
+      `"${result.next.title}" (id: ${result.next.id}) — ${summary}.`
+    );
+  }
+  if (result.repeatError) {
+    return `It repeats, but the next occurrence could not be created: ${result.repeatError.message}`;
+  }
+  if (result.next === null && result.data?.recurrence_rule) {
+    return "It repeats, but its rule gives no further date, so no next occurrence was created.";
+  }
+  return null;
+}

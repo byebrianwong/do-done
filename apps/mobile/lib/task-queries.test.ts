@@ -445,3 +445,36 @@ describe("deleteTask → restoreTasks", () => {
     expect(restore).not.toHaveBeenCalled();
   });
 });
+
+describe("toggleComplete — repeating tasks", () => {
+  it("hands back the next occurrence the completion created", async () => {
+    seedList(TASK_ID);
+    const next = { id: "next-occurrence", title: "again", status: "not_started" } as Task;
+    complete.mockResolvedValue({ data: null, error: null, next });
+
+    const result = await toggleComplete(TASK_ID, true);
+
+    expect(result).toEqual({ next });
+  });
+
+  it("an undo takes the next occurrence out of the cache with the reopen", async () => {
+    // The refetch after the completion has already brought the new row in.
+    queryClient.setQueryData(taskKeys.today(), [
+      { id: "next-occurrence", title: "again", status: "not_started", repeated_from: TASK_ID },
+      { id: "earlier-done", title: "kept", status: "done", repeated_from: TASK_ID },
+      { id: "other", title: "other", status: "not_started" },
+    ] as Task[]);
+    const write = deferredWrite();
+    reopen.mockReturnValue(write.promise);
+
+    const call = toggleComplete(TASK_ID, false, { restoreStatus: "next" });
+    await vi.advanceTimersByTimeAsync(0);
+
+    // Gone on the tap, before the server has answered. A finished occurrence
+    // is history and stays.
+    expect(listIds()).not.toContain("next-occurrence");
+    expect(listIds()).toEqual(["earlier-done", "other"]);
+    write.ok();
+    await call;
+  });
+});

@@ -95,6 +95,23 @@ export function shortDayLabel(date: string, now: Date = new Date()): string {
 // ── Recurrence ─────────────────────────────────────────
 
 /**
+ * The words the completion toast adds when a repeating task comes back:
+ * "Next: Tomorrow", "Next: Mon, Dec 14". Null when there is no next
+ * occurrence. Completing a repeating task takes the row off Today like any
+ * other, and the new one usually lands on a day not on screen, so without
+ * this nothing says the task will be back.
+ */
+export function nextOccurrenceNotice(
+  next: Pick<Task, "scheduled_date" | "deadline_date"> | null | undefined,
+  now: Date = new Date()
+): string | null {
+  const day = next?.scheduled_date ?? next?.deadline_date;
+  if (!day) return null;
+  const label = shortDayLabel(day, now);
+  return label ? `Next: ${label}` : null;
+}
+
+/**
  * The recurrence presets both the editor's picker and the row's subline read
  * from. They live here so the label a row prints can never drift from the option
  * the picker set.

@@ -31,6 +31,9 @@ import {
   rankBetween,
   TASK_ORDER_STEP,
   completionDays,
+  nextOccurrenceDates,
+  addDaysISO,
+  daysBetweenISO,
 } from "@do-done/shared";
 import type { Aisle, AisleMemory } from "@do-done/shared";
 import type {
@@ -271,6 +274,120 @@ class DemoTasksApiImpl {
     this.writeAnimated(tasks, TASK_COMPLETE_EXIT_MS);
   }
 
+  /**
+   * Mirrors `TasksApi.createNextOccurrence`: the rows to add when `done`, a
+   * repeating task, has just been completed — its next occurrence, placed
+   * directly after it, and fresh copies of its subtasks. Also copies its place
+   * reminders. Empty when the rule gives no next date, or when an open
+   * occurrence from an earlier completion is still there.
+   *
+   * "Today" is the reader's own day, which is what the seed is dated from.
+   */
+  private nextOccurrenceRows(done: Task, priorStatus: TaskStatus, rows: Task[]): Task[] {
+    const live = rows.filter((t) => !t.deleted_at);
+    if (live.some((t) => t.repeated_from === done.id && isOpen(t))) return [];
+    const dates = nextOccurrenceDates(done, todayLocalISO());
+    if (!dates) return [];
+    const fresh = (status: TaskStatus): TaskStatus =>
+      status === "in_progress" || status === "done" || status === "cancelled"
+        ? "not_started"
+        : status;
+    const shiftDays =
+      dates.scheduled_date && done.scheduled_date
+        ? daysBetweenISO(done.scheduled_date, dates.scheduled_date)
+        : 0;
+    const shift = (d: string | null) => (d && shiftDays ? addDaysISO(d, shiftDays) : d);
+
+    const occurrence: Task = {
+      ...done,
+      id: newId(),
+      status: fresh(priorStatus),
+      scheduled_date: dates.scheduled_date,
+      scheduled_time: dates.scheduled_date ? done.scheduled_time : null,
+      deadline_date: dates.deadline_date,
+      deadline_time: dates.deadline_date ? done.deadline_time : null,
+      calendar_event_id: null,
+      focus_override: null,
+      completed_at: null,
+      created_at: nowISO(),
+      updated_at: nowISO(),
+      repeated_from: done.id,
+    };
+    occurrence.sort_order =
+      (occurrence.parent_task_id === null
+        ? this.placementKey([...rows, occurrence], occurrence.id, done.id, null)
+        : null) ?? this.newRowKey(occurrence);
+
+    const added: Task[] = [occurrence];
+    let parents = new Map([[done.id, occurrence]]);
+    for (let level = 0; level < 2 && parents.size > 0; level++) {
+      const nextParents = new Map<string, Task>();
+      const children = live
+        .filter((t) => t.parent_task_id && parents.has(t.parent_task_id))
+        .filter((t) => t.status !== "cancelled")
+        .sort(compareTaskOrder);
+      for (const child of children) {
+        const parent = parents.get(child.parent_task_id!)!;
+        const copy: Task = {
+          ...child,
+          id: newId(),
+          status: fresh(child.status),
+          parent_task_id: parent.id,
+          scheduled_date: shift(child.scheduled_date),
+          deadline_date: shift(child.deadline_date),
+          recurrence_rule: null,
+          calendar_event_id: null,
+          focus_override: null,
+          completed_at: null,
+          created_at: nowISO(),
+          updated_at: nowISO(),
+          repeated_from: null,
+        };
+        copy.sort_order = this.newRowKey(copy) + added.length;
+        added.push(copy);
+        nextParents.set(child.id, copy);
+      }
+      parents = nextParents;
+    }
+
+    const state = getDemoState();
+    const links = state.taskLocations.filter((l) => l.task_id === done.id);
+    if (links.length > 0) {
+      setDemoState({
+        taskLocations: [
+          ...state.taskLocations,
+          ...links.map((l) => ({ ...l, task_id: occurrence.id })),
+        ],
+      });
+    }
+    return added;
+  }
+
+  /**
+   * Mirrors `TasksApi.withdrawOccurrences`: `rows` with the open occurrences
+   * created from `id`, and their subtasks, soft-deleted.
+   */
+  private withdrawOccurrences(rows: Task[], id: string): Task[] {
+    const doomed = new Set(
+      rows
+        .filter((t) => !t.deleted_at && t.repeated_from === id && isOpen(t))
+        .map((t) => t.id)
+    );
+    if (doomed.size === 0) return rows;
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const t of rows) {
+        if (!t.deleted_at && t.parent_task_id && doomed.has(t.parent_task_id) && !doomed.has(t.id)) {
+          doomed.add(t.id);
+          grew = true;
+        }
+      }
+    }
+    const deletedAt = nowISO();
+    return rows.map((t) => (doomed.has(t.id) ? { ...t, deleted_at: deletedAt } : t));
+  }
+
   async list(filters?: TaskFilterInput) {
     let rows = [...this.tasks];
     if (filters?.status) rows = rows.filter((t) => t.status === filters.status);
@@ -469,13 +586,25 @@ class DemoTasksApiImpl {
     }
     // allTasks — see create: a write built from a filtered getter destroys
     // whatever the filter hid.
-    const next = this.allTasks.map((t) =>
+    let next = this.allTasks.map((t) =>
       t.id === id
         ? updated
         : moved.has(t.id)
           ? { ...t, project_id: updated.project_id, updated_at: nowISO() }
           : t
     );
+    // Repeating tasks, mirroring `TasksApi.update`: completing one adds its
+    // next occurrence, and reopening it takes that occurrence back.
+    let nextOccurrence: Task | null | undefined;
+    if (becomingDone && updated.recurrence_rule && !updated.is_list_item) {
+      const existing = next.find(
+        (t) => !t.deleted_at && t.repeated_from === id && isOpen(t)
+      );
+      const added = this.nextOccurrenceRows(updated, prior.status, next);
+      next = [...next, ...added];
+      nextOccurrence = existing ?? added[0] ?? null;
+    }
+    if (leavingDone) next = this.withdrawOccurrences(next, id);
     if (becomingDone || leavingDone) this.writeCompletion(next);
     else this.write(next);
     /*
@@ -500,7 +629,9 @@ class DemoTasksApiImpl {
         storeHints(updated)
       );
     }
-    return ok(updated);
+    return nextOccurrence === undefined
+      ? ok(updated)
+      : { ...ok(updated), next: nextOccurrence };
   }
 
   async complete(id: string) {
@@ -521,7 +652,12 @@ class DemoTasksApiImpl {
     // Reopening leaves a Completed list the same way completing leaves an open
     // one, so it gets the same quiet.
     // allTasks — see create.
-    this.writeCompletion(this.allTasks.map((t) => (t.id === id ? updated : t)));
+    this.writeCompletion(
+      this.withdrawOccurrences(
+        this.allTasks.map((t) => (t.id === id ? updated : t)),
+        id
+      )
+    );
     return ok(updated);
   }
 
