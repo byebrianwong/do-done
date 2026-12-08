@@ -324,8 +324,8 @@ importers:
         specifier: ^4.1.5
         version: 4.1.5(@vitest/browser@4.1.5)(vitest@4.1.5)
       chromatic:
-        specifier: ^16.6.0
-        version: 16.6.0
+        specifier: ^18.17.0
+        version: 18.17.0
       eslint:
         specifier: ^9
         version: 9.39.4(jiti@2.6.1)
@@ -3487,8 +3487,9 @@ packages:
       '@chromatic-com/playwright':
         optional: true
 
-  chromatic@16.6.0:
-    resolution: {integrity: sha512-cxRHMa3HJYrQtuL1F3J2x6wuVvfP+d7frUzltS7SiCVE8HbUBQTejH6TzveTKAHzErgrMrXjxvjD37bOTi4Mhw==}
+  chromatic@18.17.0:
+    resolution: {integrity: sha512-rmEHLyyloOhHXqBRb7Jg2rum8RUtLyR+9lcTek6o2q4y/pwU3ORlwaPUVXHVAwmCCUfvgc+IhrRm5NNMkn1swQ==}
+    engines: {node: '>=22.0.0'}
     hasBin: true
     peerDependencies:
       '@chromatic-com/cypress': ^0.*.* || ^1.0.0
@@ -10693,7 +10694,7 @@ snapshots:
 
   chromatic@13.3.5: {}
 
-  chromatic@16.6.0:
+  chromatic@18.17.0:
     dependencies:
       semver: 7.7.4
 

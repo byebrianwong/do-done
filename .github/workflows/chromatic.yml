@@ -22,7 +22,8 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          # Chromatic CLI v17 and later need Node 22 or newer.
+          node-version: 22
           cache: pnpm
 
       - name: Install dependencies
@@ -32,10 +33,11 @@ jobs:
         run: pnpm build --filter=@do-done/shared --filter=@do-done/api-client --filter=@do-done/task-engine --filter=@do-done/ui --filter=@do-done/garden-3d
 
       - name: Run Chromatic
-        # v16 matches the chromatic@^16.6.0 dep in apps/web/package.json.
-        # v11 (previously pinned) triggers an "outdated CLI" warning in
-        # the Chromatic UI on every build.
-        uses: chromaui/action@v16
+        # The action's major version is the CLI's major version, and the tag
+        # only moves within that major. Keep it in step with the chromatic
+        # dependency in apps/web/package.json. On @v16 CI sat on 16.10.1, the
+        # last v16 release, for seven months and missed the TurboSnap 2.0 work.
+        uses: chromaui/action@v18
         with:
           projectToken: ${{ secrets.CHROMATIC_PROJECT_TOKEN }}
           workingDir: apps/web
