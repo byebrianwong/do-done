@@ -2,9 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
-  CHERRY_STAGE_NAMES,
   buildGarden,
-  dayDiff,
+  gardenCaption,
   gardenSeed,
   todayLocalISO,
   type GardenState,
@@ -138,25 +137,15 @@ export function GardenPanelView({
 }
 
 function GardenCaption({ state, today }: { state: GardenState; today: string }) {
-  if (state.daysWorked === 0) {
-    return <p className="m-0 text-neutral-600 dark:text-neutral-400">Finish a task to plant the first seed.</p>;
-  }
-  const since = state.lastWorked ? dayDiff(state.lastWorked, today) : 0;
-  const last = since <= 0 ? "You finished something today." : since === 1 ? "Last finished task: yesterday." : `Last finished task: ${since} days ago.`;
-  const wiltWord = ["", "drooping", "closed up", "asleep"][state.wiltLevel];
+  const c = gardenCaption(state, today);
+  if (!c.last) return <p className="m-0 text-neutral-600 dark:text-neutral-400">{c.title}</p>;
   return (
     <div className="space-y-1.5">
-      <p className="m-0 font-semibold text-neutral-900 dark:text-neutral-100">
-        {state.daysWorked} {state.daysWorked === 1 ? "day" : "days"} worked
-      </p>
-      <p className="m-0 text-neutral-600 dark:text-neutral-400">{last}</p>
-      {state.recovering ? (
-        <p className="m-0 text-neutral-600 dark:text-neutral-400">It&apos;s coming back. One more day with a finished task restores it.</p>
-      ) : state.wiltLevel > 0 ? (
-        <p className="m-0 text-amber-700 dark:text-amber-400">It&apos;s {wiltWord}. Finishing a task brings it halfway back.</p>
-      ) : (
-        <p className="m-0 text-neutral-500">The cherry tree is {CHERRY_STAGE_NAMES[state.cherryStage]}.</p>
-      )}
+      <p className="m-0 font-semibold text-neutral-900 dark:text-neutral-100">{c.title}</p>
+      <p className="m-0 text-neutral-600 dark:text-neutral-400">{c.last}</p>
+      {c.note ? (
+        <p className={`m-0 ${c.wilting ? "text-amber-700 dark:text-amber-400" : "text-neutral-500"}`}>{c.note}</p>
+      ) : null}
     </div>
   );
 }

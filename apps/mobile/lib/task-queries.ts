@@ -38,6 +38,7 @@ import { refreshTaskWidgets } from './widgets';
 import { scheduleGeofenceSync } from './location-queries';
 import { scheduleTaskReminderSync } from './task-reminders';
 import { scheduleWatchSync } from './wear';
+import { scheduleGardenRefresh } from './garden';
 import { notifyAutoSync } from './auto-sync-notice';
 import { noteLocalWrite } from './local-write';
 import { markArriving, reinsertTask } from './row-arrival';
@@ -719,6 +720,9 @@ function notifyTaskWritten() {
   // off on the phone stays on the wrist until the phone says otherwise. Same
   // debounce, same fire-and-forget.
   scheduleWatchSync();
+  // Finishing a task can make today a day worked. The database records it in
+  // the same write, so a re-read a moment later sees it.
+  scheduleGardenRefresh();
 }
 
 export function invalidateTasks() {

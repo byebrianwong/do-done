@@ -5,6 +5,7 @@ import "./web-crypto-polyfill";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createClient } from "@supabase/supabase-js";
 import {
+  GardenApi,
   AisleTermsApi,
   AttachmentsApi,
   PantryApi,
@@ -166,4 +167,14 @@ export async function getUserPrefsApi(): Promise<UserPrefsApi> {
     userPrefsApiUserId = userId;
   }
   return userPrefsApi;
+}
+
+/**
+ * The garden's API and the user id its randomness is seeded from. The id
+ * comes back with the API because the garden has to look the same on every
+ * device, which only the account id can promise.
+ */
+export async function getGarden(): Promise<{ api: GardenApi; userId: string | undefined }> {
+  const userId = await getUserId();
+  return { api: new GardenApi(supabase, userId), userId };
 }

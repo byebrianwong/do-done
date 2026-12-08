@@ -9,6 +9,7 @@ import {
   wiltLevelFor,
 } from "./engine.js";
 import { CHERRY_MAX_STAGE, SPECIES } from "./catalogue.js";
+import { gardenCaption } from "./copy.js";
 
 /** `count` consecutive days ending on `last`, as YYYY-MM-DD. */
 function run(last: string, count: number): string[] {
@@ -179,5 +180,33 @@ describe("curves", () => {
     const counts = countPlants(g);
     expect(counts.reduce((s, c) => s + c.count, 0)).toBe(g.plants.length);
     for (let i = 1; i < counts.length; i++) expect(counts[i - 1].count).toBeGreaterThanOrEqual(counts[i].count);
+  });
+});
+
+describe("gardenCaption", () => {
+  it("invites the first task on an empty garden", () => {
+    const c = gardenCaption(buildGarden({ days: [], today: "2026-12-06", seed: SEED }), "2026-12-06");
+    expect(c).toEqual({ title: "Finish a task to plant the first seed.", last: null, note: null, wilting: false });
+  });
+
+  it("counts days worked, says when the last was, and names the cherry", () => {
+    const c = gardenCaption(buildGarden({ days: run("2026-12-05", 30), today: "2026-12-06", seed: SEED }), "2026-12-06");
+    expect(c.title).toBe("30 days worked");
+    expect(c.last).toBe("Last finished task: yesterday.");
+    expect(c.note).toBe("The cherry tree is a sapling.");
+  });
+
+  it("warns while wilting and says how to bring it back", () => {
+    const c = gardenCaption(buildGarden({ days: run("2026-11-24", 30), today: "2026-12-06", seed: SEED }), "2026-12-06");
+    expect(c.wilting).toBe(true);
+    expect(c.note).toBe("It's closed up. Finishing a task brings it halfway back.");
+    expect(c.last).toBe("Last finished task: 12 days ago.");
+  });
+
+  it("never uses the word due", () => {
+    for (const today of ["2026-12-06", "2026-12-20", "2027-03-01"]) {
+      const c = gardenCaption(buildGarden({ days: run("2026-12-05", 40), today, seed: SEED }), today);
+      expect(JSON.stringify(c)).not.toMatch(/\bdue\b/i);
+    }
   });
 });
