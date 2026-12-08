@@ -9,16 +9,6 @@ import {
 } from "@do-done/shared";
 import { TasksApi } from "./tasks.js";
 
-// Pet feeding is a best-effort side-effect of create/update; stub it out so the
-// tests exercise only the task write path (and don't reach into pet tables).
-vi.mock("./pets.js", () => ({
-  PetsApi: class {
-    async feedFromTask() {}
-    async feedFromTaskCreate() {}
-    async feedFromTaskEdit() {}
-  },
-}));
-
 /**
  * Minimal chainable, awaitable stub of the Supabase query builder. Every
  * builder method returns `this` (so the call chain works) and records the

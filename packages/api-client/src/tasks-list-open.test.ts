@@ -1,14 +1,6 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect } from "vitest";
 import type { Task } from "@do-done/shared";
 import { TasksApi } from "./tasks.js";
-
-vi.mock("./pets.js", () => ({
-  PetsApi: class {
-    async feedFromTask() {}
-    async feedFromTaskCreate() {}
-    async feedFromTaskEdit() {}
-  },
-}));
 
 type Row = Record<string, unknown>;
 type Pred = (row: Row) => boolean;

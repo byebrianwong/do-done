@@ -396,11 +396,11 @@ export const UserPreferencesSchema = z.object({
   timezone: z.string().default("America/New_York"),
   focus_hours_start: z.number().int().min(0).max(23).default(9),
   focus_hours_end: z.number().int().min(0).max(23).default(17),
+  // Pip's decay settings. Pip is retired and nothing reads these; the columns
+  // stay until a later migration drops them, so a row still parses.
   hunger_daily_decay: z.number().int().min(0).max(50).default(3),
   happiness_weekly_decay: z.number().int().min(0).max(100).default(10),
-  // 0 = Sunday, 6 = Saturday. Default Sunday matches the spec's
-  // "default is end is Sunday" — the once-per-week happiness tick fires at
-  // the end of this weekday in the user's local timezone.
+  // 0 = Sunday, 6 = Saturday.
   week_end_day: z.number().int().min(0).max(6).default(0),
   // Per-view Display preferences: a map of viewKey -> DisplayConfig. Kept as an
   // opaque record here to avoid a circular import with display.ts (which
@@ -422,22 +422,6 @@ export const UserPreferencesSchema = z.object({
   .extend(StatusSyncSettingsSchema.shape)
   .extend(NotificationSettingsSchema.shape);
 export type UserPreferences = z.infer<typeof UserPreferencesSchema>;
-
-// Pure decay-settings projection used by pet-decay.ts. Decouples the math
-// from the shape of UserPreferences so tests can pass plain literals.
-export interface PetDecayPreferences {
-  timezone: string;
-  hunger_daily_decay: number;
-  happiness_weekly_decay: number;
-  week_end_day: number;
-}
-
-export const DEFAULT_DECAY_PREFERENCES: PetDecayPreferences = {
-  timezone: "America/New_York",
-  hunger_daily_decay: 3,
-  happiness_weekly_decay: 10,
-  week_end_day: 0,
-};
 
 // ── Input Schemas (for create/update operations) ───────
 
@@ -586,130 +570,3 @@ export const WeeklySummarySchema = z.object({
 });
 export type WeeklySummary = z.infer<typeof WeeklySummarySchema>;
 
-// ── Pet ("Pip") ────────────────────────────────────────
-
-// Pip is intentionally a positive companion — there is no "sad" mood.
-// Stat thresholds (hungry/tired) remain as soft "needs care" cues; everything
-// else cycles among positive expression variants over the course of the day.
-export const PetMoodEnum = z.enum([
-  "happy",
-  "content",
-  "curious",
-  "playful",
-  "cozy",
-  "thoughtful",
-  "tired",
-  "hungry",
-  "sleeping",
-]);
-export type PetMood = z.infer<typeof PetMoodEnum>;
-
-// Moods that cycle randomly throughout the day when no stat threshold triggers
-// a care cue. `deriveMood` picks one of these by time bucket.
-export const ROTATING_POSITIVE_MOODS: PetMood[] = [
-  "happy",
-  "content",
-  "curious",
-  "playful",
-  "cozy",
-  "thoughtful",
-];
-
-export const PetEventActorEnum = z.enum(["user", "claude", "system"]);
-export type PetEventActor = z.infer<typeof PetEventActorEnum>;
-
-export const PetGoalStatusEnum = z.enum([
-  "open",
-  "accepted",
-  "completed",
-  "declined",
-  "expired",
-]);
-export type PetGoalStatus = z.infer<typeof PetGoalStatusEnum>;
-
-export const PetGoalProposerEnum = z.enum(["claude", "pet", "user"]);
-export type PetGoalProposer = z.infer<typeof PetGoalProposerEnum>;
-
-export const PetEventTypeEnum = z.enum([
-  "fed",
-  "goal_proposed",
-  "goal_accepted",
-  "goal_completed",
-  "evolved",
-  "sad",
-  "narrated",
-]);
-export type PetEventType = z.infer<typeof PetEventTypeEnum>;
-
-export const PetBodyShapeEnum = z.enum([
-  "blob",
-  "sprout",
-  "orb",
-  "tuft",
-  "wisp",
-  "pebble",
-]);
-export type PetBodyShape = z.infer<typeof PetBodyShapeEnum>;
-
-export const PetEyeStyleEnum = z.enum(["dot", "sparkle", "sleepy", "wide"]);
-export type PetEyeStyle = z.infer<typeof PetEyeStyleEnum>;
-
-export const AppearanceSeedSchema = z.object({
-  bodyHue: z.number().min(0).max(360),
-  bodyShape: PetBodyShapeEnum,
-  eyeStyle: PetEyeStyleEnum,
-  accessories: z.array(z.string()).default([]),
-});
-export type AppearanceSeed = z.infer<typeof AppearanceSeedSchema>;
-
-export const PetSchema = z.object({
-  user_id: z.string().uuid(),
-  name: z.string().min(1).max(30),
-  birthed_at: z.string().datetime(),
-  hunger_at_last_seen: z.number().int().min(0).max(100),
-  happiness_at_last_seen: z.number().int().min(0).max(100),
-  energy_at_last_seen: z.number().int().min(0).max(100),
-  last_seen_at: z.string().datetime(),
-  // appearance_seed is a JSONB column; it may be an empty object before
-  // regeneration, so we accept any record shape and validate the populated
-  // form with AppearanceSeedSchema separately.
-  appearance_seed: z.record(z.string(), z.unknown()),
-  level: z.number().int().min(1),
-  xp: z.number().int().min(0),
-  created_at: z.string().datetime(),
-  updated_at: z.string().datetime(),
-});
-export type Pet = z.infer<typeof PetSchema>;
-
-export const PetGoalSchema = z.object({
-  id: z.string().uuid(),
-  user_id: z.string().uuid(),
-  description: z.string().min(1).max(200),
-  proposed_by: PetGoalProposerEnum,
-  status: PetGoalStatusEnum.default("open"),
-  task_id: z.string().uuid().nullable(),
-  created_at: z.string().datetime(),
-  completed_at: z.string().datetime().nullable(),
-});
-export type PetGoal = z.infer<typeof PetGoalSchema>;
-
-export const PetEventSchema = z.object({
-  id: z.string().uuid(),
-  user_id: z.string().uuid(),
-  event_type: PetEventTypeEnum,
-  task_id: z.string().uuid().nullable(),
-  actor: PetEventActorEnum,
-  delta_hunger: z.number().int().default(0),
-  delta_happiness: z.number().int().default(0),
-  delta_energy: z.number().int().default(0),
-  delta_xp: z.number().int().default(0),
-  narrative: z.string().nullable(),
-  created_at: z.string().datetime(),
-});
-export type PetEvent = z.infer<typeof PetEventSchema>;
-
-export const CreatePetGoalInput = z.object({
-  description: z.string().min(1).max(200),
-  proposed_by: PetGoalProposerEnum,
-});
-export type CreatePetGoalInput = z.infer<typeof CreatePetGoalInput>;

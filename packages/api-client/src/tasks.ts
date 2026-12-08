@@ -4,16 +4,13 @@ import type {
   CreateTaskInput,
   UpdateTaskInput,
   TaskFilterInput,
-  PetEventActor,
   StatusSyncSettings,
   SuggestionRow,
   TagSummary,
   TaskStatus,
-  TrackedField,
 } from "@do-done/shared";
 import {
   summarizeTags,
-  TRACKED_FIELDS,
   todayLocalISO,
   addDaysLocalISO,
   todayISOInZone,
@@ -653,34 +650,22 @@ export class TasksApi {
       return { data: null, error: error as Error | null };
     }
     const created = normalizeTask(data as Task);
-    // Feed Pip an energy bump for the create. Best-effort — never block or
-    // fail the task insert if pet plumbing has problems.
-    void (async () => {
-      try {
-        const { PetsApi } = await import("./pets.js");
-        const pets = new PetsApi(this.supabase, this.userId);
-        await pets.feedFromTaskCreate({ task: created, actor: "user" });
-      } catch {
-        // swallow — pet plumbing must never break task writes
-      }
-    })();
     return { data: created, error: null, autoSync };
   }
 
   async update(
     id: string,
-    input: UpdateTaskInput,
-    actor: PetEventActor = "user"
+    input: UpdateTaskInput
   ): Promise<{
     data: Task | null;
     error: Error | null;
     autoSync?: StatusSyncApplied;
   }> {
-    // Read the prior row so we can (a) detect a status→done transition for
-    // completion feeding, and (b) compute which tracked fields are about to
-    // transition from unset → set for energy feeding. One extra SELECT per
-    // update is the price of stateless dedupe — the autosave hook fires at
-    // most ~4/sec, well within Supabase headroom.
+    // Read the prior row to detect a status→done transition (which stamps
+    // completed_at and records a shopping item in the pantry) and to give
+    // status sync and the project cascade the row as it was. One extra SELECT
+    // per update; the autosave hook fires at most ~4/sec, well within
+    // Supabase headroom.
     // base(), not read() — same reason as getById: ticking an item off a
     // shopping list is an update by id, and reading its prior state through
     // the task-universe filter would find nothing and lose the status
@@ -823,45 +808,13 @@ export class TasksApi {
       })();
     }
 
-    // Pet feeding — completion + edit are independent and may both fire on
-    // the same write (e.g. user saves the task with a new description AND
-    // marks it done in one PATCH).
-    if (isCompletionTransition || prior !== null) {
-      void (async () => {
-        try {
-          const { PetsApi } = await import("./pets.js");
-          const pets = new PetsApi(supabase, userId);
-          if (isCompletionTransition) {
-            await pets.feedFromTask({ task: updated, actor });
-          }
-          if (prior) {
-            const before: Partial<Record<TrackedField, unknown>> = {};
-            const after: Partial<Record<TrackedField, unknown>> = {};
-            for (const f of TRACKED_FIELDS) {
-              before[f] = (prior as unknown as Record<string, unknown>)[f];
-              after[f] = (updated as unknown as Record<string, unknown>)[f];
-            }
-            await pets.feedFromTaskEdit({
-              before,
-              after,
-              task_id: updated.id,
-              actor,
-            });
-          }
-        } catch {
-          // swallow — pet plumbing must never break task writes
-        }
-      })();
-    }
-
     return { data: updated, error: null, autoSync };
   }
 
   async complete(
-    id: string,
-    actor: PetEventActor = "user"
+    id: string
   ): Promise<{ data: Task | null; error: Error | null }> {
-    return this.update(id, { status: "done" }, actor);
+    return this.update(id, { status: "done" });
   }
 
   /**

@@ -34,10 +34,9 @@ import {
  * shows up.
  *
  * Determinism notes:
- *  - The Pip side-panel column is `xl:block` (hidden < 1280px) and self-hides
- *    when its data fetch fails (the Storybook env has no Supabase). At the
- *    default snapshot width it never renders, keeping these shots stable. Pip
- *    has its own dedicated stories under "Pet/*".
+ *  - The garden column is `xl:flex` (hidden < 1280px). At the default
+ *    snapshot width it never renders, which keeps these shots stable: it is
+ *    WebGL, and has its own stories under "Garden/*".
  *  - Persisted Display configs are cleared per render so Sort/Group/Filter
  *    always start from defaults.
  */

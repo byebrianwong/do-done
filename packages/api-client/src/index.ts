@@ -14,12 +14,9 @@ export { PantryApi } from "./pantry.js";
 export { GardenApi } from "./garden.js";
 export { LocationsApi } from "./locations.js";
 export type { LocationWithPending } from "./locations.js";
-export { PetsApi } from "./pets.js";
-export type { PetState } from "./pets.js";
 export { BusynessApi, groupTasksByDate, buildDaysInRange } from "./busyness.js";
 export type { BusyItem, DayBusyness } from "./busyness.js";
 export { UserPrefsApi } from "./user-prefs.js";
-export type { PetSettingsPatch } from "./user-prefs.js";
 export {
   useAutoSaveTask,
   nextSaveStatus,

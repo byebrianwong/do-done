@@ -47,7 +47,7 @@ Supabase client wrapper and typed API classes.
   and **must not be narrowed to `deleted_at is null`**, or every delete 403s
   (PostgREST's UPDATE returns its rows, so the select policy is applied to the
   row the write just produced — see `20260811000001`). Reads that live outside
-  this class (`BusynessApi`, `ProjectsApi.listWithCounts`, the pet tallies) carry
+  this class (`BusynessApi`, `ProjectsApi.listWithCounts`) carry
   the filter explicitly for the same reason.
 - **`listTags()` sweeps every task row, and has to.** Tags have no table — a tag
   exists only while some task carries it — so counting them means reading
