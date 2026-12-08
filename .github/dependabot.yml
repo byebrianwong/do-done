@@ -1,0 +1,32 @@
+# Dependabot opens a pull request when an action used in .github/workflows
+# has a newer version. The workflows pin each action to a major tag (@v4),
+# and that tag only moves within its major version. Nothing else tells us
+# when a new major version ships. chromaui/action sat on @v16 for seven
+# months that way.
+#
+# GitHub Actions only. npm is left out on purpose: across this monorepo it
+# would open many pull requests, and Expo pins its packages to the SDK
+# version, so it would suggest upgrades that break the mobile app.
+#
+# What a Dependabot pull request does not do:
+# - It only changes the version tag. It does not read the changelog, so a
+#   breaking change (chromaui/action v17 needed Node 22) still has to be
+#   handled by hand in the same pull request.
+# - Chromatic does not test it. Dependabot pull requests get no repository
+#   secrets, and apps/web/chromatic.config.json skips dependabot/** branches,
+#   so a new chromaui/action version first runs for real on main.
+# - It does not bump the chromatic package in apps/web/package.json. Keep
+#   that in step with chromaui/action by hand.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "chore(ci)"
+    # One pull request a month for every action, not one per action.
+    groups:
+      github-actions:
+        patterns:
+          - "*"
