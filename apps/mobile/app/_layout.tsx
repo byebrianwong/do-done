@@ -22,6 +22,7 @@ import { UndoToastProvider, useUndoToast } from '@/components/UndoToast';
 import { BulkActionBar } from '@/components/BulkActionBar';
 import { ProjectFormHost } from '@/components/ProjectFormSheet';
 import { RootOverlayHost } from '@/components/RootOverlay';
+import { GardenWidgetSnapshot } from '@/components/GardenWidgetSnapshot';
 import { TaskSelectionProvider } from '@/lib/task-selection';
 import { AuthProvider, useAuth } from '@/lib/auth-context';
 import { queryClient } from '@/lib/query-client';
@@ -54,6 +55,7 @@ import {
   resetCompletionStreak,
 } from '@/lib/completion-streak';
 import { loadGarden, refreshGardenDay, resetGarden } from '@/lib/garden';
+import { resetGardenWidget } from '@/lib/garden-widget';
 
 // NOTE: the widget task handler is registered in `index.js`, the bundle entry —
 // deliberately not here. The launcher's widget update runs headlessly, with no
@@ -252,6 +254,14 @@ function RootLayoutNav() {
     };
   }, [session?.user?.id]);
 
+  // The Garden widget's picture belongs to the account that drew it, so a
+  // sign-out clears it. Gated on `loading`, like the display-config reset
+  // above: at launch the session is briefly null while it is read back, and
+  // clearing then would blank the widget on every cold start.
+  useEffect(() => {
+    if (!loading && !session?.user) void resetGardenWidget();
+  }, [loading, session?.user?.id]);
+
   // Catch tasks whose scheduled day arrived while the app was closed. No-op
   // unless the user has switched the rule on, and only ever once per day.
   useEffect(() => {
@@ -433,6 +443,9 @@ function RootLayoutNav() {
           Modal so it is in the window the keyboard tracking can see. See
           components/ProjectFormSheet.tsx. */}
       <ProjectFormHost />
+      {/* Keeps the Garden widget's picture current. Android only: only
+          Android has the widget. Renders nothing until there is one. */}
+      {Platform.OS === 'android' ? <GardenWidgetSnapshot /> : null}
     </ThemeProvider>
   );
 }

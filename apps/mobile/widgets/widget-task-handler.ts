@@ -31,6 +31,12 @@ import type { TaskWidgetComponent, TaskWidgetName } from './widget-render';
  */
 const LIST_WIDGET = 'List';
 
+/**
+ * The Garden widget's name, inlined for the same reason as LIST_WIDGET.
+ * `garden-widget.test.ts` pins it to GARDEN_WIDGET.
+ */
+const GARDEN_WIDGET = 'Garden';
+
 export async function widgetTaskHandler(props: WidgetTaskHandlerProps) {
   const widgetName = props.widgetInfo.widgetName;
 
@@ -63,6 +69,25 @@ export async function widgetTaskHandler(props: WidgetTaskHandlerProps) {
 
   if (widgetName === LIST_WIDGET) {
     await renderListWidget(props);
+    return;
+  }
+
+  // The garden is a picture the app saved while it was open (a headless
+  // update can't draw 3D). Drawing it needs only that record, so it loads
+  // nothing from the data layer.
+  if (widgetName === GARDEN_WIDGET) {
+    const [{ GardenWidget }, { readGardenWidgetData }] = await Promise.all([
+      import('./GardenWidget'),
+      import('./garden-widget-store'),
+    ]);
+    const data = await readGardenWidgetData();
+    props.renderWidget(
+      React.createElement(GardenWidget, {
+        data,
+        width: props.widgetInfo.width,
+        height: props.widgetInfo.height,
+      })
+    );
     return;
   }
 

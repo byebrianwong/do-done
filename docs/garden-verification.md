@@ -1,0 +1,56 @@
+# Checking the garden on a phone
+
+The garden's phone half has only been seen on the iOS simulator, in a debug
+build, where GL is drawn in software. Nothing here has run on Android. This
+is the order to check it in once a build with expo-gl is installed.
+
+## Before you start
+
+- The `garden_days` migration (`20261206000001`) must be applied to the
+  project the build talks to. Until it is, the app correctly says "Couldn't
+  load your garden".
+- The account needs some finished tasks. The migration backfills days from
+  existing `completed_at` values, so an account with history arrives with a
+  garden.
+
+## The Today strip and the full garden (iOS and Android)
+
+1. Open the Agenda tab. A garden strip sits at the top of Today, with
+   "N days worked" in its corner.
+2. Note how long it takes to appear after launch. On the simulator it took
+   several seconds, almost all of it shader compiling on the first frame. On a
+   phone it should be well under a second. If it isn't, that needs fixing
+   before release.
+3. Watch it for a few seconds: flowers sway, butterflies move (from day 7).
+4. Tap it. The full garden opens. Drag sideways: it should turn smoothly. On
+   the simulator it did not visibly turn; check this first.
+5. Finish a task, then go back to Today. Within a couple of seconds the day
+   count includes today if it didn't before.
+6. Turn on Reduce Motion. The garden still draws, and stays still.
+
+## The Garden widget (Android only)
+
+1. Long-press the home screen, add "DoDone — Garden".
+2. Before the app has drawn a picture it says "Open DoDone to grow your
+   garden". Open the app and go back to the home screen: within a few
+   seconds the widget shows the garden.
+3. Resize the widget. The app redraws the picture at the new size the next
+   time it is open; until then the old picture is scaled to cover the cell.
+4. Tap the widget. The full garden opens.
+5. Sign out. The widget goes back to "Open DoDone to grow your garden".
+
+What to look for if the widget stays empty after the app has been open:
+
+- The picture is taken by an invisible GL view mounted at the root
+  (`GardenWidgetSnapshot`). Some Android GPUs don't draw a GL surface that is
+  almost transparent. If `takeSnapshotAsync` returns a blank image, try
+  opacity 1 behind the content instead of 0.01.
+- `ImageWidget` loads `file://` paths through `BitmapFactory.decodeFile`. A
+  path with a scheme the library doesn't strip will fail silently.
+
+## Known limits
+
+- The widget only changes while the app runs. A garden that starts wilting
+  while DoDone stays closed shows it at the next launch.
+- Shadow maps are off on the phone (expo-gl fails with them on). The garden
+  draws a soft round shadow under each plant instead.
