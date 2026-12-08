@@ -5,9 +5,18 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    # `edited` covers a stacked PR whose parent merged. GitHub then changes
+    # the PR's base to main, which fires `edited`, not `synchronize`. Without
+    # it, the PR got no build and no required UI Tests check until its next
+    # push, so the merge stayed blocked.
+    types: [opened, synchronize, reopened, edited]
 
 jobs:
   chromatic:
+    # `edited` also fires when a PR's title or description changes. Only
+    # build when the base branch changed, or every description edit would
+    # run a full Chromatic build.
+    if: github.event.action != 'edited' || github.event.changes.base
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
