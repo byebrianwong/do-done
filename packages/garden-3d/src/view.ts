@@ -320,25 +320,29 @@ function grassMaterial(T: Three): THREE.MeshStandardMaterial {
 
 function buildGround(T: Three, k: Kit, world: THREE.Group, grassTop: THREE.Material, rx: number, rz: number, seed: number) {
   const r = rng(seed ^ 0x51ed);
-  const N = 64;
+  // A smooth, wavy outline. The waves' phases come from the seed, so each
+  // garden has its own shape. There is no per-point noise: that left kinks
+  // and made the edge look jagged.
+  const N = 128;
+  const p1 = r() * 6.28, p2 = r() * 6.28;
   const shape = new T.Shape();
   for (let i = 0; i < N; i++) {
     const a = (i / N) * Math.PI * 2;
-    const f = 1 + Math.sin(a * 3 + 1.2) * 0.05 + Math.sin(a * 7) * 0.025 + (r() - 0.5) * 0.03;
+    const f = 1 + Math.sin(a * 3 + p1) * 0.05 + Math.sin(a * 5 + p2) * 0.02;
     const x = Math.cos(a) * rx * f, y = -Math.sin(a) * rz * f;
     if (i === 0) shape.moveTo(x, y);
     else shape.lineTo(x, y);
   }
   shape.closePath();
   const H = 0.55;
-  const block = new T.ExtrudeGeometry(shape, { depth: H, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.1, bevelSegments: 2, curveSegments: 4 });
+  const block = new T.ExtrudeGeometry(shape, { depth: H, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.1, bevelSegments: 4, curveSegments: 4 });
   block.rotateX(-Math.PI / 2);
   block.translate(0, -H - 0.08, 0);
   const soil = k.mat(0x8a6040);
   const b = new T.Mesh(block, [grassTop, soil]);
   b.receiveShadow = true;
   world.add(b);
-  const lipGeo = new T.ExtrudeGeometry(shape, { depth: 0.1, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.13, bevelSegments: 2, curveSegments: 4 });
+  const lipGeo = new T.ExtrudeGeometry(shape, { depth: 0.1, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.13, bevelSegments: 4, curveSegments: 4 });
   lipGeo.rotateX(-Math.PI / 2);
   lipGeo.translate(0, -0.1, 0);
   const lip = new T.Mesh(lipGeo, [grassTop, k.mat(0x6aa448)]);
@@ -349,48 +353,51 @@ function buildGround(T: Three, k: Kit, world: THREE.Group, grassTop: THREE.Mater
 
   // A grid of small triangles, not one big disc: on phone GPUs a triangle 60
   // units long clips and fogs badly and showed as white wedges.
-  const meadow = k.mesh(new T.PlaneGeometry(120, 120, 24, 24).rotateX(-Math.PI / 2), k.mat(0x4f8a3e), false, true);
+  const meadow = k.mesh(new T.PlaneGeometry(120, 120, 24, 24).rotateX(-Math.PI / 2), k.mat(0x5d9a48), false, true);
   meadow.position.y = -0.7;
   world.add(meadow);
 
   const inside = (x: number, z: number, m: number) => (x / (rx - m)) ** 2 + (z / (rz - m)) ** 2 < 1;
   const area = Math.PI * rx * rz;
   const far = Math.max(rx, rz) * 2.6 + 8;
-  field(T, world, Math.round(1600 + area * 18), (q) => {
+  // The meadow around the block. Fewer and softer than the lawn's tufts, so
+  // it reads as a soft field rather than a bed of spikes.
+  field(T, world, Math.round(700 + area * 8), (q) => {
     const a = q() * Math.PI * 2, d = Math.max(rx, rz) * 0.9 + q() * far;
     const x = Math.cos(a) * d * 1.1, z = Math.sin(a) * d;
     return inside(x, z, -0.35) ? null : [x, -0.7, z];
-  }, 0.42, 0.05, [0x4b8639, 0x558f42, 0x467f36, 0x50893d], seed, k);
-  field(T, world, Math.round(area * 4), (q) => {
+  }, 0.32, 0.36, [0x6fae52, 0x78b65a, 0x68a64c, 0x80bc5e], seed, k);
+  // Tufts scattered on the lawn, kept clear of the cherry tree.
+  field(T, world, Math.round(area * 3), (q) => {
     const x = (q() - 0.5) * rx * 2, z = (q() - 0.5) * rz * 2;
     return inside(x, z, 0.35) && Math.abs(x) + Math.abs(z) > 1.2 ? [x, 0, z] : null;
-  }, 0.2, 0.026, [0x80b858, 0x8cc25e, 0x74ad4f], seed + 1, k);
-  field(T, world, Math.round((rx + rz) * 22), (q) => {
+  }, 0.15, 0.2, [0x9ccc6a, 0xa6d474, 0x92c462], seed + 1, k);
+  // A fringe round the lawn's edge.
+  field(T, world, Math.round((rx + rz) * 18), (q) => {
     const a = q() * Math.PI * 2, f = 0.9 + q() * 0.1;
     return [Math.cos(a) * rx * f, 0, Math.sin(a) * rz * f];
-  }, 0.34, 0.035, [0x6ea74f, 0x62994a, 0x78b257], seed + 2, k);
+  }, 0.24, 0.27, [0x86c05e, 0x7bb556, 0x92c866], seed + 2, k);
 }
 
-/** Lots of blades of grass as one instanced mesh. */
+/** Lots of grass tufts as one instanced mesh. h is the height, w the width scale. */
 function field(
   T: Three,
   world: THREE.Group,
   count: number,
   place: (r: () => number) => [number, number, number] | null,
   h: number,
-  radius: number,
+  w: number,
   colors: number[],
   seed: number,
   k: Kit
 ) {
   if (count <= 0) return;
-  const geo = new T.ConeGeometry(radius, h, 3).translate(0, h / 2, 0);
-  const material = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true });
+  const material = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 1, vertexColors: true });
   material.userData.base = new T.Color(0xffffff);
   // Registered with the kit so wilting dulls the grass with everything else.
   // The key is per field, so a rebuild replaces the entry instead of piling up.
   k.materials.set(`field-${seed}`, material);
-  const im = new T.InstancedMesh(geo, material, count);
+  const im = new T.InstancedMesh(k.geo.tuft, material, count);
   im.userData.ownMaterial = true;
   const d = new T.Object3D();
   const col = new T.Color();
@@ -400,9 +407,9 @@ function field(
     const p = place(r);
     if (!p) continue;
     d.position.set(p[0], p[1], p[2]);
-    d.rotation.set((r() - 0.5) * 0.5, r() * Math.PI, (r() - 0.5) * 0.5);
-    const s = 0.7 + r() * 0.6;
-    d.scale.set(s, s * (0.8 + r() * 0.5), s);
+    d.rotation.set((r() - 0.5) * 0.25, r() * Math.PI * 2, (r() - 0.5) * 0.25);
+    const s = 0.75 + r() * 0.5;
+    d.scale.set(s * w, s * h * (0.85 + r() * 0.3), s * w);
     d.updateMatrix();
     im.setMatrixAt(n, d.matrix);
     col.set(colors[Math.floor(r() * colors.length)]);
