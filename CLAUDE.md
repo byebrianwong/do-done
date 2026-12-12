@@ -1935,9 +1935,23 @@ and delete the saved lists. Now it opens on them.
   asks auth-js for a token before each one, and auth-js answers one caller at a time
   after up to 25 seconds of retrying. Adding one task is several requests, so
   quick-add spun for over two minutes. `failFastGetSession` answers "no token"
-  from the first refresh that gets no answer until one succeeds. auth-js goes on
+  from the first refresh that gets no answer until one succeeds, including to
+  callers that were already waiting. auth-js goes on
   refreshing on its own timer, so after the network is back it can take up to about
   30 seconds before requests go out again.
+- **An app left open offline goes `offline` too, once its token has run out.**
+  auth-js sends no event for a refresh that failed on the network, so the sign is a
+  refresh request that gets no answer (`accountAfterUnreachableRefresh`). It counts
+  only when the token has really expired. auth-js starts refreshing 90 seconds
+  before that, and the server accepts the token until then. A 502, 503 or 504
+  counts as no answer, as it does in auth-js. The next failed refresh comes within
+  about 40 seconds of the expiry. A request made in those last 90 seconds can still
+  wait until then.
+- **So `live` can turn false while the app is open, and an effect must not clear
+  anything because of it.** The garden and the completion streak are cleared by
+  effects that depend on `userId` alone.
+- **Going offline releases the pull-to-refresh spinner** (`settledOrOffline`). A
+  paused refetch does not settle until the token is refreshed.
 - **No data request goes out as an anonymous visitor while someone is signed in.**
   With no token supabase-js sends the public key instead. The database then answers
   a read with an empty list and no error, which would replace the saved rows, and a
@@ -1957,6 +1971,9 @@ and delete the saved lists. Now it opens on them.
 Seen on the iOS simulator against a local stand-in for Supabase: the offline start,
 the token refresh when the server came back, a refused refresh token, a change of
 account and an offline sign-out. Not seen on Android.
+
+The token running out while the app is open is covered by node tests, including one
+with the real auth-js. It has not been seen on a simulator or a device.
 
 ## Rows that arrive (mobile)
 

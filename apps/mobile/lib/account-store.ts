@@ -72,18 +72,18 @@ export function createAccountStore() {
         }
       );
       source.onAuthEvent((event, session) => {
-        void stored.then(() => publish(accountAfterEvent(current, event, session)));
+        void stored.then(() => publish(accountAfterEvent(current, event, session, Date.now())));
       });
     },
 
     /** A token refresh got no answer. Called by `signed-in-fetch.ts`. */
     refreshUnreachable(): void {
-      publish(accountAfterUnreachableRefresh(current));
+      publish(accountAfterUnreachableRefresh(current, Date.now()));
     },
 
     /** Sign out here and now, ahead of auth-js. See `sign-out.ts`. */
     forget(): void {
-      publish(accountAfterEvent(current, 'SIGNED_OUT', null));
+      publish(accountAfterEvent(current, 'SIGNED_OUT', null, Date.now()));
     },
   };
 }

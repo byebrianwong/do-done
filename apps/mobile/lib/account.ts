@@ -7,7 +7,8 @@
  * while the phone has no network: `getSession()` tries to refresh the token,
  * gives up after about 25 seconds, and returns null. Their session is still in
  * AsyncStorage, and auth-js keeps trying to refresh it. An access token lasts
- * an hour, so this is every offline start more than an hour after the last one.
+ * an hour, so this is every offline start more than an hour after the last one,
+ * and every app left open offline for that long.
  *
  * The app used to read both as signed out, so starting it offline showed the
  * login screen and deleted the saved lists.
@@ -29,7 +30,11 @@ export type AccountStatus =
   | 'signed-out'
   /** Signed in, with an expired token that auth-js is refreshing now. */
   | 'refreshing'
-  /** Signed in, with an expired token that could not be refreshed yet. */
+  /**
+   * Signed in, with an expired token that could not be refreshed yet. Reached
+   * from a start with no network, and from `live` when the token runs out
+   * while the app is open.
+   */
   | 'offline'
   /** Signed in, with a token the server will accept. */
   | 'live';
@@ -102,22 +107,30 @@ export function accountFromStorage(raw: string | null, now: number): Account {
 export function accountAfterEvent(
   account: Account,
   event: AuthChangeEvent,
-  session: Session | null
+  session: Session | null,
+  now: number
 ): Account {
   if (session) return { status: 'live', session };
   if (event === 'SIGNED_OUT' || !account.session) return SIGNED_OUT;
   // INITIAL_SESSION with no session, while we hold one: auth-js could not
   // refresh the token. If the server had refused it, SIGNED_OUT came first.
-  return accountAfterUnreachableRefresh(account);
+  return accountAfterUnreachableRefresh(account, now);
 }
 
 /**
- * The account after a refresh request got no answer. This is the first sign
- * of an offline start; auth-js itself goes on retrying for most of a minute
- * before it says anything. A token that is still good is not affected.
+ * The account after a refresh request got no answer. At launch this is the
+ * first sign of being offline; auth-js itself goes on retrying for most of a
+ * minute before it says anything. While the app is open it is the only sign,
+ * because auth-js sends no event for a refresh that failed on the network.
+ *
+ * A live account goes offline only once its token has run out. auth-js starts
+ * refreshing 90 seconds before that, and until then the server still accepts
+ * the token. auth-js keeps retrying, so the next failure after the token runs
+ * out arrives within about 40 seconds of it.
  */
-export function accountAfterUnreachableRefresh(account: Account): Account {
-  return account.status === 'refreshing'
-    ? { status: 'offline', session: account.session }
-    : account;
+export function accountAfterUnreachableRefresh(account: Account, now: number): Account {
+  const { status, session } = account;
+  const ranOut =
+    status === 'live' && session !== null && (session.expires_at ?? Infinity) * 1000 <= now;
+  return status === 'refreshing' || ranOut ? { status: 'offline', session } : account;
 }
