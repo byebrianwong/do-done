@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, within } from "@testing-library/react";
+import { cleanup, render, screen, fireEvent, within } from "@testing-library/react";
 import { TASK_DESCRIPTION_MAX_LENGTH } from "@do-done/shared";
 import { TaskEditModalV2 } from "./task-edit-modal-v2";
 import { makeTask, SAMPLE_PROJECTS } from "./__stories__/mocks";
@@ -205,6 +205,17 @@ describe("Size bar", () => {
     expect(screen.getByLabelText("Estimate: Medium · 2h")).toBeInTheDocument();
   });
 
+  it("draws the clock beside the words, and none when there is no size", () => {
+    renderBar(120);
+    const words = screen.getByLabelText("Estimate: Medium · 2h");
+    expect(words.querySelector("svg")).not.toBeNull();
+    cleanup();
+    renderBar(null);
+    expect(
+      screen.getByLabelText("Set an estimate").querySelector("svg")
+    ).toBeNull();
+  });
+
   it("clicking a segment sets that size", () => {
     const bar = renderBar(null);
     expect(screen.getByLabelText("Set an estimate")).toBeInTheDocument();
@@ -322,7 +333,7 @@ describe("Sections with nothing in them", () => {
 });
 
 describe("Calendar strip", () => {
-  it("is two weeks starting today, so every day in it can be picked", () => {
+  it("is two whole weeks from Sunday, with the days already gone disabled", () => {
     const { container } = render(
       <TaskEditModalV2
         task={makeTask({ scheduled_date: null })}
@@ -332,9 +343,13 @@ describe("Calendar strip", () => {
     );
     const days = [...container.querySelectorAll<HTMLButtonElement>("[data-date]")];
     expect(days).toHaveLength(14);
-    expect(days[0]!.dataset.date).toBe(isoFromToday(0));
-    expect(days.at(-1)!.dataset.date).toBe(isoFromToday(13));
-    expect(days.every((d) => !d.disabled)).toBe(true);
+    const sinceSunday = new Date().getDay();
+    expect(days[0]!.dataset.date).toBe(isoFromToday(-sinceSunday));
+    expect(days.at(-1)!.dataset.date).toBe(isoFromToday(13 - sinceSunday));
+    expect(days.filter((d) => d.disabled)).toHaveLength(sinceSunday);
+    for (const d of days) {
+      expect(d.disabled).toBe(d.dataset.date! < isoFromToday(0));
+    }
   });
 
   it("swaps to whole months and back", () => {

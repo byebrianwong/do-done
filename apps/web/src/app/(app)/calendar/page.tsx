@@ -1,18 +1,10 @@
 import { read } from "@/lib/read-result";
+import { startOfWeek } from "@/lib/week";
 import { requireServerApis } from "@/lib/supabase/tasks-server";
 import { WeekView } from "@/components/week-view-client";
 import { getDisplayEvents } from "@/lib/calendar-events";
 import { taskDate } from "@do-done/api-client";
 import { todayLocalISO } from "@do-done/shared";
-
-function getWeekStart(date: Date): Date {
-  const d = new Date(date);
-  const day = d.getDay();
-  const diff = d.getDate() - day + (day === 0 ? -6 : 1); // Monday-start week
-  d.setDate(diff);
-  d.setHours(0, 0, 0, 0);
-  return d;
-}
 
 export default async function CalendarPage({
   searchParams,
@@ -22,8 +14,8 @@ export default async function CalendarPage({
   const params = await searchParams;
   const today = new Date();
   const weekStart = params.week
-    ? getWeekStart(new Date(`${params.week}T00:00:00`))
-    : getWeekStart(today);
+    ? startOfWeek(new Date(`${params.week}T00:00:00`))
+    : startOfWeek(today);
 
   const weekEnd = new Date(weekStart);
   weekEnd.setDate(weekEnd.getDate() + 7);

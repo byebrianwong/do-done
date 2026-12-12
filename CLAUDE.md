@@ -4112,8 +4112,7 @@ task with nothing in it, and is about 440px now. Four changes did most of that:
   picker only opens from inside the click that asked for it.
 - **One banner holds the project, priority, size, link, menu and close.** Those
   were a stripe, a banner, a top bar and a footer.
-- **The calendar strip is 14 days starting today**, with shorter cells. It was a
-  Sunday-first week, so on a Saturday the first row was six past days. "More
+- **The calendar strip is this week and the next**, with shorter cells. "More
   dates" swaps the strip for whole months.
 - **Time, Repeat and Deadline sit on the date's line.**
 
@@ -4126,6 +4125,15 @@ Rules to keep:
 - **Hovering the size bar never changes the size shown in words.** The hover names
   the segment and previews the fill. The words at the right are the saved value,
   and they open the full list, which is where "No estimate" is.
+- **The clock sits beside the size in words, never at the left edge.** There it
+  was a ring above the title and read as the task's checkbox. With no size set
+  it is an empty ring, so it is not drawn at all.
+- **Every web calendar starts its weeks on Sunday**: this strip, the months under
+  "More dates" and the `/calendar` page. They share `startOfWeek` in
+  `lib/week.ts`. The strip started on today for a short time, so that no cell was
+  a past day. That moved every weekday to a new column each day, and people look
+  for a weekday by its column. The cost is that the days already gone this week
+  are drawn dimmed and cannot be picked, which on a Saturday is six of them.
 - **Time, Repeat and Deadline open against the window** (`floating` on
   `PopoverPanel`). The card is short, and it clips whatever hangs past it.
 - **The whole card takes a dropped file** (`lib/use-file-drop.ts`), since an empty

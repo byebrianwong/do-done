@@ -7,15 +7,7 @@ import { taskDate } from "@do-done/api-client";
 import { WeekView } from "@/components/week-view-client";
 import { DemoLoading } from "@/components/demo/demo-loading";
 import { useDemoData } from "@/lib/demo/use-demo-data";
-
-/** Monday-start week containing `date`. Mirrors the real calendar page. */
-function getWeekStart(date: Date): Date {
-  const d = new Date(date);
-  const day = d.getDay();
-  d.setDate(d.getDate() - day + (day === 0 ? -6 : 1));
-  d.setHours(0, 0, 0, 0);
-  return d;
-}
+import { startOfWeek } from "@/lib/week";
 
 export default function DemoCalendarPage() {
   return (
@@ -31,7 +23,7 @@ function DemoCalendar() {
   const weekParam = useSearchParams().get("week");
   if (!ready) return <DemoLoading />;
 
-  const weekStart = getWeekStart(
+  const weekStart = startOfWeek(
     weekParam ? new Date(`${weekParam}T00:00:00`) : new Date()
   );
   const weekEnd = new Date(weekStart);
