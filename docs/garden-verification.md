@@ -23,10 +23,28 @@ is the order to check it in once a build with expo-gl is installed.
    before release.
 3. Watch it for a few seconds: flowers sway, butterflies move (from day 7).
 4. Tap it. The full garden opens. Drag sideways: it should turn smoothly. On
-   the simulator it did not visibly turn; check this first.
+   the simulator it did not visibly turn; check this first. The simulator needs
+   four to five seconds a frame and the app queues about 40 a second, so the
+   picture falls further and further behind. The drag itself arrives correctly.
 5. Finish a task, then go back to Today. Within a couple of seconds the day
    count includes today if it didn't before.
 6. Turn on Reduce Motion. The garden still draws, and stays still.
+
+## Zen mode (iOS and Android)
+
+1. In the full garden, tap the garden. The caption panel slides down, the status
+   bar and the close button go, and the garden glides to the middle of the
+   screen. It should be smooth: this is the most the phone draws at once.
+2. Leave it alone for half a minute. The camera drifts slowly to one side. The
+   one button left, top right, dims after a few seconds and stays readable.
+3. Drag sideways. The garden turns, and the panel does not come back.
+4. Tap the garden, then go in again and use the button instead. Both bring the
+   panel back.
+5. Android: in zen mode press back. The panel comes back. Press it again and the
+   garden closes.
+6. Turn on Reduce Motion. Going in and out changes at once, with no drift.
+7. Look along the left and right edges for pale triangles in the grass. The
+   simulator's software GL leaves small ones. A phone should show none.
 
 ## The Garden widget (Android only)
 
