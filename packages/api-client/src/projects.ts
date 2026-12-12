@@ -52,11 +52,9 @@ export class ProjectsApi {
   async getById(
     id: string
   ): Promise<{ data: Project | null; error: Error | null }> {
-    const { data, error } = await this.supabase
-      .from("projects")
-      .select("*")
-      .eq("id", id)
-      .single();
+    let query = this.supabase.from("projects").select("*").eq("id", id);
+    if (this.userId) query = query.eq("user_id", this.userId);
+    const { data, error } = await query.single();
     return { data: data as Project | null, error: error as Error | null };
   }
 
@@ -131,10 +129,9 @@ export class ProjectsApi {
   }
 
   async delete(id: string): Promise<{ error: Error | null }> {
-    const { error } = await this.supabase
-      .from("projects")
-      .delete()
-      .eq("id", id);
+    let query = this.supabase.from("projects").delete().eq("id", id);
+    if (this.userId) query = query.eq("user_id", this.userId);
+    const { error } = await query;
     return { error: error as Error | null };
   }
 
@@ -146,16 +143,15 @@ export class ProjectsApi {
     data: Array<Project & { task_count: number; open_count: number }>;
     error: Error | null;
   }> {
-    const [projectsRes, tasksRes] = await Promise.all([
-      this.list(),
-      this.supabase
-        .from("tasks")
-        .select("project_id, status")
-        // A deleted task must stop counting against its project the moment it
-        // is hidden, or the sidebar disagrees with the list it opens.
-        .is("deleted_at", null)
-        .not("project_id", "is", null),
-    ]);
+    let taskRows = this.supabase
+      .from("tasks")
+      .select("project_id, status")
+      // A deleted task must stop counting against its project the moment it
+      // is hidden, or the sidebar disagrees with the list it opens.
+      .is("deleted_at", null)
+      .not("project_id", "is", null);
+    if (this.userId) taskRows = taskRows.eq("user_id", this.userId);
+    const [projectsRes, tasksRes] = await Promise.all([this.list(), taskRows]);
 
     if (projectsRes.error) {
       return { data: [], error: projectsRes.error };

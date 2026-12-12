@@ -18,8 +18,9 @@ import {
   describeTask,
   renderAgenda,
   summarizeTaskDates,
-  withResolvedDates,
+  toTaskResult,
 } from "../dates.js";
+import { toProjectResult } from "../projects.js";
 import { registerGardenTools } from "./garden.js";
 
 /**
@@ -34,6 +35,21 @@ const DATE_MODEL =
   "this is the field the app schedules by, and what the user means by 'today', 'tomorrow', " +
   "'this week', or by asking what they have on. `deadline_date` is a hard external deadline " +
   "and is rarely set. Never report a task as undated because it has no deadline_date.";
+
+const EMPTY_FIELDS = "A field with no value is left out of the task.";
+
+/** What PostgREST answers when `.single()` matches no row. */
+const NO_ROWS = "PGRST116";
+
+/**
+ * A failed write to one task, in words. A task in another account matches no
+ * row either, and gets the same answer as an id that does not exist.
+ */
+function taskWriteError(error: Error): string {
+  return (error as { code?: string }).code === NO_ROWS
+    ? "Error: no task with that id."
+    : `Error: ${error.message}`;
+}
 
 /** A calendar date, the shape every date column in DoDone stores. */
 const isoDate = z
@@ -70,13 +86,43 @@ export function registerTools(
     });
   };
 
+  /**
+   * Check that the project and parent a write names belong to this user.
+   *
+   * The foreign keys only check that the rows exist, and the service-role
+   * client is not subject to RLS. Without this a caller could file a task into
+   * another account's project or under another account's task. Returns the
+   * message to answer with, or null when both are fine.
+   */
+  const referenceError = async (refs: {
+    project_id?: string | null;
+    parent_task_id?: string;
+  }): Promise<string | null> => {
+    const [project, parent] = await Promise.all([
+      refs.project_id ? projects.getById(refs.project_id) : null,
+      refs.parent_task_id ? tasks.getById(refs.parent_task_id) : null,
+    ]);
+    for (const [found, what] of [
+      [project, "project"],
+      [parent, "parent task"],
+    ] as const) {
+      if (!found || found.data) continue;
+      const code = (found.error as { code?: string } | null)?.code;
+      return found.error && code !== NO_ROWS
+        ? `Error: ${found.error.message}`
+        : `Error: no ${what} with that id.`;
+    }
+    return null;
+  };
+
   server.tool(
     "list_tasks",
     `List tasks with optional filters for status, project, priority, date windows, and search. ${DATE_MODEL} ` +
       "Use scheduled_after/scheduled_before to filter by the planned day and deadline_after/deadline_before for deadlines. " +
       "For 'what do I have today / this week', prefer get_agenda — it also surfaces overdue work, which a " +
       "plain date window silently excludes. Every returned task carries a `dates` block resolving its dates " +
-      "against the user's real today.",
+      "against the user's real today. " +
+      EMPTY_FIELDS,
     {
       status: TaskStatus.optional(),
       project_id: z.string().uuid().optional(),
@@ -120,10 +166,8 @@ export function registerTools(
                 today: todayISO,
                 timezone,
                 count: data.length,
-                tasks: data.map((task) => withResolvedDates(task, todayISO)),
-              },
-              null,
-              2
+                tasks: data.map((task) => toTaskResult(task, todayISO)),
+              }
             ),
           },
         ],
@@ -167,6 +211,8 @@ export function registerTools(
       parent_task_id: z.string().uuid().optional(),
     },
     async (params) => {
+      const badReference = await referenceError(params);
+      if (badReference) return { content: [{ type: "text" as const, text: badReference }] };
       const { data, error } = await tasks.create(params);
       if (error) return { content: [{ type: "text" as const, text: `Error: ${error.message}` }] };
       // Echo the dates back resolved against today, so a mis-set date
@@ -215,9 +261,11 @@ export function registerTools(
       tags: z.array(z.string()).optional(),
     },
     async ({ id, ...updates }) => {
+      const badReference = await referenceError(updates);
+      if (badReference) return { content: [{ type: "text" as const, text: badReference }] };
       const result = await tasks.update(id, updates);
       const { data, error } = result;
-      if (error) return { content: [{ type: "text" as const, text: `Error: ${error.message}` }] };
+      if (error) return { content: [{ type: "text" as const, text: taskWriteError(error) }] };
       const { todayISO } = await clock.now();
       const dates = data ? summarizeTaskDates(data, todayISO).summary : null;
       const repeat = describeNextOccurrence(result, todayISO);
@@ -242,7 +290,7 @@ export function registerTools(
     async ({ id }) => {
       const result = await tasks.complete(id);
       const { data, error } = result;
-      if (error) return { content: [{ type: "text" as const, text: `Error: ${error.message}` }] };
+      if (error) return { content: [{ type: "text" as const, text: taskWriteError(error) }] };
       const { todayISO } = await clock.now();
       const repeat = describeNextOccurrence(result, todayISO);
       return {
@@ -258,7 +306,11 @@ export function registerTools(
 
   server.tool(
     "search_tasks",
-    `Full-text search across all tasks. ${DATE_MODEL} Results carry a \`dates\` block resolved against the user's real today.`,
+    `Full-text search across the user's task titles and descriptions. ${DATE_MODEL} ` +
+      "Every word must match, as a whole word (plurals and verb endings are ignored), so search one or two " +
+      "distinctive words rather than a whole sentence. \"Quotes\" match a phrase and `or` matches either side. " +
+      "Results carry a `dates` block resolved against the user's real today. " +
+      EMPTY_FIELDS,
     { query: z.string().min(1) },
     async ({ query }) => {
       const [{ data, error }, { todayISO, timezone }] = await Promise.all([
@@ -276,10 +328,8 @@ export function registerTools(
                     today: todayISO,
                     timezone,
                     count: data.length,
-                    tasks: data.map((task) => withResolvedDates(task, todayISO)),
-                  },
-                  null,
-                  2
+                    tasks: data.map((task) => toTaskResult(task, todayISO)),
+                  }
                 )
               : "No tasks found matching your query.",
           },
@@ -481,17 +531,7 @@ export function registerTools(
             type: "text" as const,
             text:
               data.length > 0
-                ? JSON.stringify(
-                    data.map((p) => ({
-                      id: p.id,
-                      name: p.name,
-                      color: p.color,
-                      icon: p.icon,
-                      sort_order: p.sort_order,
-                    })),
-                    null,
-                    2
-                  )
+                ? JSON.stringify(data.map(toProjectResult))
                 : "No projects yet.",
           },
         ],

@@ -95,7 +95,7 @@ export {
   renderAgenda,
   summarizeTaskDates,
   weekdayName,
-  withResolvedDates,
+  toTaskResult,
 } from "./dates.js";
 export type { Agenda, AgendaDay, AgendaEntry, TaskDates } from "./dates.js";
 export { executeOrganize } from "./organize.js";

@@ -46,6 +46,9 @@ const INTERNAL = new Set([
   // public surface built on them, are checked like everything else.
   "base",
   "readItems",
+  // Where a write to one task by id starts, so the owner filter can't be
+  // forgotten. The demo has one user and nothing to scope.
+  "updateOne",
   // Derives is_list_item from the project, standing in for the DB trigger.
   // Demo-side only; the real API lets Postgres do it.
   "derivedListFlag",
