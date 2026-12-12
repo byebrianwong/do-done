@@ -7,7 +7,7 @@ vi.mock('./supabase', () => ({
   getGarden: async () => ({ api: { days }, userId }),
 }));
 
-const { getGardenSnapshot, loadGarden, resetGarden, scheduleGardenRefresh, subscribeGarden } = await import('./garden');
+const { getGardenSnapshot, loadGarden, refreshGardenDay, resetGarden, scheduleGardenRefresh, subscribeGarden } = await import('./garden');
 
 function todayISO(): string {
   const d = new Date();
@@ -88,5 +88,63 @@ describe('garden store', () => {
     await loadGarden();
     expect(seen).toHaveBeenCalled();
     off();
+  });
+
+  describe('a re-read that finds nothing new', () => {
+    /** Load `worked`, then count what later reads publish. */
+    async function loaded(worked: string[]) {
+      days.mockResolvedValue({ data: worked, error: null });
+      await loadGarden();
+      const published = vi.fn();
+      const off = subscribeGarden(published);
+      return { published, off, before: getGardenSnapshot() };
+    }
+
+    it('publishes nothing and keeps the same state object', async () => {
+      const { published, off, before } = await loaded([todayISO()]);
+      days.mockResolvedValue({ data: [todayISO()], error: null });
+      await loadGarden();
+      refreshGardenDay();
+      await loadGarden();
+      expect(days.mock.calls.length).toBeGreaterThan(1);
+      expect(published).not.toHaveBeenCalled();
+      expect(getGardenSnapshot()).toBe(before);
+      off();
+    });
+
+    it('still publishes a new day worked', async () => {
+      const { published, off } = await loaded(['2026-01-05']);
+      days.mockResolvedValue({ data: ['2026-01-05', todayISO()], error: null });
+      await loadGarden();
+      expect(published).toHaveBeenCalledTimes(1);
+      expect(getGardenSnapshot().state?.daysWorked).toBe(2);
+      off();
+    });
+
+    it('still publishes when the date changes, before the read comes back', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(2026, 0, 6, 12));
+      const { published, off } = await loaded(['2026-01-05']);
+      expect(getGardenSnapshot().state?.daysAway).toBe(0);
+      vi.setSystemTime(new Date(2026, 0, 12, 12));
+      refreshGardenDay();
+      expect(published).toHaveBeenCalledTimes(1);
+      expect(getGardenSnapshot().state?.daysAway).toBe(6);
+      await loadGarden();
+      expect(published).toHaveBeenCalledTimes(1);
+      off();
+      vi.useRealTimers();
+    });
+
+    it('publishes the same days again after a sign-out', async () => {
+      const { published, off } = await loaded([todayISO()]);
+      resetGarden();
+      expect(getGardenSnapshot().status).toBe('loading');
+      published.mockClear();
+      await loadGarden();
+      expect(published).toHaveBeenCalledTimes(1);
+      expect(getGardenSnapshot().status).toBe('ready');
+      off();
+    });
   });
 });

@@ -1,10 +1,11 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
-import { PanResponder, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { AppState, PanResponder, StyleSheet, View, type AppStateStatus, type StyleProp, type ViewStyle } from 'react-native';
 import type { GardenState } from '@do-done/shared';
 import * as THREE from 'three';
 import { createGardenView, type GardenView } from '@do-done/garden-3d';
-import { loadGLView, type GardenGL, type GLViewLike } from '@/lib/garden-gl';
-import { reduceMotionNow } from '@/lib/reduce-motion';
+import { createFramePacer, type FramePacer } from '@/lib/garden-frames';
+import { glDrawn, loadGLView, type GardenGL, type GLViewLike } from '@/lib/garden-gl';
+import { reduceMotionNow, useReduceMotion } from '@/lib/reduce-motion';
 import { ensureFinalizationRegistry } from '@/lib/finalization-registry-shim';
 
 export interface GardenSceneHandle {
@@ -23,6 +24,10 @@ export interface GardenSceneHandle {
  *
  * The animation loop runs only while `active` and not under Reduce Motion.
  * With `interactive`, a horizontal drag turns the garden.
+ *
+ * Every draw goes through the pacer (`lib/garden-frames.ts`), which records a
+ * frame only once the last one has been drawn. A new state or a drag changes
+ * the scene at once and asks the pacer for a frame.
  */
 export const GardenScene = forwardRef<GardenSceneHandle, {
   state: GardenState;
@@ -37,7 +42,8 @@ export const GardenScene = forwardRef<GardenSceneHandle, {
   const glRef = useRef<GLViewLike | null>(null);
   const stateRef = useRef(state);
   const activeRef = useRef(active);
-  const rafRef = useRef(0);
+  const pacerRef = useRef<FramePacer | null>(null);
+  const reduceMotion = useReduceMotion();
   stateRef.current = state;
   activeRef.current = active;
 
@@ -49,13 +55,6 @@ export const GardenScene = forwardRef<GardenSceneHandle, {
       return typeof shot.uri === 'string' ? shot.uri : null;
     },
   }));
-
-  const loop = (t: number) => {
-    const view = viewRef.current;
-    if (!view || !activeRef.current || reduceMotionNow()) return;
-    view.frame(t);
-    rafRef.current = requestAnimationFrame(loop);
-  };
 
   const onContextCreate = (gl: GardenGL) => {
     ensureFinalizationRegistry();
@@ -76,6 +75,7 @@ export const GardenScene = forwardRef<GardenSceneHandle, {
         // Shadow maps fail on expo-gl (INVALID_OPERATION, nothing drawn). The
         // renderer draws soft round shadows under each plant instead.
         shadows: false,
+        autoDraw: false,
       });
       viewRef.current.resize(width, height);
     } catch (e) {
@@ -83,37 +83,63 @@ export const GardenScene = forwardRef<GardenSceneHandle, {
       viewRef.current = null;
       return;
     }
-    // Draw again over the next two frames. A frame drawn inside
-    // onContextCreate can land before the surface is on screen, and with the
-    // loop off (Reduce Motion, or a screen not in view) nothing would ever
-    // replace it: the garden stayed blank on a cold start.
-    requestAnimationFrame(() => {
-      viewRef.current?.render();
-      requestAnimationFrame(() => {
-        viewRef.current?.render();
-        onReady?.();
-      });
+    // Draw the first two frames whatever happens. With the loop off (Reduce
+    // Motion, or a screen not in view) nothing else would draw again, and a
+    // first frame can land before the surface is on screen: the garden stayed
+    // blank on a cold start.
+    let first = 0;
+    const pacer = createFramePacer({
+      draw: (t, animate) => {
+        try {
+          if (animate) viewRef.current?.frame(t);
+          else viewRef.current?.render();
+        } catch (e) {
+          // The first frame compiles the shaders, so a device that can't run
+          // them fails here rather than above.
+          pacer.dispose();
+          console.warn('Garden: a frame could not be drawn', e instanceof Error ? e.message : String(e));
+        }
+      },
+      drawn: async () => {
+        await glDrawn(gl);
+        if (first >= 2) return;
+        first++;
+        if (first === 1) pacer.invalidate();
+        else onReady?.();
+      },
+      requestFrame: requestAnimationFrame,
+      cancelFrame: cancelAnimationFrame,
     });
-    if (activeRef.current) rafRef.current = requestAnimationFrame(loop);
+    // A new context replaces the old one when Android recreates the surface.
+    pacerRef.current?.dispose();
+    pacerRef.current = pacer;
+    pacer.setPaused(isAway(AppState.currentState));
+    pacer.setLooping(activeRef.current && !reduceMotionNow());
+    pacer.invalidate();
   };
 
   // Start and stop the loop as the screen comes and goes.
   useEffect(() => {
-    if (active && viewRef.current) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = requestAnimationFrame(loop);
-    }
-    return () => cancelAnimationFrame(rafRef.current);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active]);
+    pacerRef.current?.setLooping(active && !reduceMotion);
+  }, [active, reduceMotion]);
+
+  // Record nothing while the app is away. On iOS expo-gl stops running its
+  // queue then, so frames would pile up until the app came back, and a shader
+  // compile would block JS until it did.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => pacerRef.current?.setPaused(isAway(next)));
+    return () => sub.remove();
+  }, []);
 
   useEffect(() => {
     viewRef.current?.setState(state);
+    pacerRef.current?.invalidate();
   }, [state]);
 
   useEffect(
     () => () => {
-      cancelAnimationFrame(rafRef.current);
+      pacerRef.current?.dispose();
+      pacerRef.current = null;
       viewRef.current?.dispose();
       viewRef.current = null;
     },
@@ -129,6 +155,7 @@ export const GardenScene = forwardRef<GardenSceneHandle, {
       onPanResponderMove: (_e, g) => {
         viewRef.current?.rotateBy(g.dx - last.current.x, (g.dy - last.current.y) * 0.5);
         last.current = { x: g.dx, y: g.dy };
+        pacerRef.current?.invalidate();
       },
       onPanResponderTerminationRequest: () => false,
     })
@@ -141,6 +168,11 @@ export const GardenScene = forwardRef<GardenSceneHandle, {
     </View>
   );
 });
+
+/** In the background, or on iOS behind the app switcher or Control Center. */
+function isAway(status: AppStateStatus): boolean {
+  return status === 'background' || status === 'inactive';
+}
 
 /** Whether this build can draw the garden at all. */
 export function canDrawGarden(): boolean {

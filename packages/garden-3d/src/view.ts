@@ -19,6 +19,12 @@ export interface GardenViewOptions {
   onFrame?: () => void;
   /** Turn shadows off on slow devices. */
   shadows?: boolean;
+  /**
+   * Whether setState, resize and the camera draw a frame themselves. Default
+   * true. False leaves every draw to frame() and render(), for a host that
+   * has to space its frames out.
+   */
+  autoDraw?: boolean;
 }
 
 export interface GardenView {
@@ -224,6 +230,10 @@ export function createGardenView(T: Three, initial: GardenState, opts: GardenVie
     opts.onFrame?.();
   }
 
+  function changed() {
+    if (opts.autoDraw !== false) draw();
+  }
+
   build(initial);
   step(0);
 
@@ -231,7 +241,7 @@ export function createGardenView(T: Three, initial: GardenState, opts: GardenVie
     setState(next) {
       build(next);
       step(0);
-      draw();
+      changed();
     },
     resize(width, height) {
       renderer.setSize(width, height, false);
@@ -239,17 +249,17 @@ export function createGardenView(T: Three, initial: GardenState, opts: GardenVie
       camera.fov = width / height < 1.2 ? 40 : 30;
       camera.updateProjectionMatrix();
       frameGarden();
-      draw();
+      changed();
     },
     rotateBy(dx, dy) {
       view.theta -= dx * 0.008;
       view.phi = Math.max(0.5, Math.min(1.3, view.phi + dy * 0.004));
-      draw();
+      changed();
     },
     resetView() {
       view.theta = 0;
       view.phi = DEFAULT_PHI;
-      draw();
+      changed();
     },
     frame(t) {
       step(t);
