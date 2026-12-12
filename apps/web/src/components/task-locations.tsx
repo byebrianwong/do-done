@@ -22,7 +22,14 @@
  * so a place attached here is geofenced on the phone at its next sync.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   DEFAULT_LOCATION_RADIUS_METERS,
   DEFAULT_TRIGGER,
@@ -39,6 +46,7 @@ import {
 } from "@do-done/shared";
 import type { LocationsApi } from "@do-done/api-client";
 import { announceLocationsChanged } from "@/lib/task-location-events";
+import type { TaskSectionHandle } from "@/lib/task-section";
 import { MapPreview } from "./map-preview";
 
 /**
@@ -134,9 +142,15 @@ function readPosition(): Promise<Coordinates> {
 export function LocationSection({
   taskId,
   api,
+  hideWhenEmpty = false,
+  ref,
 }: {
   taskId: string;
   api: LocationsApi;
+  /** Draw nothing while the task has no places. The task editor sets this and
+   *  opens the search from its footer, through `ref`. */
+  hideWhenEmpty?: boolean;
+  ref?: React.Ref<TaskSectionHandle>;
 }) {
   const [links, setLinks] = useState<TaskLocationLink[]>([]);
   const [savedPlaces, setSavedPlaces] = useState<Location[]>([]);
@@ -418,7 +432,15 @@ export function LocationSection({
       "That place wasn't added to your places."
     );
 
+  const startAdding = useCallback(() => {
+    setAdding(true);
+    // The panel mounts this frame; focus it on the next one.
+    requestAnimationFrame(() => searchInput.current?.focus());
+  }, []);
+  useImperativeHandle(ref, () => ({ add: startAdding }), [startAdding]);
+
   const empty = places.length === 0;
+  if (hideWhenEmpty && empty && !adding && !error) return null;
 
   return (
     <div>
@@ -481,11 +503,7 @@ export function LocationSection({
       ) : (
         <button
           type="button"
-          onClick={() => {
-            setAdding(true);
-            // The panel mounts this frame; focus it on the next one.
-            requestAnimationFrame(() => searchInput.current?.focus());
-          }}
+          onClick={startAdding}
           className={`flex items-center gap-2 rounded-md text-left text-[12px] font-medium text-neutral-500 transition-colors hover:text-indigo-600 dark:hover:text-indigo-400 ${
             empty
               ? "border border-neutral-200 px-2.5 py-1.5 hover:border-neutral-300 hover:bg-neutral-50 dark:border-neutral-800 dark:hover:bg-neutral-900"

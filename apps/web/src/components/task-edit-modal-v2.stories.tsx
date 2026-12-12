@@ -88,10 +88,8 @@ export const Default: Story = {
 };
 
 /**
- * The cover takes its colour, emoji and texture from the project — so the same
- * editor announces which part of your life the task belongs to before you've
- * read the title. Texture is hashed off the project id, which is what keeps two
- * projects on neighbouring hues apart.
+ * The banner takes its colour, icon and name from the project, so the editor
+ * says which part of your life the task belongs to before the title does.
  */
 export const CoverHealth: Story = {
   args: {
@@ -109,8 +107,7 @@ export const CoverHealth: Story = {
   },
 };
 
-/** A pale project colour — the cover's bottom scrim is what keeps the white
- *  pill, rail and estimate legible over amber. */
+/** A pale project colour. The banner darkens it until white text reads on it. */
 export const CoverPaleProject: Story = {
   args: {
     task: makeTask({
@@ -126,8 +123,7 @@ export const CoverPaleProject: Story = {
   },
 };
 
-/** No project: the app's own indigo rather than a hole where the banner goes,
- *  and the pill becomes the way to file the task. */
+/** No project: the app's own indigo, and an empty tile that files the task. */
 export const NoProjectIcon: Story = {
   args: {
     task: makeTask({
@@ -140,6 +136,29 @@ export const NoProjectIcon: Story = {
     projects: [MOBILE, HEALTH, HOME],
     open: true,
     onClose: () => {},
+  },
+};
+
+/** Hovering the size bar names the size and shows how far a click would fill it.
+ *  The words at the right still say what the task has. */
+export const HoveringSize: Story = {
+  args: {
+    task: makeTask({
+      title: "Long run — 10k at easy pace",
+      scheduled_date: tomorrow,
+      duration_minutes: 60,
+      project_id: HEALTH.id,
+    }),
+    projects: [MOBILE, HEALTH, HOME],
+    open: true,
+    onClose: () => {},
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.hover(await canvas.findByLabelText("Large, 4 hrs"));
+    await waitFor(() =>
+      expect(canvas.getByRole("tooltip")).toBeInTheDocument()
+    );
   },
 };
 
@@ -327,7 +346,7 @@ export const SpanInMonthGrid: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByText(/See more dates/));
+    await userEvent.click(await canvas.findByText("More dates"));
     await waitFor(() =>
       expect(canvas.getByText("scroll for more")).toBeInTheDocument()
     );

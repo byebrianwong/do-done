@@ -1,5 +1,6 @@
 import type { TaskPriority } from "./schemas.js";
 import { matchProject, type ProjectRef } from "./project-match.js";
+import { TASK_SIZES } from "./task-size.js";
 
 /**
  * `#token` shortcuts typed inline in a task title.
@@ -16,15 +17,11 @@ import { matchProject, type ProjectRef } from "./project-match.js";
  * `parseTaskInput` could ever see it at submit.
  */
 
-/** T-shirt sizes → minutes. Mirrors `ESTIMATE_SHORTCUT_PATTERNS` in the parser. */
-const ESTIMATE_SHORTCUTS: Record<string, number> = {
-  xs: 30,
-  s: 60,
-  m: 120,
-  l: 240,
-  xl: 480,
-  xxl: 960,
-};
+/** Size codes → minutes, from the one size list (`task-size.ts`). Mirrors
+ *  `ESTIMATE_SHORTCUT_PATTERNS` in the parser. */
+const ESTIMATE_SHORTCUTS: Record<string, number> = Object.fromEntries(
+  TASK_SIZES.map((size) => [size.code.toLowerCase(), size.minutes])
+);
 
 const PRIORITY_SHORTCUTS: Record<string, TaskPriority> = {
   p1: "p1",

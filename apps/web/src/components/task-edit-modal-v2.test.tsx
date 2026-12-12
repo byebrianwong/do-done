@@ -144,39 +144,18 @@ describe("TaskEditModalV2 — fits and scrolls on small screens", () => {
 });
 
 describe("Priority", () => {
-  // Two controls write this column — the stripe along the modal's top edge and
-  // the word on the cover — and both open the same list of named ranks. The
-  // list replaced a four-bar meter whose failure modes these now guard
-  // against: a click landing in the gap between columns, and a click on the
-  // rank the task already had being read as "clear".
-  function openPriorityList(
-    priority: "p1" | "p2" | "p3" | "p4",
-    from: "stripe" | "word" = "word"
-  ) {
+  // The chip on the banner opens a list of named ranks. The list replaced a
+  // four-bar meter, where a click could land between columns and a click on
+  // the rank the task already had was read as "clear".
+  function openPriorityList(priority: "p1" | "p2" | "p3" | "p4") {
     render(
       <TaskEditModalV2 task={makeTask({ priority })} open onClose={vi.fn()} />
     );
-    const label = { p1: "Urgent", p2: "High", p3: "Medium", p4: "Low" }[
-      priority
-    ];
-    const controls = screen.getAllByLabelText(`Priority: ${label}`);
-    // The stripe is first in the DOM, the cover word last.
-    fireEvent.click(from === "stripe" ? controls[0] : controls.at(-1)!);
+    fireEvent.click(screen.getByLabelText(/^Priority: /));
     return within(screen.getByRole("listbox", { name: "Priority options" }));
   }
 
-  it("the stripe and the cover word both report the current priority", () => {
-    render(
-      <TaskEditModalV2
-        task={makeTask({ priority: "p1" })}
-        open
-        onClose={vi.fn()}
-      />
-    );
-    expect(screen.getAllByLabelText("Priority: Urgent")).toHaveLength(2);
-  });
-
-  it("names the rank on the cover below High too, not only the loud two", () => {
+  it("names every rank on the banner, not only the urgent two", () => {
     render(
       <TaskEditModalV2
         task={makeTask({ priority: "p4" })}
@@ -184,7 +163,9 @@ describe("Priority", () => {
         onClose={vi.fn()}
       />
     );
-    expect(screen.getByText("Low priority")).toBeInTheDocument();
+    expect(screen.getByLabelText("Priority: Low")).toHaveTextContent(
+      "Low priority"
+    );
   });
 
   it("picking a different rank writes it", () => {
@@ -193,23 +174,15 @@ describe("Priority", () => {
     expect(setFieldSpy).toHaveBeenCalledWith("priority", "p1");
   });
 
-  it("the stripe opens the same list", () => {
-    const list = openPriorityList("p2", "stripe");
-    fireEvent.click(list.getByText("Medium"));
-    expect(setFieldSpy).toHaveBeenCalledWith("priority", "p3");
-  });
-
   it("re-picking the rank the task already has leaves it there", () => {
-    // The meter read that click as "clear to p4", so confirming an Urgent task
-    // was Urgent silently demoted it to Low.
     const list = openPriorityList("p2");
     fireEvent.click(list.getByText("High"));
     expect(setFieldSpy).toHaveBeenCalledWith("priority", "p2");
   });
 });
 
-describe("Estimate rail", () => {
-  function openRail(minutes: number | null) {
+describe("Size bar", () => {
+  function renderBar(minutes: number | null) {
     render(
       <TaskEditModalV2
         task={makeTask({ duration_minutes: minutes })}
@@ -217,40 +190,159 @@ describe("Estimate rail", () => {
         onClose={vi.fn()}
       />
     );
+    return within(screen.getByRole("group", { name: "Size" }));
+  }
+
+  // jsdom has no PointerEvent, so `pointerType` has to be set by hand.
+  function hover(el: HTMLElement, pointerType = "mouse") {
+    const event = new MouseEvent("pointerover", { bubbles: true });
+    Object.defineProperty(event, "pointerType", { value: pointerType });
+    fireEvent(el, event);
+  }
+
+  it("names the size it's showing, and offers one when there isn't", () => {
+    renderBar(120);
+    expect(screen.getByLabelText("Estimate: Medium · 2h")).toBeInTheDocument();
+  });
+
+  it("clicking a segment sets that size", () => {
+    const bar = renderBar(null);
+    expect(screen.getByLabelText("Set an estimate")).toBeInTheDocument();
+    fireEvent.click(bar.getByLabelText("Small, 1 hr"));
+    expect(setFieldSpy).toHaveBeenCalledWith("duration_minutes", 60);
+  });
+
+  it("clicking the size the task already has changes nothing", () => {
+    const bar = renderBar(60);
+    fireEvent.click(bar.getByLabelText("Small, 1 hr"));
+    expect(setFieldSpy).not.toHaveBeenCalled();
+  });
+
+  it("hovering names the segment without changing the value shown", () => {
+    const bar = renderBar(60);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    hover(bar.getByLabelText("Large, 4 hrs"));
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Large · 4 hrs");
+    expect(screen.getByLabelText("Estimate: Small · 1h")).toBeInTheDocument();
+    expect(setFieldSpy).not.toHaveBeenCalled();
+  });
+
+  it("a tap leaves no label behind", () => {
+    const bar = renderBar(60);
+    hover(bar.getByLabelText("Large, 4 hrs"), "touch");
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  function openList(minutes: number | null) {
+    renderBar(minutes);
     fireEvent.click(
       screen.getByLabelText(minutes ? /^Estimate: / : "Set an estimate")
     );
     return within(screen.getByRole("listbox", { name: "Estimate options" }));
   }
 
-  it("names the estimate it's showing, and says so when there isn't one", () => {
-    render(
-      <TaskEditModalV2
-        task={makeTask({ duration_minutes: 120 })}
-        open
-        onClose={vi.fn()}
-      />
-    );
-    expect(screen.getByLabelText("Estimate: 2h")).toBeInTheDocument();
-  });
-
-  it("picking a bucket writes it", () => {
-    const list = openRail(null);
-    fireEvent.click(list.getByText("~2 hr"));
+  it("the size in words opens the full list", () => {
+    const list = openList(null);
+    fireEvent.click(list.getByText("2 hrs"));
     expect(setFieldSpy).toHaveBeenCalledWith("duration_minutes", 120);
   });
 
   it("clearing is a row of its own", () => {
-    // It used to be "click the bucket that's already lit", which is
-    // indistinguishable from re-confirming it.
-    const list = openRail(120);
+    const list = openList(120);
     fireEvent.click(list.getByText("No estimate"));
     expect(setFieldSpy).toHaveBeenCalledWith("duration_minutes", null);
   });
 
   it("offers no clear row when there is nothing to clear", () => {
-    const list = openRail(null);
+    const list = openList(null);
     expect(list.queryByText("No estimate")).toBeNull();
+  });
+});
+
+describe("Sections with nothing in them", () => {
+  it("take no room until the footer's button opens them", () => {
+    render(
+      <TaskEditModalV2
+        task={makeTask({ description: null })}
+        open
+        onClose={vi.fn()}
+      />
+    );
+    expect(screen.queryByLabelText("Notes")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Subtasks" })).toBeNull();
+    expect(screen.queryByText("Places")).toBeNull();
+
+    fireEvent.click(screen.getByLabelText("Add subtask"));
+    expect(document.activeElement).toBe(
+      screen.getByPlaceholderText("Subtask title…")
+    );
+    fireEvent.click(screen.getByLabelText("Add place"));
+    expect(screen.getByText("Places")).toBeInTheDocument();
+  });
+
+  it("puts an empty note away again when it loses focus", () => {
+    render(
+      <TaskEditModalV2
+        task={makeTask({ description: null })}
+        open
+        onClose={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByLabelText("Add note"));
+    const note = screen.getByLabelText("Notes");
+    expect(document.activeElement).toBe(note);
+    fireEvent.blur(note);
+    expect(screen.queryByLabelText("Notes")).toBeNull();
+  });
+
+  it("shows where a file will go while one is dragged over the card", () => {
+    const { container } = render(
+      <TaskEditModalV2 task={makeTask()} open onClose={vi.fn()} />
+    );
+    const card = getCard(container);
+    const well = screen.getByText(/Attach a file/).closest(".hidden");
+    expect(well).not.toBeNull();
+
+    // Text dragged into the title is not a file.
+    fireEvent.dragEnter(card, { dataTransfer: { types: ["text/plain"] } });
+    expect(screen.getByText(/Attach a file/).closest(".hidden")).not.toBeNull();
+
+    fireEvent.dragEnter(card, { dataTransfer: { types: ["Files"] } });
+    expect(screen.getByText(/Attach a file/).closest(".hidden")).toBeNull();
+    fireEvent.dragLeave(card, { dataTransfer: { types: ["Files"] } });
+    expect(screen.getByText(/Attach a file/).closest(".hidden")).not.toBeNull();
+  });
+
+  it("offers no subtask on a task the database won't let have one", () => {
+    render(
+      <TaskEditModalV2 task={makeTask({ depth: 2 })} open onClose={vi.fn()} />
+    );
+    expect(screen.queryByLabelText("Add subtask")).toBeNull();
+  });
+});
+
+describe("Calendar strip", () => {
+  it("is two weeks starting today, so every day in it can be picked", () => {
+    const { container } = render(
+      <TaskEditModalV2
+        task={makeTask({ scheduled_date: null })}
+        open
+        onClose={vi.fn()}
+      />
+    );
+    const days = [...container.querySelectorAll<HTMLButtonElement>("[data-date]")];
+    expect(days).toHaveLength(14);
+    expect(days[0]!.dataset.date).toBe(isoFromToday(0));
+    expect(days.at(-1)!.dataset.date).toBe(isoFromToday(13));
+    expect(days.every((d) => !d.disabled)).toBe(true);
+  });
+
+  it("swaps to whole months and back", () => {
+    render(<TaskEditModalV2 task={makeTask()} open onClose={vi.fn()} />);
+    fireEvent.click(screen.getByText("More dates"));
+    expect(screen.getByText("scroll for more")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Fewer dates"));
+    expect(screen.queryByText("scroll for more")).toBeNull();
   });
 });
 
@@ -274,7 +366,7 @@ describe("Status", () => {
   });
 });
 
-describe("The row under the calendar", () => {
+describe("The date line", () => {
   function renderScheduled(scheduled_date: string | null) {
     render(
       <TaskEditModalV2
@@ -285,12 +377,11 @@ describe("The row under the calendar", () => {
     );
   }
 
-  it("is see-more-dates, a time, and a deadline — no 'Next week' quick pick", () => {
+  it("offers a time and a deadline, and no 'Next week' quick pick", () => {
     renderScheduled(isoFromToday(0));
-    expect(screen.getByText("See more dates ⇣")).toBeInTheDocument();
     expect(screen.getByText("Add time")).toBeInTheDocument();
     expect(screen.getByText("Deadline")).toBeInTheDocument();
-    // The date it offered is a cell in the grid above, labelled "next wk".
+    // The date it offered is a cell in the grid below, labelled "next wk".
     expect(screen.queryByText("Next week")).toBeNull();
   });
 
@@ -530,17 +621,6 @@ describe("Notes", () => {
     expect(screen.getByRole("link")).toBeInTheDocument();
   });
 
-  it("shows the textarea straight away when there are no notes", () => {
-    render(
-      <TaskEditModalV2
-        task={makeTask({ description: null })}
-        open
-        onClose={vi.fn()}
-      />
-    );
-    expect(screen.getByPlaceholderText("Tap to add notes…")).toBeInTheDocument();
-  });
-
   it("keeps line breaks in the read view", () => {
     render(
       <TaskEditModalV2
@@ -561,7 +641,8 @@ describe("Notes", () => {
         onClose={vi.fn()}
       />
     );
-    expect(screen.getByPlaceholderText("Tap to add notes…")).toHaveAttribute(
+    fireEvent.click(screen.getByLabelText("Add note"));
+    expect(screen.getByLabelText("Notes")).toHaveAttribute(
       "maxlength",
       String(TASK_DESCRIPTION_MAX_LENGTH)
     );
@@ -575,6 +656,7 @@ describe("Notes", () => {
         onClose={vi.fn()}
       />
     );
+    fireEvent.click(screen.getByLabelText("Add note"));
     expect(screen.queryByText(/characters left/)).toBeNull();
   });
 
