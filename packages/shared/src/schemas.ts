@@ -436,6 +436,15 @@ export type UserPreferences = z.infer<typeof UserPreferencesSchema>;
 // ── Input Schemas (for create/update operations) ───────
 
 export const CreateTaskInput = z.object({
+  /**
+   * The id to create the row with. Omit it and Postgres picks one.
+   *
+   * Only mobile's offline queue sets it (`apps/mobile/lib/outbox.ts`). A task
+   * created with no network gets its id on the phone, so the row can be shown,
+   * completed and replayed before the server has seen it. Replaying the same
+   * create twice then hits the primary key instead of adding a second task.
+   */
+  id: z.string().uuid().optional(),
   title: z.string().min(1).max(500),
   description: z.string().max(TASK_DESCRIPTION_MAX_LENGTH).optional(),
   status: TaskStatus.optional(),

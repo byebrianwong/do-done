@@ -493,7 +493,7 @@ class DemoTasksApiImpl {
       ? this.tasks.find((t) => t.id === input.parent_task_id)
       : undefined;
     const task: Task = {
-      id: newId(),
+      id: input.id ?? newId(),
       user_id: DEMO_USER_ID,
       title: input.title,
       description: input.description ?? null,

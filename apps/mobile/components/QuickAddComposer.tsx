@@ -57,13 +57,28 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import type { Location, Project, SuggestionIndex, Task } from '@do-done/shared';
-import { getLocationsApi, getTasksApi } from '@/lib/supabase';
+import type {
+  CreateTaskInput,
+  Location,
+  Project,
+  SuggestionIndex,
+  Task,
+} from '@do-done/shared';
+import { projectKind } from '@do-done/shared';
+import { getLocationsApi, getTasksApi, getUserId } from '@/lib/supabase';
 import { afterLocationWrite } from '@/lib/location-queries';
 import { attachQuickAddPlace, type QuickAddPlace } from '@/lib/quick-add-place';
 import { hapticSuccess } from '@/lib/haptics';
 import { OFFLINE_MESSAGE, createFailureMessage, isOffline } from '@/lib/connectivity';
 import { currentConnectivity, startConnectivityWatch } from '@/lib/connectivity-watch';
+import {
+  QUEUED_CREATE_MESSAGE,
+  newClientId,
+  provisionalTask,
+  replayVerdict,
+} from '@/lib/outbox';
+import { outboxStore } from '@/lib/outbox-store';
+import { notifyAutoSync } from '@/lib/auto-sync-notice';
 import { useVoiceQuickAdd } from '@/lib/use-voice-quick-add';
 import { QUICK_ADD_LAYOUT_MS, quickAddOpenAction } from '@/lib/quick-add-motion';
 import { makeStyles, useColors } from '@/lib/use-theme';
@@ -211,6 +226,8 @@ export default function QuickAddComposer({
   // tap in the same frame sees it, and rather than `editable={false}`, which
   // on Android can drop the keyboard mid-request and drop the card with it.
   const submittingRef = useRef(false);
+  /** The id the task in the composer will be created with. See `create`. */
+  const draftIdRef = useRef<{ key: string; id: string } | null>(null);
   // Shown under the title when a create fails, or is skipped because the
   // phone has no network. Without it a failed create looked the same as a tap
   // that did nothing.
@@ -282,6 +299,8 @@ export default function QuickAddComposer({
     setText('');
     fields.reset();
     voiceQuickAdd.reset();
+    // Adding the same words again is a second task, not a retry.
+    draftIdRef.current = null;
   }
 
   /**
@@ -296,13 +315,32 @@ export default function QuickAddComposer({
    * would otherwise create the task again. The caller releases it only if the
    * composer stays open.
    */
-  async function create(): Promise<Task | null> {
+  async function create({ allowQueue }: { allowQueue: boolean }): Promise<Task | null> {
     const trimmed = text.trim();
     if (!trimmed || submittingRef.current) return null;
-    // With no network the request cannot leave the phone, so say so now
+    // The id is made here rather than by Postgres, so a create that timed out
+    // can be sent again without adding the task twice. Adding the same thing
+    // again reuses its id; changing anything first makes it a new task, or the
+    // conflict would hand back the row without the change. See lib/outbox.ts.
+    const draft = fields.buildInput(trimmed, {
+      status: defaultStatus,
+      description: voiceQuickAdd.description,
+    });
+    const draftKey = JSON.stringify(draft);
+    if (draftIdRef.current?.key !== draftKey) {
+      draftIdRef.current = { key: draftKey, id: newClientId() };
+    }
+    const input = { ...draft, id: draftIdRef.current.id };
+    // A create that cannot reach the server is saved on the phone and sent
+    // later. Not when it carries a recording or a place: both are written
+    // after the task exists, and the queue does not hold them yet. Not for the
+    // full editor either, which autosaves against a row the server has.
+    const canQueue = allowQueue && !voiceQuickAdd.pending && !fields.place;
+    // With no network the request cannot leave the phone, so decide now
     // rather than after the request timeout. See lib/connectivity.ts for why
     // only `isConnected` blocks a send.
     if (isOffline(currentConnectivity())) {
+      if (canQueue) return queueCreate(input);
       setCreateError(OFFLINE_MESSAGE);
       return null;
     }
@@ -313,13 +351,15 @@ export default function QuickAddComposer({
     let created: Task | null = null;
     try {
       const tasks = await getTasksApi();
-      const { data, error } = await tasks.create(
-        fields.buildInput(trimmed, {
-          status: defaultStatus,
-          description: voiceQuickAdd.description,
-        })
-      );
+      const { data, error } = await tasks.create(input);
       if (error || !data) {
+        // No answer from the server (a timeout, a dropped connection), so
+        // keep the task and send it later. A refusal is still an error.
+        if (canQueue && replayVerdict('create', error) === 'retry') {
+          submittingRef.current = false;
+          created = await queueCreate(input);
+          return created;
+        }
         setCreateError(createFailureMessage(currentConnectivity()));
         return null;
       }
@@ -334,7 +374,12 @@ export default function QuickAddComposer({
       // Saying otherwise would invite a retry that adds the task twice.
       if (created) return created;
       // A request that timed out can reject rather than return an error
-      // (see lib/fetch-timeout.ts). Report it the same way.
+      // (see lib/fetch-timeout.ts). Queue it the same way.
+      if (canQueue) {
+        submittingRef.current = false;
+        created = await queueCreate(input);
+        return created;
+      }
       setCreateError(createFailureMessage(currentConnectivity()));
       return null;
     } finally {
@@ -343,8 +388,39 @@ export default function QuickAddComposer({
     }
   }
 
+  /**
+   * Save the task on the phone, to be sent once it is back online. Returns the
+   * row drawn until then, which the host treats like any created task. The
+   * list under the sheet gets it from `drawQueuedCreates` (in-app only; the
+   * widget has no list to draw into).
+   */
+  async function queueCreate(input: CreateTaskInput & { id: string }): Promise<Task | null> {
+    if (submittingRef.current) return null;
+    submittingRef.current = true;
+    try {
+      const userId = await getUserId();
+      if (!userId) {
+        setCreateError(createFailureMessage(currentConnectivity()));
+        submittingRef.current = false;
+        return null;
+      }
+      const project = projects?.find((p) => p.id === input.project_id);
+      const task = provisionalTask(input, userId, {
+        isListItem: project ? projectKind(project) === 'list' : false,
+      });
+      await outboxStore.add(userId, { kind: 'create', input, task });
+      notifyAutoSync(QUEUED_CREATE_MESSAGE);
+      hapticSuccess();
+      return task;
+    } catch {
+      setCreateError(createFailureMessage(currentConnectivity()));
+      submittingRef.current = false;
+      return null;
+    }
+  }
+
   async function handleSubmit() {
-    const created = await create();
+    const created = await create({ allowQueue: true });
     if (!created) return;
     // Every current host closes here. One that did not would want the
     // composer emptied for the next task.
@@ -361,7 +437,7 @@ export default function QuickAddComposer({
     // on. This is why the button needs a title — see the disabled state below.
     // Not cleared either, and the guard stays latched: both hosts take the
     // composer off screen here and then close.
-    const created = await create();
+    const created = await create({ allowQueue: false });
     if (created) onExpand?.(created);
   }
 

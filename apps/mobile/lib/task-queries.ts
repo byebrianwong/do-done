@@ -32,7 +32,7 @@ import type {
   UpdateProjectInput,
   UpdateTaskInput,
 } from '@do-done/shared';
-import { getProjectsApi, getTasksApi } from './supabase';
+import { getProjectsApi, getTasksApi, getUserId } from './supabase';
 import { queryClient } from './query-client';
 import { refreshTaskWidgets } from './widgets';
 import { scheduleGeofenceSync } from './location-queries';
@@ -42,6 +42,10 @@ import { scheduleGardenRefresh } from './garden';
 import { notifyAutoSync } from './auto-sync-notice';
 import { noteLocalWrite } from './local-write';
 import { markArriving, reinsertTask } from './row-arrival';
+import { overlayOutbox, replayVerdict, type OutboxScope } from './outbox';
+import { outboxStore } from './outbox-store';
+import { isOffline } from './connectivity';
+import { currentConnectivity } from './connectivity-watch';
 
 type ProjectWithCounts = Project & { task_count: number; open_count: number };
 
@@ -143,6 +147,60 @@ async function fetchTasks(filters?: TaskFilterInput): Promise<Task[]> {
   return data ?? [];
 }
 
+/**
+ * The rows a list query returns, with the offline write queue applied. A
+ * refetch that lands before the queue replays would otherwise bring back what
+ * the server still holds: a task added offline missing, a task ticked off
+ * offline open again. See `overlayOutbox` in `lib/outbox.ts`.
+ */
+export async function withOutbox(rows: Task[], scope: OutboxScope): Promise<Task[]> {
+  await outboxStore.load();
+  if (outboxStore.entries().length === 0) return rows;
+  return overlayOutbox(rows, scope, outboxStore.entries(), await getUserId());
+}
+
+/** Which outbox scope a cached list's key stands for, or null for one it does not draw into. */
+function outboxScopeFor(key: readonly unknown[]): OutboxScope | null {
+  if (key[0] !== taskKeys.all[0] || key[1] !== 'list') return null;
+  switch (key[2]) {
+    case 'today':
+      return { kind: 'today', datedThrough: todayTaskQuery().datedThrough };
+    case 'inbox':
+      return { kind: 'inbox' };
+    case 'all':
+      return { kind: 'everything' };
+    case 'day':
+      return typeof key[3] === 'string' ? { kind: 'day', day: key[3] } : null;
+    case 'project':
+      return typeof key[3] === 'string' ? { kind: 'project', projectId: key[3] } : null;
+    default:
+      return null;
+  }
+}
+
+/**
+ * Put the tasks created offline into the cached lists that would show them.
+ *
+ * Called when a create is queued, so the new row is in the list under the
+ * quick-add sheet as it closes, and once at launch for anything the widget
+ * queued. Completions are left out on purpose: `toggleComplete` patches its
+ * own row, after the completion animation, and patching it here would pull the
+ * row out mid-animation.
+ */
+export async function drawQueuedCreates(): Promise<void> {
+  const userId = await getUserId();
+  const creates = outboxStore.entries().filter((e) => e.op.kind === 'create');
+  if (creates.length === 0) return;
+  for (const [key, data] of queryClient.getQueriesData<Task[]>({
+    queryKey: taskKeys.lists(),
+  })) {
+    const scope = outboxScopeFor(key);
+    if (!scope || !Array.isArray(data)) continue;
+    const next = overlayOutbox(data, scope, creates, userId);
+    if (next !== data) queryClient.setQueryData(key, next);
+  }
+}
+
 // ─── Queries ────────────────────────────────────────────────
 
 /**
@@ -181,9 +239,10 @@ export function useTodayTasks(opts: ScreenQueryOptions = {}) {
     queryKey: taskKeys.today(),
     queryFn: async () => {
       const api = await getTasksApi();
-      const { data, error } = await api.listOpen(todayTaskQuery());
+      const query = todayTaskQuery();
+      const { data, error } = await api.listOpen(query);
       if (error) throw error;
-      return data ?? [];
+      return withOutbox(data ?? [], { kind: 'today', datedThrough: query.datedThrough });
     },
   });
 }
@@ -192,7 +251,10 @@ export function useInboxTasks(opts: ScreenQueryOptions = {}) {
   return useQuery({
     ...opts,
     queryKey: taskKeys.inbox(),
-    queryFn: () => fetchTasks({ status: 'inbox', limit: 50, offset: 0 }),
+    queryFn: async () =>
+      withOutbox(await fetchTasks({ status: 'inbox', limit: 50, offset: 0 }), {
+        kind: 'inbox',
+      }),
   });
 }
 
@@ -200,7 +262,11 @@ export function useProjectTasks(projectId: string, opts: ScreenQueryOptions = {}
   return useQuery({
     ...opts,
     queryKey: taskKeys.project(projectId),
-    queryFn: () => fetchTasks({ project_id: projectId, limit: 200, offset: 0 }),
+    queryFn: async () =>
+      withOutbox(await fetchTasks({ project_id: projectId, limit: 200, offset: 0 }), {
+        kind: 'project',
+        projectId,
+      }),
   });
 }
 
@@ -209,7 +275,8 @@ export function useAllTasks(opts: ScreenQueryOptions = {}) {
   return useQuery({
     ...opts,
     queryKey: taskKeys.everything(),
-    queryFn: () => fetchTasks({ limit: 500, offset: 0 }),
+    queryFn: async () =>
+      withOutbox(await fetchTasks({ limit: 500, offset: 0 }), { kind: 'everything' }),
   });
 }
 
@@ -217,7 +284,7 @@ async function fetchDayTasks(day: string): Promise<Task[]> {
   const api = await getTasksApi();
   const { data, error } = await api.getDatedBetween(day, day);
   if (error) throw error;
-  return data ?? [];
+  return withOutbox(data ?? [], { kind: 'day', day });
 }
 
 /**
@@ -267,7 +334,7 @@ export function useSearchTasks(query: string) {
       const api = await getTasksApi();
       const { data, error } = await api.search(q);
       if (error) throw error;
-      return data ?? [];
+      return withOutbox(data ?? [], { kind: 'other' });
     },
   });
 }
@@ -325,7 +392,7 @@ export function useTaggedTasks(tag: string) {
       const api = await getTasksApi();
       const { data, error } = await api.listByTag(tag);
       if (error) throw error;
-      return data ?? [];
+      return withOutbox(data ?? [], { kind: 'other' });
     },
   });
 }
@@ -337,7 +404,7 @@ export function useCompletedTasks() {
       const api = await getTasksApi();
       const { data, error } = await api.listCompleted({ limit: 200 });
       if (error) throw error;
-      return data ?? [];
+      return withOutbox(data ?? [], { kind: 'completed' });
     },
   });
 }
@@ -979,25 +1046,57 @@ async function runToggleComplete(
   if (holdMs === 0) dropFromLists();
 
   const startedAt = Date.now();
+  // With no network the write is queued instead of sent, and so is one that
+  // got no answer (a timeout, a dropped connection). Either way the row moves
+  // as if it had worked, and `outbox-sync.ts` sends it later. A completion is
+  // safe to send twice: a task that is already done stays done.
+  //
+  // It also queues behind any write to this task still waiting. Sent directly,
+  // an Undo would land first and the older queued tick would then complete the
+  // task again, and a tick on a task created offline would find no row.
+  //
   // A repeating task's completion creates its next occurrence as a new row.
-  // The caller's toast says when it comes back.
+  // The caller's toast says when it comes back. A queued one has no `next` to
+  // report: the occurrence is created when the completion is sent.
   let next: Task | null | undefined;
-  try {
-    const api = await getTasksApi();
-    if (complete) {
-      const res = await api.complete(id);
-      if (res.error) throw res.error;
-      next = res.next;
-    } else {
-      const { error } = await api.reopen(id, options.restoreStatus);
-      if (error) throw error;
+  let failure: { error: unknown } | null = null;
+  let queue = isOffline(currentConnectivity()) || (await outboxStore.hasWritesTo(id));
+  if (!queue) {
+    try {
+      const api = await getTasksApi();
+      if (complete) {
+        const res = await api.complete(id);
+        if (res.error) failure = { error: res.error };
+        next = res.next;
+      } else {
+        const { error } = await api.reopen(id, options.restoreStatus);
+        if (error) failure = { error };
+      }
+      queue = !!failure && replayVerdict('complete', failure.error) === 'retry';
+    } catch (e) {
+      failure = { error: e };
+      queue = true;
     }
-  } catch (e) {
+  }
+  if (queue) {
+    const userId = await getUserId().catch(() => undefined);
+    if (userId) {
+      await outboxStore.add(
+        userId,
+        { kind: 'complete', taskId: id, complete, restoreStatus: options.restoreStatus },
+        new Date(startedAt)
+      );
+      failure = null;
+    } else {
+      failure ??= { error: new Error('Not signed in') };
+    }
+  }
+  if (failure) {
     // A no-op when we never dropped anything, which is exactly right — the
     // caller un-collapses the row and it was never missing from the list.
     restoreTaskLists(prev);
     if (!superseded()) invalidateTasks();
-    throw e;
+    throw failure.error;
   }
 
   if (holdMs > 0) {

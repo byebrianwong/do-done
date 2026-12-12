@@ -45,6 +45,7 @@ import {
   syncListShortcuts,
 } from '@/lib/list-shortcuts';
 import { startStatusSyncSweeps } from '@/lib/status-sync';
+import { startOutboxSync } from '@/lib/outbox-sync';
 import { startWatchSync } from '@/lib/wear';
 import { hydrateViewModes } from '@/lib/view-mode';
 import { hydrateDisplayConfigs } from '@/lib/use-display-config';
@@ -261,6 +262,16 @@ function RootLayoutNav() {
   useEffect(() => {
     if (!loading && !session?.user) void resetGardenWidget();
   }, [loading, session?.user?.id]);
+
+  // Send the writes made with no network (lib/outbox.ts) once the phone is
+  // back online. The queue is never cleared here: a null session does not mean
+  // a sign-out. Starting offline with an expired token reports one too, and
+  // clearing then would delete exactly the writes the queue exists to keep.
+  // Every entry names its account, and only that account sends or sees it.
+  useEffect(() => {
+    if (!session?.user) return;
+    return startOutboxSync();
+  }, [session?.user?.id]);
 
   // Catch tasks whose scheduled day arrived while the app was closed. No-op
   // unless the user has switched the rule on, and only ever once per day.

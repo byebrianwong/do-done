@@ -323,7 +323,57 @@ Metro bundle pass.
   under the system setting, the route's dim clears at once, and the meter jumps to
   each reading.
 
+### Writes made offline are queued (mobile)
+
+**Adding a task from quick-add and ticking a task off both work with no
+network.** The write is saved on the phone and sent once the phone is back
+online. Every other write still fails offline, as it always did.
+
+| Piece | Where |
+| --- | --- |
+| The rules: what is retried, what a refetch shows, the stand-in row | `apps/mobile/lib/outbox.ts` (pure) |
+| The stored queue | `apps/mobile/lib/outbox-store.ts` (safe in the widget root) |
+| Sending it | `apps/mobile/lib/outbox-sync.ts` |
+| Keeping direct writes behind it | `apps/mobile/lib/guard-tasks-api.ts` |
+
+- **The queue replays through `TasksApi`**, so status-sync, the pantry and a
+  repeating task's next occurrence still happen. They happen when the write is
+  sent. Until then the row on screen is the phone's guess.
+- **Only a code from the database counts as a refusal** (`replayVerdict`). A
+  failed fetch has an empty code, and a gateway error page has none. Both are
+  retried for as long as it takes. A retry limit would drop the user's write
+  after a few minutes on a Wi-Fi network with no internet. A refused write is
+  dropped with a toast that names the task.
+- **A missing session never clears the queue.** Starting the app offline with an
+  expired token reports no session, the same as a sign-out does. Each entry names
+  its account instead, and only that account sends it or sees it. So unsent writes
+  stay on the phone after a sign-out, until that account signs in again.
+- **Nothing is sent without a session.** supabase-js would send the request as
+  nobody, the database would answer "no such row", and that reads as a refusal.
+- **A direct write never overtakes a queued one.** `toggleComplete` joins the
+  queue when the task has something in it. `getTasksApi()` and the editor return
+  a guarded API whose `update`, `delete` and `bulkUpdate` send the task's queued
+  writes first. A new `new TasksApi(...)` on mobile needs `guardTasksApi` too.
+- **Quick-add makes the task's id on the phone** (`CreateTaskInput.id`). Sending
+  the same create twice hits the primary key, and `TasksApi.create` hands back the
+  row that exists.
+- **A late completion keeps the time of the tap** (`TasksApi.complete(id,
+  completedAt)`). The streak, the garden and the Completed list go by that day.
+- **A list query must pass its rows through `withOutbox`**, or a refetch that
+  lands before the replay puts back a task ticked off offline.
+- **Not queued:** a quick-add carrying a recording or a place, and "open in the
+  full editor". They need a row the server already has, so they show the offline
+  error.
+- **A queued row looks like any other.** Nothing marks it as unsent.
+- **Starting the app offline more than about an hour after it last ran shows the
+  login screen**, because supabase-js cannot refresh the token. The queue
+  survives it, but nothing can be added until the phone is online.
+
+Not yet seen on a device. Typecheck, the node tests and a full Metro bundle pass.
+
 ### A quick-add that cannot reach the server says so (mobile)
+
+This covers a create that could not be queued (see above).
 
 **A create either finishes or shows a red line under the title.** It used to
 be able to spin forever. Two pieces, and they cover different failures:
@@ -350,8 +400,6 @@ be able to spin forever. Two pieces, and they cover different failures:
   listener on mount and reads the last value. The failure message reads it
   again when the request fails, since the connection can drop during a 20s
   wait.
-- **A retry after a timeout can add the task twice** if the insert reached
-  the server and only the reply was lost. The message cannot tell those apart.
 - **NetInfo needs a fresh `eas build`.** Until one is installed, only the
   timeout half works. Neither half has been seen on a device.
 
