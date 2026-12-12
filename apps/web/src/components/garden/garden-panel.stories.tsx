@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { buildGarden, gardenSeed } from "@do-done/shared";
-import { GardenPanelView } from "./GardenPanel";
+import { GardenPanelHeader, GardenPanelView } from "./GardenPanel";
+import { GardenZen } from "./GardenZen";
 import { GardenRevealTab } from "./GardenRevealTab";
 
 const TODAY = "2026-12-06";
@@ -34,7 +35,7 @@ export default meta;
 type Story = StoryObj<typeof GardenPanelView>;
 
 // WebGL output differs by GPU and driver, so the 3D stories are not
-// snapshotted. The two below them have no canvas and keep the panel's
+// snapshotted. The ones below them have no canvas and keep the panel's
 // layout under Chromatic.
 const live = { chromatic: { disableSnapshot: true } };
 
@@ -48,6 +49,31 @@ export const ComingBack: Story = { args: { state: garden([...days(60, 30), TODAY
 
 export const Loading: Story = { args: { state: null } };
 export const CouldNotLoad: Story = { args: { state: null, failed: true } };
+
+// The Expand button only shows with a garden to expand, which means WebGL. The
+// title bar alone gives Chromatic the button without the canvas.
+export const TitleBar: StoryObj<typeof GardenPanelHeader> = {
+  render: () => <GardenPanelHeader onExpand={() => {}} onHide={() => {}} />,
+};
+
+/** Zen mode with the real garden. Click Expand, or let the play function do it. */
+export const Zen: Story = {
+  args: { state: garden(days(60)) },
+  parameters: live,
+  play: async ({ canvasElement }) => {
+    canvasElement.querySelector<HTMLButtonElement>('button[aria-label="Expand the garden"]')?.click();
+  },
+};
+
+/**
+ * What zen mode puts over the garden, without the garden. Chromatic stops
+ * animations on their last frame, so the caption has faded and only the close
+ * button is left.
+ */
+export const ZenControls: StoryObj<typeof GardenZen> = {
+  render: () => <GardenZen caption="60 days worked" onClose={() => {}} />,
+  parameters: { layout: "fullscreen" },
+};
 
 export const RevealTab: StoryObj<typeof GardenRevealTab> = {
   render: () => <GardenRevealTab onShow={() => {}} />,
