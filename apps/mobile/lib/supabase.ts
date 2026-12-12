@@ -14,6 +14,7 @@ import {
   UserPrefsApi,
   LocationsApi,
 } from "@do-done/api-client";
+import { guardTasksApi } from './guard-tasks-api';
 import { fetchWithTimeout } from "./fetch-timeout";
 
 const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL!;
@@ -67,7 +68,8 @@ if (isClient) {
   });
 }
 
-async function getUserId(): Promise<string | undefined> {
+/** The signed-in user's id, read from the stored session. No network. */
+export async function getUserId(): Promise<string | undefined> {
   if (cachedUserId) return cachedUserId;
   // Cold cache (e.g. first call before the listener primes it): read the
   // session from local storage — still no network, unlike getUser().
@@ -86,7 +88,7 @@ let projectsApiUserId: string | undefined;
 export async function getTasksApi(): Promise<TasksApi> {
   const userId = await getUserId();
   if (!tasksApi || tasksApiUserId !== userId) {
-    tasksApi = new TasksApi(supabase, userId);
+    tasksApi = guardTasksApi(new TasksApi(supabase, userId));
     tasksApiUserId = userId;
   }
   return tasksApi;

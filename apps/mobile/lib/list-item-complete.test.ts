@@ -17,6 +17,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { QueryClient } from '@tanstack/react-query';
 import type { Task } from '@do-done/shared';
 
+/**
+ * A write the database refused. The code matters: an error without one means
+ * nobody answered, and that write is queued rather than rolled back. See
+ * lib/outbox.ts and task-offline.test.ts.
+ */
+const REFUSED = Object.assign(new Error('refused'), { code: '23514' });
+
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false, gcTime: Infinity } },
 });
@@ -102,7 +109,7 @@ describe('ticking a shopping-list item off', () => {
 
   it('puts it back where it was when the write fails', async () => {
     queryClient.setQueryData(ITEMS, [item('milk')]);
-    complete.mockResolvedValue({ data: null, error: new Error('offline') });
+    complete.mockResolvedValue({ data: null, error: REFUSED });
 
     await expect(toggleComplete('milk', true)).rejects.toThrow();
 

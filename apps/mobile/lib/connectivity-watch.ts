@@ -43,6 +43,7 @@ function loadNetInfo(): NetInfoLike | null {
 export function createConnectivityWatch(load: () => NetInfoLike | null) {
   let latest: Connectivity | null = null;
   let started = false;
+  const listeners = new Set<(state: Connectivity) => void>();
 
   return {
     /**
@@ -61,6 +62,7 @@ export function createConnectivityWatch(load: () => NetInfoLike | null) {
             isConnected: state.isConnected,
             isInternetReachable: state.isInternetReachable,
           };
+          for (const listener of listeners) listener(latest);
         });
       } catch {
         // A module that loads but cannot subscribe leaves the state unknown,
@@ -71,6 +73,16 @@ export function createConnectivityWatch(load: () => NetInfoLike | null) {
     current(): Connectivity | null {
       return latest;
     },
+    /**
+     * Hear every state NetInfo reports. The offline write queue uses it to
+     * replay as soon as the phone is back online. Returns the unsubscribe.
+     */
+    subscribe(listener: (state: Connectivity) => void): () => void {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
   };
 }
 
@@ -78,3 +90,4 @@ const watch = createConnectivityWatch(loadNetInfo);
 
 export const startConnectivityWatch = watch.start;
 export const currentConnectivity = watch.current;
+export const subscribeConnectivity = watch.subscribe;

@@ -716,6 +716,14 @@ export class TasksApi {
       .select()
       .single();
     if (error || !data) {
+      // A create that names its id and hits the primary key was already
+      // inserted: the offline queue replays a create whose reply it never got.
+      // Hand back the row that exists. If RLS hides it, the id belongs to
+      // someone else, and the conflict stays an error.
+      if (input.id && (error as { code?: string } | null)?.code === "23505") {
+        const { data: existing } = await this.getById(input.id);
+        if (existing) return { data: existing, error: null };
+      }
       return { data: null, error: error as Error | null };
     }
     const created = normalizeTask(data as Task);
@@ -724,7 +732,11 @@ export class TasksApi {
 
   async update(
     id: string,
-    input: UpdateTaskInput
+    input: UpdateTaskInput,
+    options: {
+      /** When the task was completed, if that was earlier than this write. */
+      completedAt?: string;
+    } = {}
   ): Promise<TaskWriteResult> {
     // Read the prior row to detect a status→done transition (which stamps
     // completed_at and records a shopping item in the pantry) and to give
@@ -744,7 +756,7 @@ export class TasksApi {
     const isCompletionTransition =
       input.status === "done" && priorStatus !== "done";
     if (isCompletionTransition) {
-      patch.completed_at = new Date().toISOString();
+      patch.completed_at = options.completedAt ?? new Date().toISOString();
     }
     // ...and clear it again on the way back out, in the same write that moves
     // the status. `reopen()` did this for its own path only, so a task taken
@@ -895,10 +907,17 @@ export class TasksApi {
     return { data: updated, error: null, autoSync };
   }
 
+  /**
+   * `completedAt` is for a completion sent later than it happened: mobile's
+   * offline queue. The streak, the garden and the Completed list all file a
+   * task under the day in `completed_at`, so a task ticked off at 11pm with no
+   * signal has to keep that day when it syncs the next morning.
+   */
   async complete(
-    id: string
+    id: string,
+    completedAt?: string
   ): Promise<TaskWriteResult> {
-    return this.update(id, { status: "done" });
+    return this.update(id, { status: "done" }, { completedAt });
   }
 
   // ── Repeating tasks ──────────────────────────────────
