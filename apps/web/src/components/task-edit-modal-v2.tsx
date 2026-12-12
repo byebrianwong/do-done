@@ -61,6 +61,7 @@ import { coverBase, coverGradient } from "@/lib/cover-color";
 import type { TaskSectionHandle } from "@/lib/task-section";
 import { useFileDrop } from "@/lib/use-file-drop";
 import { PopoverPanel } from "./anchored-panel";
+import { startOfWeek } from "@/lib/week";
 import { ClockFill } from "./clock-fill";
 
 // ─── Constants ─────────────────────────────────────────────
@@ -81,14 +82,6 @@ function ymd(d: Date): string {
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
-}
-
-function startOfWeek(d: Date): Date {
-  // Sunday-start. Hour 0 local.
-  const out = new Date(d);
-  out.setHours(0, 0, 0, 0);
-  out.setDate(out.getDate() - out.getDay());
-  return out;
 }
 
 // ─── Sub-components ────────────────────────────────────────
@@ -601,7 +594,7 @@ function CoverPriority({
 // ── Size ──────────────────────────────────────────────────
 
 /**
- * The task's size: a clock, six segments, and the size in words.
+ * The task's size: six segments, then a clock and the size in words.
  *
  * Hovering a segment names it ("Small · 1 hr") and shows how far the bar would
  * fill; clicking sets it. The bar carries no letters of its own. The words at
@@ -611,6 +604,10 @@ function CoverPriority({
  * Those words are also a button, opening the same list the rest of the app
  * uses. That is where "No estimate" lives, and it is the keyboard's way in, so
  * the six segments stay out of the tab order.
+ *
+ * The clock sits beside the words, and only once there is a size. At the left
+ * edge it was a ring above the title, and it read as the task's checkbox. With
+ * no size it is an empty ring, which looks like a checkbox anywhere.
  */
 function SizeBar({
   value,
@@ -639,7 +636,6 @@ function SizeBar({
 
   return (
     <div className="mt-1.5 flex items-center gap-2.5">
-      <ClockFill minutes={value} size={20} />
       <div
         role="group"
         aria-label="Size"
@@ -699,9 +695,11 @@ function SizeBar({
           aria-haspopup="listbox"
           aria-expanded={open}
           aria-label={reading ? `Estimate: ${reading}` : "Set an estimate"}
-          // A fixed width, so the bar keeps its length when the size changes.
-          className="-mr-2 w-[136px] rounded-md px-2 py-1 text-right text-[12.5px] font-semibold tabular-nums transition-colors hover:bg-white/15"
+          // Wide enough for every preset, so the bar keeps its length when
+          // the size changes. An odd estimate such as 11h 45m may grow it.
+          className="-mr-2 flex min-w-[156px] items-center justify-end gap-1.5 whitespace-nowrap rounded-md px-2 py-1 text-[12.5px] font-semibold tabular-nums transition-colors hover:bg-white/15"
         >
+          {value === null ? null : <ClockFill minutes={value} size={15} />}
           {reading ?? "Set size"}
         </button>
         {open ? (
@@ -1336,7 +1334,7 @@ export function MonthGrid({
   );
 }
 
-/** Days in the strip: two weeks, counted from today. */
+/** Days in the strip: this week and the next. */
 const STRIP_DAYS = 14;
 
 function ScheduleCalendar({
@@ -1396,16 +1394,17 @@ function ScheduleCalendar({
     return labels;
   }, [today, weekStart, todayStr]);
 
-  // The strip starts today, not on Sunday. A calendar week has past days in it
-  // that cannot be picked: on a Saturday the whole first row was dead but one.
+  // Whole weeks from Sunday, so each weekday keeps its column whatever today
+  // is. The cost is the days already gone this week, which show but can't be
+  // picked: on a Saturday that is the first six.
   const cells = useMemo(
     () =>
       Array.from({ length: STRIP_DAYS }, (_, i) => {
-        const d = new Date(today);
+        const d = new Date(weekStart);
         d.setDate(d.getDate() + i);
         return { date: ymd(d), weekday: d.getDay() };
       }),
-    [today]
+    [weekStart]
   );
 
   // Months for the scroll view — start at the current month so the user
@@ -1455,25 +1454,22 @@ function ScheduleCalendar({
     <div>
       {/* Column headers */}
       <div className="grid grid-cols-7 gap-1 pb-1">
-        {WEEKDAYS.map((_, i) => {
-          // The months below are ordinary Sunday-first grids.
-          const w = WEEKDAYS[showMonths ? i : (today.getDay() + i) % 7];
-          return (
-            <div
-              key={w}
-              className="text-center text-[11px] font-semibold text-neutral-500 dark:text-neutral-400"
-            >
-              {w}
-            </div>
-          );
-        })}
+        {WEEKDAYS.map((w) => (
+          <div
+            key={w}
+            className="text-center text-[11px] font-semibold text-neutral-500 dark:text-neutral-400"
+          >
+            {w}
+          </div>
+        ))}
       </div>
-      {/* The next two weeks */}
+      {/* This week and the next */}
       {showMonths ? null : (
       <div ref={weekGridRef} className="relative grid grid-cols-7 gap-1">
         {weekWave ? <SpanWaveOverlay wave={weekWave} /> : null}
         {cells.map((c) => {
           const isWeekend = c.weekday === 0 || c.weekday === 6;
+          const isPast = c.date < todayStr;
           const isToday = c.date === todayStr;
           const isActive = scheduledDate === c.date;
           const inSpan = spanDates.has(c.date);
@@ -1493,9 +1489,18 @@ function ScheduleCalendar({
               key={c.date}
               data-date={c.date}
               aria-pressed={isActive}
+              disabled={isPast}
               onClick={() => onPickDate(c.date)}
               className={`relative flex h-[58px] flex-col items-center justify-start overflow-hidden rounded-lg border-[1.5px] px-0 pt-2 pb-1 sm:px-1 transition-all ${
-                isActive
+                isPast
+                  ? // An overdue task's own day keeps its fill, dimmed, so the
+                    // strip still shows where the task sits.
+                    `cursor-not-allowed border-transparent ${
+                      isActive
+                        ? "bg-[rgb(var(--dd-accent))] opacity-50"
+                        : "bg-neutral-50 opacity-40 dark:bg-neutral-900/50"
+                    }`
+                  : isActive
                     ? "border-[rgb(var(--dd-accent))] bg-[rgb(var(--dd-accent))] shadow-lg shadow-[0_10px_24px_rgb(var(--dd-accent)/0.4)] ring-2 ring-[rgb(var(--dd-accent)/0.2)]"
                     : isToday
                       ? // Today used to read as a plain white cell, quieter than
