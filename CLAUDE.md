@@ -4680,6 +4680,9 @@ apart at the moment of choosing, which is the only place the question is live.
 Vitest everywhere (`pnpm test` → `turbo run test`). Web component tests run in jsdom from
 `apps/web/vitest.config.ts`; the packages run plain node tests.
 
+`.github/workflows/ci.yml` runs `pnpm typecheck`, the mobile typecheck and `pnpm test` on
+every pull request and on every push to main.
+
 **Keep every workspace package on one vitest version.** No package here depends on
 `@testing-library/jest-dom` directly, so its `/vitest` entry resolves `vitest` through its
 own path in the pnpm store and calls `expect.extend()` on whatever copy it lands on. When
