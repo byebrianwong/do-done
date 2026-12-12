@@ -4029,6 +4029,64 @@ One behaviour was removed on purpose: the row's project chip used to open a pick
 inline. The chip is gone and no other element in the row is a natural target, so the
 picker now lives only in the editor, one tap away.
 
+## Task sizes
+
+**There is one list of sizes, `TASK_SIZES` in `packages/shared/src/task-size.ts`.**
+The pickers on web and mobile read it, and so do the typed `#xs` to `#xxl` codes.
+
+| Code | Name | Stored minutes |
+| --- | --- | --- |
+| XS | Extra small (under 30 min) | 30 |
+| S | Small | 60 |
+| M | Medium | 120 |
+| L | Large | 240 |
+| XL | Extra large | 480 |
+| XXL | Huge (16 hrs or more) | 960 |
+
+There used to be three copies, and they disagreed: typing `#l` set 4 hours, while
+the pickers called 4 hours "ML" and used "L" for 8 hours. The parser's patterns
+(`packages/task-engine/src/parser.ts`) are still written out by hand, so change
+them with the list.
+
+- **An estimate that is not a preset keeps its own time.** 45 minutes reads
+  "Small · 45m" (`describeTaskSize`).
+- **The clock fills as a 12-hour face does** (`clockFill`): 1 hour is 1/12, 4
+  hours is 1/3, 16 hours is full. Sizes double, so the wedge doubles too. An equal
+  sixth per size would show even steps for times that are not even.
+- **No "~" before a time.** An estimate is understood to be approximate.
+
+## The task card (web)
+
+**An ordinary task fits without scrolling.** The card was 900px of content for a
+task with nothing in it, and is about 440px now. Four changes did most of that:
+
+- **A section with nothing in it draws nothing.** Subtasks, notes, files and
+  places each have a button in the footer, and appear in the body once used. The
+  button reaches the section through a ref (`TaskSectionHandle`), because a file
+  picker only opens from inside the click that asked for it.
+- **One banner holds the project, priority, size, link, menu and close.** Those
+  were a stripe, a banner, a top bar and a footer.
+- **The calendar strip is 14 days starting today**, with shorter cells. It was a
+  Sunday-first week, so on a Saturday the first row was six past days. "More
+  dates" swaps the strip for whole months.
+- **Time, Repeat and Deadline sit on the date's line.**
+
+Rules to keep:
+
+- **The project's icon is shown at full strength on a white tile, beside its
+  name.** It was an 86px watermark at 30% opacity running off the corner.
+- **The banner's colour is the project's, darkened until white text passes 4.5:1**
+  (`lib/cover-color.ts`). Amber and lime need it; a dark colour is left alone.
+- **Hovering the size bar never changes the size shown in words.** The hover names
+  the segment and previews the fill. The words at the right are the saved value,
+  and they open the full list, which is where "No estimate" is.
+- **Time, Repeat and Deadline open against the window** (`floating` on
+  `PopoverPanel`). The card is short, and it clips whatever hangs past it.
+- **The whole card takes a dropped file** (`lib/use-file-drop.ts`), since an empty
+  attachments section leaves nothing to drop on. Dragging text is ignored.
+
+Mobile's editor keeps its own layout. Only the size names changed there.
+
 ## Quiet rows and detailed rows (web)
 
 Web can now draw the row either way, and it is a Display setting:

@@ -5,21 +5,29 @@
  * See docs/task-input-design/round7-desktop.html for the visual reference.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   PRIORITY_CONFIG,
   STATUS_CONFIG,
   STATUS_ORDER,
   TASK_DESCRIPTION_MAX_LENGTH,
+  TASK_SIZES,
   classifyShortcutToken,
   datesBetweenLocalISO,
+  describeTaskSize,
   extractTitleShortcuts,
   formatFullDate,
   formatRelativeDay,
   formatTimeOfDay,
-  hashString,
   hexToRgb,
-  shiftHue,
+  taskSizeIndex,
   type Project,
   type Task,
   type TaskPriority,
@@ -43,26 +51,23 @@ import { movesRow } from "@/lib/row-motion";
 import { useRowMotion } from "@/lib/row-motion-context";
 import { ProjectPickerPopover } from "./project-picker";
 import { LinkifiedText } from "./linkified-text";
-import { AttachmentsSection } from "./task-attachments";
+import { AttachmentsSection, type AttachmentsHandle } from "./task-attachments";
 import { LocationSection } from "./task-locations";
 import { ProjectIcon } from "@/components/project-icon";
 import { QuickScheduleIcon } from "@/components/phosphor-icon";
 import { playPickPop, usePopOnChange } from "@/lib/happy-motion";
 import { repeatButtonLabel, repeatChoices } from "@/lib/repeat-options";
+import { coverBase, coverGradient } from "@/lib/cover-color";
+import type { TaskSectionHandle } from "@/lib/task-section";
+import { useFileDrop } from "@/lib/use-file-drop";
+import { PopoverPanel } from "./anchored-panel";
+import { ClockFill } from "./clock-fill";
 
 // ─── Constants ─────────────────────────────────────────────
 
-// Map minutes → bar index for display. Exported so the task row's inline
-// estimate editor can reuse the same bucket boundaries.
-export function estimateBarIndex(minutes: number | null): number {
-  if (!minutes) return -1;
-  if (minutes <= 30) return 0;
-  if (minutes <= 60) return 1;
-  if (minutes <= 120) return 2;
-  if (minutes <= 240) return 3;
-  if (minutes <= 480) return 4;
-  return 5;
-}
+/** Which size an estimate falls in. The task row and the context menu read it
+ *  from here, beside the picker they share. */
+export const estimateBarIndex = taskSizeIndex;
 
 export const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -98,7 +103,11 @@ const SAVE_STATUS_COPY: Record<
   SaveStatus,
   { label: string; dot: string; text: string }
 > = {
-  idle: { label: "Auto-saves", dot: "bg-neutral-300", text: "text-neutral-500" },
+  idle: {
+    label: "Auto-saves",
+    dot: "bg-neutral-300 dark:bg-neutral-600",
+    text: "text-neutral-500 dark:text-neutral-400",
+  },
   pending: { label: "Saving…", dot: "bg-amber-500", text: "text-amber-600" },
   saving: { label: "Saving…", dot: "bg-amber-500", text: "text-amber-600" },
   saved: { label: "Saved", dot: "bg-green-500", text: "text-green-600" },
@@ -174,19 +183,8 @@ export const PRIORITY_OPTIONS: { value: TaskPriority; code: string; label: strin
   { value: "p4", code: "P4", label: "Low" },
 ];
 
-export const ESTIMATE_OPTIONS: {
-  minutes: number;
-  code: string;
-  label: string;
-  short: string;
-}[] = [
-  { minutes: 30, code: "XS", label: "30 min or less", short: "≤30m" },
-  { minutes: 60, code: "S", label: "~1 hr", short: "1h" },
-  { minutes: 120, code: "M", label: "~2 hr", short: "2h" },
-  { minutes: 240, code: "ML", label: "~4 hr", short: "4h" },
-  { minutes: 480, code: "L", label: "~8 hr", short: "8h" },
-  { minutes: 960, code: "XL", label: "16 hrs or more", short: "≥16h" },
-];
+/** The shared size list, so a code here is the code `#s` or `#xl` types. */
+export const ESTIMATE_OPTIONS = TASK_SIZES;
 
 /**
  * The dot colour each rank wears wherever it is listed. Not
@@ -205,16 +203,11 @@ const PRIORITY_ACCENT: Record<TaskPriority, string> = {
  * Priority and estimate are both picked from `PickerPopover` — the same list
  * the task row, the quick-add chips and the context menu offer.
  *
- * They used to be little meters here: four (or six) 14px-wide bars you clicked
- * one of, with a hover preview and a click-the-current-value-to-clear rule.
- * Three things went wrong with that, and only one of them is fixable in
- * isolation. The 3px gaps between columns are dead space, so a click that
- * looks aimed lands on nothing; the hover preview means the meter under the
- * pointer is showing a value that is *not* the task's, so "click what you
- * see" sets what you were previewing; and re-picking the value the task
- * already had silently demoted it to Low. A 32px-tall row naming its value
- * has none of those failure modes, and it is the control the user has already
- * met everywhere else in the app.
+ * They used to be little meters here, with three faults: 3px gaps that swallowed
+ * clicks, a hover preview that looked like the task's own value, and a re-click
+ * that cleared it. The size bar on the banner is a meter again, so it avoids all
+ * three. Its segments touch, the value beside it never changes on hover, and
+ * clearing is a row in the list.
  */
 function priorityOptions(
   value: TaskPriority,
@@ -304,8 +297,9 @@ function StatusField({
           className="h-2 w-2 rounded-full"
           style={{ backgroundColor: cfg.color }}
         />
-        {cfg.label}
-        <span className="text-neutral-400">▾</span>
+        {/* On a phone the title needs the room more. */}
+        <span className="hidden sm:inline">{cfg.label}</span>
+        <ChevronDownIcon className="h-3 w-3 text-neutral-400" />
       </button>
       {open ? (
         <div
@@ -392,57 +386,19 @@ export function accentVars(projectColor: string | null): React.CSSProperties {
   } as React.CSSProperties;
 }
 
-/**
- * Cover textures. Colour alone can't separate two projects that sit near each
- * other on the wheel — a violet "Mobile" and an indigo "Reading" read as the
- * same header at a glance. The pattern is what makes them distinct, so it is
- * chosen per project rather than being one house texture.
- */
-const COVER_TEXTURES: { image: string; size: string }[] = [
-  {
-    image:
-      "radial-gradient(circle, rgba(255,255,255,0.26) 1.6px, transparent 1.7px)",
-    size: "15px 15px",
-  },
-  {
-    image:
-      "repeating-radial-gradient(circle at 12% 118%, transparent 0 17px, rgba(255,255,255,0.24) 17px 19px)",
-    size: "auto",
-  },
-  {
-    image:
-      "repeating-linear-gradient(58deg, rgba(255,255,255,0.22) 0 2px, transparent 2px 13px)",
-    size: "auto",
-  },
-  {
-    image:
-      "repeating-linear-gradient(0deg, rgba(255,255,255,0.2) 0 1.5px, transparent 1.5px 16px), repeating-linear-gradient(90deg, rgba(255,255,255,0.2) 0 1.5px, transparent 1.5px 16px)",
-    size: "auto",
-  },
-  {
-    image:
-      "repeating-linear-gradient(135deg, rgba(255,255,255,0.2) 0 1.5px, transparent 1.5px 11px)",
-    size: "auto",
-  },
-];
+/** The icon buttons at the banner's right end. */
+const COVER_ICON_BUTTON =
+  "inline-flex h-8 w-7 items-center justify-center rounded-lg text-white/85 sm:w-8 transition-colors hover:bg-white/15 hover:text-white";
 
 /**
- * Pick a texture from the project id. Deterministic and derived, so the same
- * project always wears the same pattern without storing one.
- */
-export function coverTextureFor(projectId: string | null): {
-  image: string;
-  size: string;
-} {
-  if (!projectId) return COVER_TEXTURES[0];
-  return COVER_TEXTURES[hashString(projectId) % COVER_TEXTURES.length];
-}
-
-/**
- * The banner. Carries the project (pill, emoji watermark, colour), the
- * estimate (a rail along its bottom edge) and — only when it's set above
- * Medium — the priority word. Priority's own signal is the stripe above this,
- * which is rendered by the modal so it can sit flush with the top edge.
+ * The banner: which project this is, how urgent it is, and how big.
+ *
+ * The project's icon used to be an 86px watermark at 30% opacity, turned and
+ * running off the corner, which nobody could read. It is a tile beside the
+ * project's name now.
+ *
+ * The banner also holds the link, menu and close buttons. They had a bar of
+ * their own below it, 47px tall, and the close button had another at the foot.
  */
 function TaskCover({
   project,
@@ -454,6 +410,7 @@ function TaskCover({
   onChangePriority,
   estimateMinutes,
   onChangeEstimate,
+  children,
 }: {
   project: Project | null;
   projects: Project[];
@@ -464,71 +421,40 @@ function TaskCover({
   onChangePriority: (p: TaskPriority) => void;
   estimateMinutes: number | null;
   onChangeEstimate: (minutes: number | null) => void;
+  /** The link, menu and close buttons. */
+  children: React.ReactNode;
 }) {
-  const base = project?.color ?? NO_PROJECT_COLOR;
-  const texture = coverTextureFor(project?.id ?? null);
-  const gradient = `linear-gradient(118deg, ${base}, ${shiftHue(base, 14, 0.16)})`;
-
   return (
-    // Two layers, and the split matters: **the artwork clips, the
-    // controls don't**. The watermark bleeds off the corner and the texture
-    // runs to the edges, both of which need `overflow-hidden` — but every
-    // control down here (project, priority, estimate) opens a popover
-    // *downwards*, out of a box 92px tall, and one `overflow-hidden` on the
-    // shared parent clipped all three away to nothing. They opened, they were
-    // focusable, they were simply invisible, which is exactly what "clicking
-    // doesn't do anything" looks like from the outside.
-    <div className="relative h-16 shrink-0 sm:h-[92px]">
-      <div
-        aria-hidden
-        className="absolute inset-0 overflow-hidden"
-        style={{
-          backgroundImage: `${texture.image}, ${gradient}`,
-          backgroundSize: `${texture.size}, auto`,
-        }}
-      >
-        {/* Emoji watermark, bled off the top-right corner so it never competes
-            with the controls that sit along the cover's bottom edge. */}
-        {project?.icon ? (
-          <span
-            className="pointer-events-none absolute -right-3.5 -top-4 flex select-none leading-none text-white opacity-30 drop-shadow-[0_4px_10px_rgba(0,0,0,0.2)] sm:-top-[18px]"
-            style={{ rotate: "-13deg" }}
-          >
-            {/* A drawn icon has no colours of its own, so on the cover it takes
-                white — the same treatment the controls beside it get. */}
-            <ProjectIcon icon={project.icon} size={86} />
-          </span>
-        ) : null}
-        {/* Darkens the bottom so white controls hold their contrast over a pale
-            project colour (amber and lime are the ones that would otherwise
-            wash out). */}
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/25 to-transparent to-[62%]" />
-      </div>
-
-      {/* A flex column ending at the bottom, rather than two absolutely
-          positioned rows: the pill and the rail are both bottom-aligned, and
-          stacking them means the rail's generous hit area can't creep up over
-          the project button the way overlapping absolute boxes did. */}
-      <div className="relative flex h-full flex-col justify-end">
-        <div className="flex items-end gap-2 px-3 pb-1">
-          <CoverProjectPill
-            project={project}
-            projects={projects}
-            userId={userId}
-            onChange={onChangeProject}
-            onCreated={onProjectCreated}
-          />
-          <CoverPriorityWord priority={priority} onChange={onChangePriority} />
+    // Above the body, because every list here opens downwards over it.
+    <div
+      className="relative z-40 shrink-0 px-4 pb-2.5 pt-3.5 text-white"
+      style={{
+        backgroundImage: coverGradient(
+          project?.color ?? NO_PROJECT_COLOR,
+          NO_PROJECT_COLOR
+        ),
+      }}
+    >
+      <div className="flex items-center gap-2">
+        <CoverProject
+          project={project}
+          projects={projects}
+          userId={userId}
+          onChange={onChangeProject}
+          onCreated={onProjectCreated}
+        />
+        <div className="ml-auto flex shrink-0 items-center gap-0.5">
+          <CoverPriority priority={priority} onChange={onChangePriority} />
+          {children}
         </div>
-
-        <EstimateRail value={estimateMinutes} onChange={onChangeEstimate} />
       </div>
+      <SizeBar value={estimateMinutes} onChange={onChangeEstimate} />
     </div>
   );
 }
 
-/** The project control, and the cover's own caption. */
-function CoverProjectPill({
+/** The project: its icon on a white tile, then its name. Opens the picker. */
+function CoverProject({
   project,
   projects,
   userId,
@@ -547,8 +473,12 @@ function CoverProjectPill({
 
   // Pops when the value changes. See `lib/happy-motion.ts`.
   const popRef = usePopOnChange<HTMLButtonElement>(project?.id ?? null, playPickPop);
+  const ink = `rgb(${coverBase(
+    project?.color ?? NO_PROJECT_COLOR,
+    NO_PROJECT_COLOR
+  ).join(" ")})`;
   return (
-    <div ref={ref} className="relative min-w-0">
+    <div ref={ref} className="relative -ml-1 min-w-0">
       <button
         ref={popRef}
         type="button"
@@ -556,14 +486,28 @@ function CoverProjectPill({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={project ? `Project: ${project.name}` : "Set project"}
-        className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-black/25 px-2.5 py-1 text-[12px] font-bold tracking-wide text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.24)] backdrop-blur-sm transition-colors hover:bg-black/40"
+        className="flex max-w-full items-center gap-2.5 rounded-xl py-1 pl-1 pr-2.5 transition-colors hover:bg-white/10"
       >
         <span
-          className={`h-2 w-2 shrink-0 rounded-full ${
-            project ? "bg-white" : "border border-dashed border-white/80"
+          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] ${
+            project ? "bg-white" : "border-2 border-dashed border-white/60"
           }`}
-        />
-        <span className="truncate">{project ? project.name : "No project"}</span>
+        >
+          {project?.icon ? (
+            <ProjectIcon icon={project.icon} size={26} color={ink} />
+          ) : project ? (
+            // No icon is a normal state, drawn as the same coloured ring the
+            // task row gives it.
+            <span
+              className="h-5 w-5 rounded-full border-[3px]"
+              style={{ borderColor: ink }}
+            />
+          ) : null}
+        </span>
+        <span className="truncate text-[17px] font-bold tracking-tight">
+          {project ? project.name : "No project"}
+        </span>
+        <ChevronDownIcon className="hidden h-3.5 w-3.5 shrink-0 opacity-80 sm:block" />
       </button>
       {open ? (
         <ProjectPickerPopover
@@ -580,127 +524,31 @@ function CoverProjectPill({
   );
 }
 
-// ── Priority: a stripe, and a word by exception ───────────
+// ── Priority ──────────────────────────────────────────────
 
-// Coloured by exception, exactly like the cover's priority word: red and amber
-// mean something, and everything at or below Medium is a hairline the same
-// weight as the modal's other borders. Two reasons. Most tasks on a personal
-// list never get a priority, so a permanently lit stripe would stop being
-// read; and an indigo P3 stripe above a green project cover reads as a stray
-// UI accent rather than as a property of the task. The value is still spoken
-// by the button's aria-label at every level, and the meter behind it shows all
-// four.
-const PRIORITY_STRIPE_COLORS: Record<TaskPriority, string> = {
-  p1: "bg-red-500",
-  p2: "bg-amber-500",
-  p3: "bg-neutral-200 dark:bg-neutral-800",
-  p4: "bg-neutral-200 dark:bg-neutral-800",
+/**
+ * Red and amber only for the two ranks that mean "soon". Medium and Low are the
+ * same quiet chip with a dot, because the banner behind them can be any colour.
+ *
+ * There was also a 7px stripe along the modal's top edge that opened the same
+ * list. It said what this chip says, and at Medium and Low it was an empty grey
+ * line above the banner.
+ */
+const COVER_PRIORITY_STYLES: Record<TaskPriority, string> = {
+  p1: "bg-red-600",
+  p2: "bg-amber-700",
+  p3: "bg-black/25",
+  p4: "bg-black/25",
 };
 
-/**
- * The stripe and the cover word open the same list, so the value can be
- * changed from whichever of the two the eye landed on.
- */
-function PriorityPopover({
-  value,
-  onChange,
-  align,
-  onClose,
-}: {
-  value: TaskPriority;
-  onChange: (p: TaskPriority) => void;
-  align: "left" | "right";
-  onClose: () => void;
-}) {
-  return (
-    <PickerPopover
-      ariaLabel="Priority options"
-      align={align}
-      options={priorityOptions(value, (p) => {
-        onChange(p);
-        onClose();
-      })}
-      onClose={onClose}
-    />
-  );
-}
-
-/**
- * The modal's top edge, coloured by priority. An edge is the one channel the
- * cover hasn't already spent — hue and texture belong to the project, so a
- * priority that reached for either would read as "something about the
- * project" instead.
- *
- * It is 7px tall, which is a fine *signal* and a poor *target*, so it is no
- * longer the only way in: the word on the cover below is a real button at
- * every rank now, and this is the shortcut for a pointer that happens to be up
- * here already.
- */
-function PriorityStripe({
-  value,
-  onChange,
-}: {
-  value: TaskPriority;
-  onChange: (p: TaskPriority) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement | null>(null);
-  useClickOutside(ref, () => setOpen(false));
-
-  return (
-    <div ref={ref} className="relative shrink-0">
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-label={`Priority: ${PRIORITY_CONFIG[value].label}`}
-        title={`Priority: ${PRIORITY_CONFIG[value].label}`}
-        className={`block h-[7px] w-full transition-colors ${PRIORITY_STRIPE_COLORS[value]}`}
-      />
-      {open ? (
-        <PriorityPopover
-          value={value}
-          onChange={onChange}
-          align="left"
-          onClose={() => setOpen(false)}
-        />
-      ) : null}
-    </div>
-  );
-}
-
-/**
- * The word on the cover — "Urgent priority", "Low priority", and the two in
- * between — in the rank's own colour.
- *
- * It used to appear only for Urgent and High, on the argument that furniture
- * which is empty on most tasks stops being read. True of a *label*; this is a
- * control. Hiding it below High meant a Medium or Low task had no visible
- * priority anywhere in the editor and no target to change one with except a
- * 7px stripe, so the rank read as absent rather than as low. The exception
- * rule still holds where there is no cost to being quiet — the stripe above stays
- * a hairline below High, and the task row's gutter still draws nothing at all
- * for P4.
- */
-const PRIORITY_WORD_STYLES: Record<TaskPriority, string> = {
-  p1: "bg-red-500 text-white shadow-[0_2px_8px_rgba(0,0,0,0.25)]",
-  p2: "bg-amber-500 text-white shadow-[0_2px_8px_rgba(0,0,0,0.25)]",
-  // Medium and Low sit on the project's own colour, which can be anything —
-  // an indigo or a grey chip would vanish into half the palette. They wear the
-  // pill the project name wears, and carry their colour as the dot instead.
-  p3: "bg-black/25 text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.24)] backdrop-blur-sm",
-  p4: "bg-black/25 text-white/90 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.2)] backdrop-blur-sm",
-};
-
-const PRIORITY_WORD_DOTS: Record<TaskPriority, string> = {
+const COVER_PRIORITY_DOTS: Record<TaskPriority, string> = {
   p1: "bg-white",
   p2: "bg-white",
   p3: "bg-indigo-300",
   p4: "bg-neutral-300",
 };
 
-function CoverPriorityWord({
+function CoverPriority({
   priority,
   onChange,
 }: {
@@ -710,106 +558,37 @@ function CoverPriorityWord({
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement | null>(null);
   useClickOutside(ref, () => setOpen(false));
-  const loud = priority === "p1" || priority === "p2";
+  const label = PRIORITY_CONFIG[priority].label;
 
   // Pops when the value changes. See `lib/happy-motion.ts`.
   const popRef = usePopOnChange<HTMLButtonElement>(priority, playPickPop);
   return (
-    <div ref={ref} className="relative ml-auto shrink-0">
+    <div ref={ref} className="relative mr-1 shrink-0">
       <button
         ref={popRef}
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-label={`Priority: ${PRIORITY_CONFIG[priority].label}`}
-        title={`Priority: ${PRIORITY_CONFIG[priority].label}`}
-        className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-bold tracking-wide transition-colors hover:brightness-110 ${PRIORITY_WORD_STYLES[priority]}`}
+        aria-label={`Priority: ${label}`}
+        title={`Priority: ${label}. Press 1 to 4 to change it.`}
+        className={`inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[12px] font-semibold text-white transition hover:brightness-110 ${COVER_PRIORITY_STYLES[priority]}`}
       >
-        {loud ? null : (
-          <span
-            aria-hidden
-            className={`h-1.5 w-1.5 shrink-0 rounded-full ${PRIORITY_WORD_DOTS[priority]}`}
-          />
-        )}
-        {PRIORITY_CONFIG[priority].label} priority
-      </button>
-      {open ? (
-        <PriorityPopover
-          value={priority}
-          onChange={onChange}
-          align="right"
-          onClose={() => setOpen(false)}
+        <span
+          aria-hidden
+          className={`h-1.5 w-1.5 shrink-0 rounded-full ${COVER_PRIORITY_DOTS[priority]}`}
         />
-      ) : null}
-    </div>
-  );
-}
-
-// ── Estimate: a rail along the cover's bottom edge ────────
-
-function formatEstimateShort(minutes: number): string {
-  return minutes >= 60 ? `${Math.round(minutes / 60)}h` : `${minutes}m`;
-}
-
-/**
- * Six segments filling left to right. Length is the right metaphor for a
- * duration — a longer task is a longer bar — and the bottom edge is free
- * space the artwork wasn't using.
- */
-function EstimateRail({
-  value,
-  onChange,
-}: {
-  value: number | null;
-  onChange: (minutes: number | null) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement | null>(null);
-  useClickOutside(ref, () => setOpen(false));
-
-  const activeIdx = estimateBarIndex(value);
-
-  // Pops when the value changes. See `lib/happy-motion.ts`.
-  const popRef = usePopOnChange<HTMLButtonElement>(value, playPickPop);
-  return (
-    <div ref={ref} className="relative">
-      <button
-        ref={popRef}
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-label={
-          value
-            ? `Estimate: ${formatEstimateShort(value)}`
-            : "Set an estimate"
-        }
-        title={value ? `Estimate: ${formatEstimateShort(value)}` : "Set an estimate"}
-        // The whole bottom strip of the cover is the hit area, not just the
-        // 4px of visible rail.
-        className="flex w-full items-center gap-2 px-3 pb-2 pt-1.5"
-      >
-        <span className="flex flex-1 items-center gap-[3px]">
-          {ESTIMATE_OPTIONS.map((b, i) => (
-            <span
-              key={b.minutes}
-              className={`h-1 flex-1 rounded-sm transition-colors ${
-                i <= activeIdx ? "bg-white" : "bg-white/25"
-              }`}
-            />
-          ))}
-        </span>
-        <span className="shrink-0 text-[11px] font-bold tabular-nums text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.4)]">
-          {value ? formatEstimateShort(value) : "—"}
+        <span>
+          {label}
+          <span className="hidden sm:inline"> priority</span>
         </span>
       </button>
       {open ? (
         <PickerPopover
-          ariaLabel="Estimate options"
+          ariaLabel="Priority options"
           align="right"
-          options={estimateOptions(value, (minutes) => {
-            onChange(minutes);
+          options={priorityOptions(priority, (p) => {
+            onChange(p);
             setOpen(false);
           })}
           onClose={() => setOpen(false)}
@@ -818,6 +597,129 @@ function EstimateRail({
     </div>
   );
 }
+
+// ── Size ──────────────────────────────────────────────────
+
+/**
+ * The task's size: a clock, six segments, and the size in words.
+ *
+ * Hovering a segment names it ("Small · 1 hr") and shows how far the bar would
+ * fill; clicking sets it. The bar carries no letters of its own. The words at
+ * the right always say what the task has now, so a hover is never mistaken for
+ * the saved value.
+ *
+ * Those words are also a button, opening the same list the rest of the app
+ * uses. That is where "No estimate" lives, and it is the keyboard's way in, so
+ * the six segments stay out of the tab order.
+ */
+function SizeBar({
+  value,
+  onChange,
+}: {
+  value: number | null;
+  onChange: (minutes: number | null) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [hovered, setHovered] = useState<number | null>(null);
+  const ref = useRef<HTMLDivElement | null>(null);
+  useClickOutside(ref, () => setOpen(false));
+
+  const activeIdx = estimateBarIndex(value);
+  const reading = describeTaskSize(value);
+
+  // Pops when the value changes. See `lib/happy-motion.ts`.
+  const popRef = usePopOnChange<HTMLButtonElement>(value, playPickPop);
+
+  const segmentClass = (i: number): string => {
+    if (hovered === null) return i <= activeIdx ? "bg-white" : "bg-white/25";
+    // Previewing: what stays, what the click would add, what it would remove.
+    if (i <= hovered) return i <= activeIdx ? "bg-white" : "bg-white/65";
+    return i <= activeIdx ? "bg-white/40" : "bg-white/25";
+  };
+
+  return (
+    <div className="mt-1.5 flex items-center gap-2.5">
+      <ClockFill minutes={value} size={20} />
+      <div
+        role="group"
+        aria-label="Size"
+        className="flex min-w-0 flex-1"
+        onPointerLeave={() => setHovered(null)}
+      >
+        {ESTIMATE_OPTIONS.map((size, i) => (
+          <button
+            key={size.code}
+            type="button"
+            tabIndex={-1}
+            aria-label={`${size.name}, ${size.label}`}
+            aria-pressed={i === activeIdx}
+            onClick={() => {
+              // A custom time such as 45m sits in "Small", and clicking Small
+              // asks for an hour. Clicking the exact value is not an edit.
+              if (value !== size.minutes) onChange(size.minutes);
+            }}
+            // A tap also sends pointerenter, and would leave the label up.
+            onPointerEnter={(e) => {
+              if (e.pointerType !== "touch") setHovered(i);
+            }}
+            // The gap between segments is padding, so it belongs to a button
+            // and no click lands between two.
+            className="relative flex h-7 min-w-0 flex-1 items-center px-[1.5px]"
+          >
+            <span
+              className={`block w-full rounded-full transition-[height,background-color] duration-100 ${
+                i === hovered ? "h-2.5" : "h-1.5"
+              } ${segmentClass(i)}`}
+            />
+            {i === hovered ? (
+              <span
+                role="tooltip"
+                // Below the bar, where it covers the gap above the title
+                // rather than the project's name. The first hangs from its
+                // left edge, or the modal would cut it off.
+                className={`pointer-events-none absolute top-6 z-10 flex items-center gap-1.5 whitespace-nowrap rounded-md bg-neutral-900 px-2 py-1 text-[12px] font-semibold text-white shadow-[0_6px_18px_rgba(0,0,0,0.35)] ring-1 ring-white/15 dark:bg-white dark:text-neutral-900 ${
+                  i === 0 ? "left-0" : "left-1/2 -translate-x-1/2"
+                }`}
+              >
+                <ClockFill minutes={size.minutes} size={14} />
+                {size.name} · {size.label}
+                <span className="text-[10.5px] font-bold text-neutral-400 dark:text-neutral-500">
+                  {size.code}
+                </span>
+              </span>
+            ) : null}
+          </button>
+        ))}
+      </div>
+      <div ref={ref} className="relative shrink-0">
+        <button
+          ref={popRef}
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          aria-label={reading ? `Estimate: ${reading}` : "Set an estimate"}
+          // A fixed width, so the bar keeps its length when the size changes.
+          className="-mr-2 w-[136px] rounded-md px-2 py-1 text-right text-[12.5px] font-semibold tabular-nums transition-colors hover:bg-white/15"
+        >
+          {reading ?? "Set size"}
+        </button>
+        {open ? (
+          <PickerPopover
+            ariaLabel="Estimate options"
+            align="right"
+            options={estimateOptions(value, (minutes) => {
+              onChange(minutes);
+              setOpen(false);
+            })}
+            onClose={() => setOpen(false)}
+          />
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 // ── Picker popover ─────────────────────────────────────
 
 export interface PickerOption {
@@ -841,6 +743,7 @@ export function PickerPopover({
   onClose,
   ariaLabel,
   align = "left",
+  floating = false,
 }: {
   options: PickerOption[];
   onClose: () => void;
@@ -849,6 +752,9 @@ export function PickerPopover({
    *  needs "right", or the panel runs past it and the modal's own
    *  `overflow-hidden` clips it. */
   align?: "left" | "right";
+  /** Place it against the window, for a button in the editor's body. See
+   *  `anchored-panel.tsx` for where that is safe. */
+  floating?: boolean;
 }) {
   // Esc closes this list and nothing else. The editor's own Esc-to-close
   // handler is also on `window`, so stopping propagation in the bubble phase
@@ -872,12 +778,12 @@ export function PickerPopover({
   const hasHint = options.some((o) => o.hint);
 
   return (
-    <div
+    <PopoverPanel
+      floating={floating}
+      align={align}
       role="listbox"
       aria-label={ariaLabel}
-      className={`dd-pop-in absolute top-full z-40 mt-2 overflow-hidden rounded-lg border border-neutral-200 bg-white shadow-[0_12px_24px_rgba(17,24,39,0.10),0_2px_6px_rgba(17,24,39,0.05)] dark:border-neutral-800 dark:bg-neutral-950 ${
-        align === "right" ? "dd-pop-tr right-0" : "left-0"
-      } ${hasHint ? "min-w-[240px]" : "min-w-[180px]"}`}
+      className={`overflow-hidden ${hasHint ? "min-w-[240px]" : "min-w-[180px]"}`}
     >
       {options.map((opt) => (
         <button
@@ -924,7 +830,7 @@ export function PickerPopover({
           ) : null}
         </button>
       ))}
-    </div>
+    </PopoverPanel>
   );
 }
 
@@ -946,28 +852,47 @@ export function useClickOutside(
   }, [ref, onOutside]);
 }
 
-// Dismisses the editor. Deliberately quiet: everything auto-saves, so there is
-// nothing to commit here, and this used to be a primary button wearing a green
-// ✓ labelled "Done" — which read as "complete the task" rather than "close the
-// editor". The ✓ now belongs to `CompleteToggle` alone.
-//
-// It carries no save-state caption either. That caption was a second claim
-// about the user's data in a bigger font than the top-bar indicator, so it had
-// to be kept honest in two places; with it gone, `SaveStatusDot` is the single
-// place that speaks for save state.
+// Dismisses the editor. Everything auto-saves, so there is nothing to commit
+// here. It was once a primary button with a green ✓ labelled "Done", which read
+// as "complete the task"; the ✓ belongs to `CompleteToggle` alone.
 function CloseButton({ onClick }: { onClick: () => void }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      title="Close (all changes auto-saved)"
-      className="inline-flex items-center gap-2 rounded-lg border border-neutral-200 px-3 py-1.5 text-[13px] font-semibold text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-neutral-900 dark:border-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-neutral-100"
+      aria-label="Close"
+      title="Close (Esc). Changes are already saved."
+      className={COVER_ICON_BUTTON}
     >
-      Close
-      <span className="rounded bg-neutral-100 px-1.5 text-[10px] font-mono text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400">
-        Esc
-      </span>
+      <svg
+        aria-hidden
+        className="h-4 w-4"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={2.25}
+        strokeLinecap="round"
+      >
+        <path d="M6 6l12 12M18 6L6 18" />
+      </svg>
     </button>
+  );
+}
+
+function ChevronDownIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.25}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M6 9l6 6 6-6" />
+    </svg>
   );
 }
 
@@ -1024,7 +949,7 @@ function CompleteToggle({
   );
 }
 
-// Overflow menu in the top bar. Holds the actions that shouldn't sit in the
+// Overflow menu on the banner. Holds the actions that shouldn't sit in the
 // chrome competing with the task's own controls — Delete was previously loose
 // in the footer, a red button one slip away from the dismiss control.
 // `open` is owned by the modal body so its Esc handler can close this first
@@ -1050,9 +975,9 @@ function TaskMenu({
         aria-label="Task menu"
         aria-haspopup="menu"
         aria-expanded={open}
-        className="inline-flex h-6 w-6 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-700 dark:hover:bg-neutral-900"
+        className={COVER_ICON_BUTTON}
       >
-        <svg aria-hidden className="h-3.5 w-3.5" viewBox="0 0 16 16" fill="currentColor">
+        <svg aria-hidden className="h-4 w-4" viewBox="0 0 16 16" fill="currentColor">
           <circle cx="8" cy="3" r="1.5" />
           <circle cx="8" cy="8" r="1.5" />
           <circle cx="8" cy="13" r="1.5" />
@@ -1411,36 +1336,19 @@ export function MonthGrid({
   );
 }
 
-// Progressive disclosure for the date picker.
-type CalendarExpansion = "collapsed" | "two-weeks" | "months";
+/** Days in the strip: two weeks, counted from today. */
+const STRIP_DAYS = 14;
 
 function ScheduleCalendar({
   scheduledDate,
-  scheduledTime,
-  deadlineDate,
   busyness,
   onPickDate,
-  onChangeScheduledTime,
-  onChangeDeadlineDate,
-  recurrenceRule,
-  onChangeRecurrenceRule,
 }: {
   scheduledDate: string | null;
-  scheduledTime: string | null;
-  deadlineDate: string | null;
   busyness: DayBusyness[];
   onPickDate: (date: string) => void;
-  onChangeScheduledTime: (v: string | null) => void;
-  onChangeDeadlineDate: (v: string | null) => void;
-  recurrenceRule: string | null;
-  onChangeRecurrenceRule: (rule: string | null) => void;
 }) {
-  // Near the weekend (Thu–Sat), default to the two-week view so the next
-  // week is visible at a glance; otherwise start collapsed to one week.
-  const [expanded, setExpanded] = useState<CalendarExpansion>(() => {
-    const day = new Date().getDay(); // 0=Sun … 4=Thu, 5=Fri, 6=Sat
-    return day >= 4 && day <= 6 ? "two-weeks" : "collapsed";
-  });
+  const [showMonths, setShowMonths] = useState(false);
   // Number of months visible in the scroll view. Grows when the user
   // scrolls near the bottom.
   const [monthsAhead, setMonthsAhead] = useState(6);
@@ -1488,20 +1396,17 @@ function ScheduleCalendar({
     return labels;
   }, [today, weekStart, todayStr]);
 
-  // Visible week rows depend on expansion. "months" still shows the current
-  // week as an at-a-glance row above the scrollable months.
-  const cells = useMemo(() => {
-    const weeks = expanded === "two-weeks" ? 2 : 1;
-    const out: { date: string; weekday: number; weekIdx: number }[] = [];
-    for (let w = 0; w < weeks; w++) {
-      for (let i = 0; i < 7; i++) {
-        const d = new Date(weekStart);
-        d.setDate(d.getDate() + w * 7 + i);
-        out.push({ date: ymd(d), weekday: i, weekIdx: w });
-      }
-    }
-    return out;
-  }, [weekStart, expanded]);
+  // The strip starts today, not on Sunday. A calendar week has past days in it
+  // that cannot be picked: on a Saturday the whole first row was dead but one.
+  const cells = useMemo(
+    () =>
+      Array.from({ length: STRIP_DAYS }, (_, i) => {
+        const d = new Date(today);
+        d.setDate(d.getDate() + i);
+        return { date: ymd(d), weekday: d.getDay() };
+      }),
+    [today]
+  );
 
   // Months for the scroll view — start at the current month so the user
   // sees context for the visible week.
@@ -1550,34 +1455,32 @@ function ScheduleCalendar({
     <div>
       {/* Column headers */}
       <div className="grid grid-cols-7 gap-1 pb-1">
-        {WEEKDAYS.map((w, i) => (
-          <div
-            key={w}
-            className={`text-center text-[10px] font-bold uppercase tracking-wider ${
-              i === 0 || i === 6
-                ? "text-neutral-500"
-                : "text-neutral-400"
-            }`}
-          >
-            {w}
-          </div>
-        ))}
+        {WEEKDAYS.map((_, i) => {
+          // The months below are ordinary Sunday-first grids.
+          const w = WEEKDAYS[showMonths ? i : (today.getDay() + i) % 7];
+          return (
+            <div
+              key={w}
+              className="text-center text-[11px] font-semibold text-neutral-500 dark:text-neutral-400"
+            >
+              {w}
+            </div>
+          );
+        })}
       </div>
-      {/* Current-week cells */}
+      {/* The next two weeks */}
+      {showMonths ? null : (
       <div ref={weekGridRef} className="relative grid grid-cols-7 gap-1">
         {weekWave ? <SpanWaveOverlay wave={weekWave} /> : null}
         {cells.map((c) => {
           const isWeekend = c.weekday === 0 || c.weekday === 6;
-          const isPast = c.date < todayStr;
           const isToday = c.date === todayStr;
           const isActive = scheduledDate === c.date;
           const inSpan = spanDates.has(c.date);
           const numLabel = parseInt(c.date.split("-")[2], 10);
           const day = busyByDate.get(c.date);
           const dots = (day?.items ?? []).slice(0, 8);
-          const specialLabel = isActive
-            ? "selected"
-            : specialLabels.get(c.date) ?? null;
+          const specialLabel = specialLabels.get(c.date) ?? null;
           // Highlight tone for the label.
           const labelTone = isActive
             ? "text-white/75"
@@ -1589,14 +1492,10 @@ function ScheduleCalendar({
               type="button"
               key={c.date}
               data-date={c.date}
-              disabled={isPast}
-              onClick={() => {
-                if (!isPast) onPickDate(c.date);
-              }}
-              className={`relative flex aspect-square flex-col items-center justify-start overflow-hidden rounded-lg border-[1.5px] px-1 pt-2.5 pb-1.5 transition-all ${
-                isPast
-                  ? "opacity-30 cursor-not-allowed border-transparent bg-neutral-50 dark:bg-neutral-900"
-                  : isActive
+              aria-pressed={isActive}
+              onClick={() => onPickDate(c.date)}
+              className={`relative flex h-[58px] flex-col items-center justify-start overflow-hidden rounded-lg border-[1.5px] px-0 pt-2 pb-1 sm:px-1 transition-all ${
+                isActive
                     ? "border-[rgb(var(--dd-accent))] bg-[rgb(var(--dd-accent))] shadow-lg shadow-[0_10px_24px_rgb(var(--dd-accent)/0.4)] ring-2 ring-[rgb(var(--dd-accent)/0.2)]"
                     : isToday
                       ? // Today used to read as a plain white cell, quieter than
@@ -1613,9 +1512,6 @@ function ScheduleCalendar({
                           : "border-transparent bg-neutral-50 hover:border-neutral-200 hover:bg-white dark:bg-neutral-900/50 dark:hover:bg-neutral-900"
               }`}
             >
-              {isToday && !isActive && (
-                <span className="absolute top-1 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-[rgb(var(--dd-accent))]" />
-              )}
               <span
                 className={`text-sm font-semibold leading-none ${
                   isActive
@@ -1627,12 +1523,12 @@ function ScheduleCalendar({
               </span>
               {specialLabel ? (
                 <span
-                  className={`mt-0.5 text-[9px] font-medium leading-none tracking-wider ${labelTone}`}
+                  className={`mt-0.5 whitespace-nowrap text-[9px] font-medium leading-none tracking-tight sm:tracking-wider ${labelTone}`}
                 >
                   {specialLabel}
                 </span>
               ) : null}
-              <div className="mt-auto flex w-full flex-wrap items-end justify-center gap-[2px] pb-0.5 min-h-[14px]">
+              <div className="mt-auto flex w-full flex-wrap items-end justify-center gap-[2px]">
                 {dots.map((item) => (
                   <span
                     key={item.id}
@@ -1650,66 +1546,15 @@ function ScheduleCalendar({
         })}
       </div>
 
-      {/* Action row: the three things you might want that the grid above
-          can't say. Reaching further out in time (common), pinning a time of
-          day (occasional), and setting a hard deadline (rare) — in that order,
-          and sized in that order too.
-          "Next week" used to sit in here as well, which made the row half
-          quick-pick and half tooling. It was also the one entry that
-          duplicated the grid: the same date is a cell in it, labelled "next
-          wk", one click away either way. */}
-      <div className="mt-3 flex flex-wrap items-center gap-1.5">
-        {expanded !== "collapsed" ? (
-          <button
-            type="button"
-            onClick={() =>
-              setExpanded((e) =>
-                e === "months" ? "two-weeks" : "collapsed"
-              )
-            }
-            className="rounded-lg bg-neutral-50 px-3 py-2 text-xs font-medium text-neutral-600 transition-colors hover:bg-white hover:ring-1 hover:ring-neutral-200 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800"
-          >
-            See less ⇡
-          </button>
-        ) : null}
-        {expanded !== "months" ? (
-          <button
-            type="button"
-            onClick={() =>
-              setExpanded((e) =>
-                e === "collapsed" ? "two-weeks" : "months"
-              )
-            }
-            className="flex-1 min-w-[140px] rounded-lg bg-[rgb(var(--dd-accent)/0.1)] px-2 py-2 text-xs font-medium text-[rgb(var(--dd-accent-ink))] transition-colors hover:bg-[rgb(var(--dd-accent)/0.18)] dark:bg-[rgb(var(--dd-accent)/0.22)] dark:text-[rgb(var(--dd-accent-ink-dark))]"
-          >
-            See more dates ⇣
-          </button>
-        ) : null}
-        {/* A time of day is only meaningful once there's a day to hang it
-            off, so this appears with the date rather than standing empty. */}
-        {scheduledDate ? (
-          <ScheduledTimeField
-            value={scheduledTime}
-            onChange={onChangeScheduledTime}
-          />
-        ) : null}
-        <RepeatField
-          value={recurrenceRule}
-          onChange={onChangeRecurrenceRule}
-        />
-        <DeadlineDateField
-          value={deadlineDate}
-          scheduledDate={scheduledDate}
-          onChange={onChangeDeadlineDate}
-        />
-      </div>
+      )}
 
-      {/* Expanded month scroll view */}
-      {expanded === "months" ? (
+      {/* Month scroll view. It takes the strip's place rather than adding to
+          it: the first month already holds the same two weeks. */}
+      {showMonths ? (
         <div
           ref={scrollRef}
           onScroll={onScroll}
-          className="mt-3 max-h-[280px] dd-scroll overflow-y-auto overscroll-contain rounded-lg border border-neutral-100 bg-neutral-50/60 px-2 pb-2 dark:border-neutral-900 dark:bg-neutral-900/40"
+          className="max-h-[260px] dd-scroll overflow-y-auto overscroll-contain rounded-lg border border-neutral-100 bg-neutral-50/60 px-2 pb-2 dark:border-neutral-900 dark:bg-neutral-900/40"
         >
           {months.map((m) => (
             <MonthGrid
@@ -1729,6 +1574,20 @@ function ScheduleCalendar({
           </div>
         </div>
       ) : null}
+
+      <div className="mt-1.5 flex justify-center">
+        <button
+          type="button"
+          onClick={() => setShowMonths((on) => !on)}
+          aria-expanded={showMonths}
+          className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[12px] font-medium text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-700 dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-neutral-200"
+        >
+          {showMonths ? "Fewer dates" : "More dates"}
+          <ChevronDownIcon
+            className={`h-3 w-3 ${showMonths ? "rotate-180" : ""}`}
+          />
+        </button>
+      </div>
     </div>
   );
 }
@@ -1818,14 +1677,15 @@ function SubtasksSection({
   parentTask,
   tasksApi,
   onOpenSubtask,
+  ref,
 }: {
   parentTask: Task;
   tasksApi: TasksApi;
   /** Drill the modal into a subtask's own editor. */
   onOpenSubtask: (task: Task) => void;
+  ref: React.Ref<TaskSectionHandle>;
 }) {
   const [subtasks, setSubtasks] = useState<Task[]>([]);
-  const [loaded, setLoaded] = useState(false);
   const [draft, setDraft] = useState("");
   const [adding, setAdding] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -1836,13 +1696,24 @@ function SubtasksSection({
       const { data } = await tasksApi.listSubtasks(parentTask.id);
       if (!cancelled) {
         setSubtasks(data);
-        setLoaded(true);
       }
     })();
     return () => {
       cancelled = true;
     };
   }, [parentTask.id, tasksApi]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      add: () => {
+        setAdding(true);
+        // Already open: the effect below only runs when that changes.
+        inputRef.current?.focus();
+      },
+    }),
+    []
+  );
 
   useEffect(() => {
     if (adding) inputRef.current?.focus();
@@ -1879,21 +1750,13 @@ function SubtasksSection({
     if (!error) setSubtasks((prev) => prev.filter((s) => s.id !== id));
   };
 
-  if (!canAdd && subtasks.length === 0 && loaded) return null;
+  // Most tasks have none, so an empty list takes no room. The editor's footer
+  // holds the button that starts one.
+  if (subtasks.length === 0 && !adding) return null;
 
   return (
-    <div>
-      <div className="mb-2 flex items-baseline gap-2.5">
-        <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">
-          Subtasks
-        </span>
-        {subtasks.length > 0 ? (
-          <span className="text-[11px] font-medium text-neutral-500">
-            {subtasks.filter((s) => s.status === "done").length}/{subtasks.length}
-          </span>
-        ) : null}
-      </div>
-      <div className="rounded-lg border border-neutral-100 bg-neutral-50/60 px-1.5 py-1.5 dark:border-neutral-900 dark:bg-neutral-900/40">
+    <div role="group" aria-label="Subtasks">
+      <div className="rounded-lg border border-neutral-200/80 px-1.5 py-1 dark:border-neutral-800">
         {subtasks.map((st) => (
           <SubtaskRow
             key={st.id}
@@ -1955,8 +1818,8 @@ function SubtasksSection({
  *
  * A `<textarea>` can only ever hold dead text, so notes — the field a URL is
  * most likely to be pasted into — swap between a linkified read view and the
- * editor: click the notes to edit, blur to go back to links. Empty notes go
- * straight to the textarea so the "add notes" affordance still takes one click.
+ * editor: click the notes to edit, blur to go back to links. Empty notes draw
+ * nothing until the footer's Note button opens the textarea.
  */
 // How close to the notes ceiling the character counter starts showing. 2,000
 // chars of warning is a few paragraphs — enough to wrap up a thought rather
@@ -1967,13 +1830,16 @@ function NotesField({
   value,
   onChange,
   error,
+  ref,
 }: {
   value: string | null;
   onChange: (next: string | null) => void;
   /** Why the last save refused these notes, if it did. */
   error?: string;
+  ref: React.Ref<TaskSectionHandle>;
 }) {
   const [editing, setEditing] = useState(false);
+  useImperativeHandle(ref, () => ({ add: () => setEditing(true) }), []);
   const text = value ?? "";
   const remaining = TASK_DESCRIPTION_MAX_LENGTH - text.length;
 
@@ -1996,10 +1862,14 @@ function NotesField({
     </div>
   ) : null;
 
+  // Nothing written and nobody writing. The footer's Note button opens it.
+  if (!editing && text.length === 0 && !error) return null;
+
   if (editing || text.length === 0) {
     return (
-      <>
+      <div>
         <textarea
+          aria-label="Notes"
           value={text}
           autoFocus={editing}
           // The cap is why this is here: without it the browser happily accepts
@@ -2010,7 +1880,7 @@ function NotesField({
           maxLength={TASK_DESCRIPTION_MAX_LENGTH}
           onChange={(e) => onChange(e.target.value || null)}
           onBlur={() => setEditing(false)}
-          placeholder="Tap to add notes…"
+          placeholder="Write a note…"
           className={`${box} block outline-none transition-colors focus:border-indigo-300 focus:bg-white dark:focus:border-indigo-700 dark:focus:bg-neutral-950`}
         />
         {/* Silent until the limit is actually in sight — a counter on an empty
@@ -2035,12 +1905,12 @@ function NotesField({
           </div>
         ) : null}
         {errorLine}
-      </>
+      </div>
     );
   }
 
   return (
-    <>
+    <div>
       <div
         // Not a <button>: the read view contains anchors, and an <a> inside a
         // <button> is invalid. A click that lands on a link follows it (the
@@ -2061,7 +1931,7 @@ function NotesField({
         <LinkifiedText text={text} />
       </div>
       {errorLine}
-    </>
+    </div>
   );
 }
 
@@ -2166,10 +2036,10 @@ function DeadlineDateField({
         aria-haspopup="dialog"
         aria-expanded={open}
         title={value ? `Deadline ${formatDeadlineShort(value)}` : "Set deadline"}
-        className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors ${
+        className={`inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-medium transition-colors ${
           active
             ? "bg-amber-50 text-amber-700 ring-1 ring-amber-200 hover:bg-amber-100 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-900"
-            : "bg-neutral-50 text-neutral-500 hover:bg-white hover:ring-1 hover:ring-neutral-200 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800"
+            : "text-neutral-500 hover:bg-neutral-100 hover:text-neutral-700 dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-neutral-200"
         }`}
       >
         <CheckeredFlagIcon className="h-3.5 w-3.5" />
@@ -2180,10 +2050,12 @@ function DeadlineDateField({
         <span>{active ? `Deadline ${formatDeadlineShort(value!)}` : "Deadline"}</span>
       </button>
       {open ? (
-        <div
+        <PopoverPanel
+          floating
+          align="right"
           role="dialog"
           aria-label="Deadline"
-          className="dd-pop-in dd-pop-tr absolute right-0 top-full z-20 mt-2 w-60 rounded-lg border border-neutral-200 bg-white p-3 shadow-[0_12px_24px_rgba(17,24,39,0.10),0_2px_6px_rgba(17,24,39,0.05)] dark:border-neutral-800 dark:bg-neutral-950"
+          className="w-60 p-3"
         >
           <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-neutral-400">
             <CheckeredFlagIcon className="h-3 w-3" /> Deadline
@@ -2248,7 +2120,7 @@ function DeadlineDateField({
               × Clear
             </button>
           ) : null}
-        </div>
+        </PopoverPanel>
       ) : null}
     </div>
   );
@@ -2342,10 +2214,10 @@ function RepeatField({
         aria-expanded={open}
         aria-label={active ? `Repeats: ${label}` : "Repeat"}
         title={active ? `Repeats ${label.toLowerCase()}` : "Make this task repeat"}
-        className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors ${
+        className={`inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-medium transition-colors ${
           active
             ? "bg-[rgb(var(--dd-accent)/0.1)] text-[rgb(var(--dd-accent-ink))] ring-1 ring-[rgb(var(--dd-accent)/0.25)] hover:bg-[rgb(var(--dd-accent)/0.18)] dark:bg-[rgb(var(--dd-accent)/0.22)] dark:text-[rgb(var(--dd-accent-ink-dark))]"
-            : "bg-neutral-50 text-neutral-500 hover:bg-white hover:ring-1 hover:ring-neutral-200 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800"
+            : "text-neutral-500 hover:bg-neutral-100 hover:text-neutral-700 dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-neutral-200"
         }`}
       >
         <RepeatIcon className="h-3.5 w-3.5" />
@@ -2357,6 +2229,7 @@ function RepeatField({
           onClose={close}
           ariaLabel="Repeat options"
           align="right"
+          floating
         />
       ) : null}
     </div>
@@ -2410,9 +2283,12 @@ function nearestHourSlot(now: Date): string {
 export function ScheduledTimeField({
   value,
   onChange,
+  floating = false,
 }: {
   value: string | null;
   onChange: (v: string | null) => void;
+  /** Set by the editor. The task row uses this inside a popover of its own. */
+  floating?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [showSpecific, setShowSpecific] = useState(false);
@@ -2456,20 +2332,21 @@ export function ScheduledTimeField({
         aria-haspopup="dialog"
         aria-expanded={open}
         title={value ? `At ${formatTimeOfDay(value)}` : "Set a time"}
-        className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors ${
+        className={`inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-medium transition-colors ${
           active
             ? "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300 dark:ring-indigo-900"
-            : "bg-neutral-50 text-neutral-500 hover:bg-white hover:ring-1 hover:ring-neutral-200 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800"
+            : "text-neutral-500 hover:bg-neutral-100 hover:text-neutral-700 dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-neutral-200"
         }`}
       >
         <ClockIcon className="h-3.5 w-3.5" />
         <span>{active ? formatTimeOfDay(value!) : "Add time"}</span>
       </button>
       {open ? (
-        <div
+        <PopoverPanel
+          floating={floating}
           role="dialog"
           aria-label="Do time"
-          className="dd-pop-in absolute left-0 top-full z-20 mt-2 w-44 rounded-lg border border-neutral-200 bg-white p-2 shadow-[0_12px_24px_rgba(17,24,39,0.10),0_2px_6px_rgba(17,24,39,0.05)] dark:border-neutral-800 dark:bg-neutral-950"
+          className="w-44 p-2"
         >
           <div className="mb-1.5 flex items-center gap-1.5 px-1 text-[10px] font-bold uppercase tracking-wider text-neutral-400">
             <ClockIcon className="h-3 w-3" /> Time
@@ -2537,7 +2414,7 @@ export function ScheduledTimeField({
               × Clear
             </button>
           ) : null}
-        </div>
+        </PopoverPanel>
       ) : null}
     </div>
   );
@@ -2594,7 +2471,7 @@ function SlashCommandInput({
   };
 
   return (
-    <div className="rounded-xl border border-neutral-200 bg-white px-3 py-2.5 transition focus-within:border-indigo-400 focus-within:shadow-[0_0_0_2px_rgba(99,102,241,0.18)] dark:border-neutral-800 dark:bg-neutral-950 dark:focus-within:border-indigo-500">
+    <div>
       {/* Title and the add-tag affordance share one row. The add-tag control
           sits inline at the end of the title row, so a task with no tags no
           longer renders an almost-empty second row under the input. */}
@@ -2610,7 +2487,7 @@ function SlashCommandInput({
           }}
           autoFocus={autoFocus}
           placeholder="Task title or /command…"
-          className="min-w-0 flex-1 bg-transparent text-[15px] font-medium text-neutral-900 outline-none placeholder:text-neutral-400 dark:text-neutral-100"
+          className="min-w-0 flex-1 bg-transparent text-[17px] font-semibold leading-[26px] text-neutral-900 outline-none placeholder:text-neutral-400 dark:text-neutral-100"
         />
         {addingTag ? (
           <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
@@ -2646,7 +2523,7 @@ function SlashCommandInput({
           <button
             type="button"
             onClick={() => setAddingTag(true)}
-            className="inline-flex shrink-0 items-center rounded border border-dashed border-neutral-300 px-1.5 py-0.5 text-[11px] font-semibold text-neutral-400 transition-colors hover:border-indigo-300 hover:text-indigo-500 dark:border-neutral-700 dark:hover:border-indigo-700"
+            className="inline-flex shrink-0 items-center rounded border border-dashed border-neutral-300 px-1.5 py-0.5 text-[11px] font-semibold text-neutral-500 transition-colors hover:border-indigo-300 hover:text-indigo-500 dark:border-neutral-700 dark:text-neutral-400 dark:hover:border-indigo-700"
           >
             + tag
           </button>
@@ -2836,6 +2713,15 @@ function TaskEditModalBody({
       editorOpen.current = false;
     };
   }, []);
+
+  // The footer's add buttons open these.
+  const subtasksRef = useRef<TaskSectionHandle | null>(null);
+  const notesRef = useRef<TaskSectionHandle | null>(null);
+  const attachmentsRef = useRef<AttachmentsHandle | null>(null);
+  const placesRef = useRef<TaskSectionHandle | null>(null);
+  // An empty attachments section draws nothing, which would leave nowhere to
+  // drop a file, so the whole card takes one.
+  const fileDrop = useFileDrop((files) => attachmentsRef.current?.addFiles(files));
 
   const [titleDraft, setTitleDraft] = useState(current.title);
   useEffect(() => {
@@ -3206,14 +3092,10 @@ function TaskEditModalBody({
         // urgent in Health exactly as it does in Home.
         style={accentVars(currentProject?.color ?? null)}
         onClick={(e) => e.stopPropagation()}
+        {...fileDrop.handlers}
       >
-        {/* Priority owns the modal's top edge, and the cover carries the
-            project and the estimate. Both sit outside the scroll region: they
-            are what the task *is*, so they shouldn't scroll away from it. */}
-        <PriorityStripe
-          value={current.priority}
-          onChange={(p) => setField("priority", p)}
-        />
+        {/* Outside the scroll region: the project, priority and size are what
+            the task is, so they stay while its details scroll. */}
         <TaskCover
           project={currentProject}
           projects={allProjects}
@@ -3224,80 +3106,35 @@ function TaskEditModalBody({
           onChangePriority={(p) => setField("priority", p)}
           estimateMinutes={current.duration_minutes}
           onChangeEstimate={(m) => setField("duration_minutes", m)}
-        />
-
-        {/* Top bar */}
-        <div className="flex items-center justify-between gap-3 border-b border-neutral-100 bg-white px-4 py-2.5 dark:border-neutral-900 dark:bg-neutral-950">
-          <div className="flex min-w-0 items-center gap-3">
-            {/* When the open task is a subtask, offer a way back up to its
-                parent — the modal drills in place, so this is the climb-out. */}
-            {current.parent_task_id ? (
-              <button
-                type="button"
-                onClick={() => {
-                  if (parentTask) onNavigateTask(parentTask);
-                }}
-                disabled={!parentTask}
-                title={
-                  parentTask
-                    ? `Back to “${parentTask.title}”`
-                    : "Back to parent task"
-                }
-                className="inline-flex min-w-0 items-center gap-1 rounded-md px-1.5 py-1 text-[12px] font-medium text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-indigo-600 disabled:cursor-default disabled:opacity-60 dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-indigo-400"
-              >
-                <span aria-hidden className="shrink-0">
-                  ←
-                </span>
-                <span className="truncate">
-                  {parentTask ? parentTask.title : "Parent task"}
-                </span>
-              </button>
-            ) : null}
-            <SaveStatusDot status={saveStatus} error={lastError} />
-          </div>
-          <div className="flex shrink-0 items-center gap-3.5">
-            {/* Always rendered so the top bar height is stable; toggled via
-              opacity + pointer-events so the layout below it doesn't shift
-              when the user starts editing. */}
-            <button
-              type="button"
-              onClick={undoAll}
-              tabIndex={hasChanges ? 0 : -1}
-              aria-hidden={!hasChanges}
-              className={`inline-flex items-center gap-1.5 rounded-md border border-neutral-200 px-2.5 py-1 text-[11px] font-semibold text-neutral-500 transition-opacity hover:border-neutral-300 hover:bg-neutral-50 hover:text-neutral-700 dark:border-neutral-800 dark:text-neutral-400 dark:hover:bg-neutral-900 ${
-                hasChanges ? "opacity-100" : "opacity-0 pointer-events-none"
-              }`}
+        >
+          {/* The task on screen has an address (`?task=<id>` while the editor
+              is open); this hands out the canonical /task/<id> form of it. */}
+          <button
+            type="button"
+            onClick={copyLink}
+            aria-label="Copy link to task"
+            title="Copy link to task (⇧⌘C)"
+            className={COVER_ICON_BUTTON}
+          >
+            <svg
+              aria-hidden
+              className="h-4 w-4"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2}
+              strokeLinecap="round"
             >
-              <span>↶</span>Undo all changes
-            </button>
-            {/* The task on screen has an address (`?task=<id>` while the editor
-                is open); this hands out the canonical /task/<id> form of it. */}
-            <button
-              type="button"
-              onClick={copyLink}
-              aria-label="Copy link to task"
-              title="Copy link to task (⇧⌘C)"
-              className="inline-flex h-6 w-6 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-700 dark:hover:bg-neutral-900"
-            >
-              <svg
-                aria-hidden
-                className="h-3.5 w-3.5"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2}
-                strokeLinecap="round"
-              >
-                <path d="M10 14a3.5 3.5 0 005 0l3-3a3.5 3.5 0 00-5-5l-1 1M14 10a3.5 3.5 0 00-5 0l-3 3a3.5 3.5 0 005 5l1-1" />
-              </svg>
-            </button>
-            <TaskMenu
-              open={menuOpen}
-              onOpenChange={setMenuOpen}
-              onDelete={() => setConfirmingDelete(true)}
-            />
-          </div>
-        </div>
+              <path d="M10 14a3.5 3.5 0 005 0l3-3a3.5 3.5 0 00-5-5l-1 1M14 10a3.5 3.5 0 00-5 0l-3 3a3.5 3.5 0 005 5l1-1" />
+            </svg>
+          </button>
+          <TaskMenu
+            open={menuOpen}
+            onOpenChange={setMenuOpen}
+            onDelete={() => setConfirmingDelete(true)}
+          />
+          <CloseButton onClick={handleClose} />
+        </TaskCover>
 
         {/* Outside the scroll region below, so a failure can't be scrolled out
             of sight while the user carries on editing. */}
@@ -3308,35 +3145,53 @@ function TaskEditModalBody({
         {/* Scrollable region — keeps the modal within the viewport on short
             screens (phones) instead of overflowing off the bottom. */}
         <div className="min-h-0 flex-1 dd-scroll overflow-y-auto">
-        {/* Input — the completion circle sits to the left of the title, the
-            same arrangement as a task row in the list. The wrapper pins it to
-            the title's line so it doesn't drift when tags wrap the input to a
-            second row. */}
-        <div className="flex items-start gap-3 border-b border-neutral-100 bg-neutral-50 px-4 py-3 dark:border-neutral-900 dark:bg-neutral-900/50">
-          {/* pt matches the input card's own top inset (1px border + py-2.5),
-              so the circle lands on the title's line and stays there when the
-              chip row appears underneath. */}
-          <div className="shrink-0 pt-[11px]">
-            <CompleteToggle
-              status={current.status}
-              onChange={(s) => setField("status", s)}
-            />
-          </div>
-          <div className="min-w-0 flex-1">
-            <SlashCommandInput
-              value={titleDraft}
-              onChange={handleTitleChange}
-              onCommit={handleTitleCommit}
-              parsedTokens={tokens}
-              onRemoveTag={handleRemoveTag}
-              onAddTag={handleAddTag}
-              autoFocus
-              selectOnFocus={draft}
-            />
-          </div>
-          {/* Same top inset as the circle opposite, so both land on the
-              title's line and stay there when the tag row wraps under it. */}
-          <div className="shrink-0 pt-[7px]">
+        {/* The title, with the completion circle on its left as in a task row.
+            `items-start` keeps the circle and the status on the title's line
+            when tags add a row under it. */}
+        <div className="border-b border-neutral-100 px-5 py-3 dark:border-neutral-900">
+          {/* A subtask offers a way back up. The modal drills in place, so
+              this is the only way out of it short of closing. */}
+          {current.parent_task_id ? (
+            <button
+              type="button"
+              onClick={() => {
+                if (parentTask) onNavigateTask(parentTask);
+              }}
+              disabled={!parentTask}
+              title={
+                parentTask
+                  ? `Back to “${parentTask.title}”`
+                  : "Back to parent task"
+              }
+              className="-ml-1.5 mb-1 inline-flex max-w-full items-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] font-medium text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-indigo-600 disabled:cursor-default disabled:opacity-60 dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-indigo-400"
+            >
+              <span aria-hidden className="shrink-0">
+                ←
+              </span>
+              <span className="truncate">
+                {parentTask ? parentTask.title : "Parent task"}
+              </span>
+            </button>
+          ) : null}
+          <div className="flex items-start gap-3">
+            <div className="shrink-0 pt-[3px]">
+              <CompleteToggle
+                status={current.status}
+                onChange={(s) => setField("status", s)}
+              />
+            </div>
+            <div className="min-w-0 flex-1">
+              <SlashCommandInput
+                value={titleDraft}
+                onChange={handleTitleChange}
+                onCommit={handleTitleCommit}
+                parsedTokens={tokens}
+                onRemoveTag={handleRemoveTag}
+                onAddTag={handleAddTag}
+                autoFocus
+                selectOnFocus={draft}
+              />
+            </div>
             <StatusField
               value={current.status}
               onChange={(s) => setField("status", s)}
@@ -3344,14 +3199,14 @@ function TaskEditModalBody({
           </div>
         </div>
 
-        {/* Body */}
-        <div className="flex flex-col gap-5 px-5 py-4">
-          {/* DATE calendar. Relative reading first and large: on a personal
-              list "tomorrow" is the answer and "Tuesday, August 5th" is the
-              receipt, so the receipt is the one set small. */}
+        {/* Body. Sections with nothing in them draw nothing, so the gap below
+            only separates the ones that are there. */}
+        <div className="flex flex-col gap-3 px-5 pb-3 pt-3">
           <div>
-            <div className="mb-2.5 flex items-baseline gap-2.5">
-              <span className="text-[22px] font-bold leading-none tracking-tight text-[rgb(var(--dd-accent-ink))] dark:text-[rgb(var(--dd-accent-ink-dark))]">
+            {/* The relative reading is first and large: "Tomorrow" is the
+                answer, and the full date beside it confirms it. */}
+            <div className="mb-2 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+              <span className="text-[20px] font-bold leading-none tracking-tight text-[rgb(var(--dd-accent-ink))] dark:text-[rgb(var(--dd-accent-ink-dark))]">
                 {current.scheduled_date
                   ? capitalizeFirst(formatRelativeDay(current.scheduled_date))
                   : "Not scheduled"}
@@ -3361,67 +3216,105 @@ function TaskEditModalBody({
                   {formatFullDate(current.scheduled_date)}
                 </span>
               ) : null}
-              {current.scheduled_date && current.scheduled_time ? (
-                <span className="rounded-md bg-[rgb(var(--dd-accent)/0.12)] px-1.5 py-0.5 text-[12px] font-semibold text-[rgb(var(--dd-accent-ink))] dark:bg-[rgb(var(--dd-accent)/0.24)] dark:text-[rgb(var(--dd-accent-ink-dark))]">
-                  {formatTimeOfDay(current.scheduled_time)}
-                </span>
-              ) : null}
+              {/* Pulled right so the word "Deadline" ends where the grid does.
+                  Once set it has an outline, and that has to end there. */}
+              <div
+                className={`ml-auto flex flex-wrap items-center gap-0.5 ${
+                  current.deadline_date ? "" : "-mr-2.5"
+                }`}
+              >
+                {/* A time needs a day to belong to, so it appears with one. */}
+                {current.scheduled_date ? (
+                  <ScheduledTimeField
+                    value={current.scheduled_time}
+                    onChange={(v) => setField("scheduled_time", v)}
+                    floating
+                  />
+                ) : null}
+                <RepeatField
+                  value={current.recurrence_rule}
+                  onChange={(rule) => setField("recurrence_rule", rule)}
+                />
+                <DeadlineDateField
+                  value={current.deadline_date}
+                  scheduledDate={current.scheduled_date}
+                  onChange={(v) => setField("deadline_date", v)}
+                />
+              </div>
             </div>
             <ScheduleCalendar
               scheduledDate={current.scheduled_date}
-              scheduledTime={current.scheduled_time}
-              deadlineDate={current.deadline_date}
               busyness={busyness}
               onPickDate={onPickDate}
-              onChangeScheduledTime={(v) => setField("scheduled_time", v)}
-              onChangeDeadlineDate={(v) => setField("deadline_date", v)}
-              recurrenceRule={current.recurrence_rule}
-              onChangeRecurrenceRule={(rule) =>
-                setField("recurrence_rule", rule)
-              }
             />
           </div>
 
-          {/* Subtasks */}
           <SubtasksSection
+            ref={subtasksRef}
             parentTask={current}
             tasksApi={tasksApi}
             onOpenSubtask={onNavigateTask}
           />
+          <NotesField
+            ref={notesRef}
+            value={current.description}
+            onChange={(v) => setField("description", v)}
+            error={fieldErrors.description}
+          />
+          <AttachmentsSection
+            ref={attachmentsRef}
+            taskId={current.id}
+            api={attachmentsApi}
+            hideWhenEmpty
+            dropActive={fileDrop.active}
+          />
+          <LocationSection
+            ref={placesRef}
+            taskId={current.id}
+            api={locationsApi}
+            hideWhenEmpty
+          />
+        </div>
+        </div>
 
-          {/* Notes */}
-          <div>
-            <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-neutral-400">
-              Notes
-            </div>
-            <NotesField
-              value={current.description}
-              onChange={(v) => setField("description", v)}
-              error={fieldErrors.description}
+        {/* What can be added, and whether it is saved. */}
+        <div className="flex shrink-0 items-center gap-0.5 border-t border-neutral-100 px-2.5 py-2 dark:border-neutral-900">
+          {/* The database allows two levels, so a sub-subtask has none. */}
+          {current.depth < 2 ? (
+            <AddButton
+              label="Subtask"
+              icon="M4 6h16M9 12h11M9 18h11M4 12v6"
+              onClick={() => subtasksRef.current?.add()}
             />
+          ) : null}
+          <AddButton
+            label="Note"
+            icon="M5 4h14v16H5zM9 9h6M9 13h6"
+            onClick={() => notesRef.current?.add()}
+          />
+          <AddButton
+            label="File"
+            icon="M20 11l-8.5 8.5a5 5 0 01-7-7L13 4a3.3 3.3 0 015 5l-8.5 8.5a1.7 1.7 0 01-2.4-2.4L15 7"
+            onClick={() => attachmentsRef.current?.add()}
+          />
+          <AddButton
+            label="Place"
+            icon="M12 21s7-6.2 7-11a7 7 0 10-14 0c0 4.8 7 11 7 11zM12 12.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z"
+            onClick={() => placesRef.current?.add()}
+          />
+          <div className="ml-auto flex shrink-0 items-center gap-2 pr-2">
+            {hasChanges ? (
+              <button
+                type="button"
+                onClick={undoAll}
+                title="Undo every change since this task was opened"
+                className="rounded-md px-2 py-1 text-[12px] font-medium text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-700 dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-neutral-200"
+              >
+                Undo all
+              </button>
+            ) : null}
+            <SaveStatusDot status={saveStatus} error={lastError} />
           </div>
-
-          {/* Attachments */}
-          <AttachmentsSection taskId={current.id} api={attachmentsApi} />
-
-          {/* Places — last, like the mobile editor's folded row: most tasks
-              have none, and the ones that do are answering "where", which
-              only matters once the what and the when are settled. */}
-          <LocationSection taskId={current.id} api={locationsApi} />
-        </div>
-        </div>
-
-        {/* Footer */}
-        <div className="flex items-center justify-between border-t border-neutral-100 bg-neutral-50 px-4 py-3 dark:border-neutral-900 dark:bg-neutral-900/50">
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-1.5 text-[11px] text-neutral-400">
-              <Kbd>1</Kbd>-<Kbd>4</Kbd>
-              <span className="mx-1">priority</span>
-              <Kbd>Esc</Kbd>
-              <span className="mx-1">close</span>
-            </div>
-          </div>
-          <CloseButton onClick={handleClose} />
         </div>
       </div>
     </div>
@@ -3595,10 +3488,38 @@ function ConfirmDeleteDialog({
   );
 }
 
-function Kbd({ children }: { children: React.ReactNode }) {
+/** One of the footer's "add" buttons. The icon stands alone on a phone. */
+function AddButton({
+  label,
+  icon,
+  onClick,
+}: {
+  label: string;
+  /** Path data for a 24px stroked icon. */
+  icon: string;
+  onClick: () => void;
+}) {
   return (
-    <span className="inline-flex rounded border border-neutral-200 bg-white px-1.5 py-[1px] text-[10px] font-mono text-neutral-600 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-400">
-      {children}
-    </span>
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={`Add ${label.toLowerCase()}`}
+      title={`Add ${label.toLowerCase()}`}
+      className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-700 dark:text-neutral-400 dark:hover:bg-neutral-900 dark:hover:text-neutral-200"
+    >
+      <svg
+        aria-hidden
+        className="h-4 w-4 sm:h-3.5 sm:w-3.5"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d={icon} />
+      </svg>
+      <span className="hidden sm:inline">{label}</span>
+    </button>
   );
 }
