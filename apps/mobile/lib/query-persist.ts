@@ -219,10 +219,10 @@ async function onSessionChanged(userId: string | null): Promise<void> {
 /**
  * Pause every query while the token is expired and not refreshed yet.
  *
- * A request sent now would wait in line for the refresh: auth-js runs session
- * reads one at a time, and offline each one takes up to 25 seconds to give up.
- * Paused, a list shows its saved rows and no progress bar. When the refresh
- * succeeds TanStack runs the paused queries and refetches the stale ones.
+ * A request sent now would wait for the refresh, or fail with it. Paused, a
+ * list shows its saved rows and no progress bar, and stays in the snapshot: a
+ * query whose last fetch failed is not saved. When the refresh succeeds
+ * TanStack runs the paused queries and refetches the stale ones.
  */
 function pauseQueriesWithoutToken(account: Account): void {
   onlineManager.setOnline(!isWaitingForToken(account));

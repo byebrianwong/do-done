@@ -1,15 +1,24 @@
 /**
- * Stops a request from going out as nobody while someone is signed in.
+ * What a request does while the access token is expired and not refreshed.
  *
- * supabase-js sends the project's public key in place of an access token it
- * does not have. The database then sees an anonymous visitor. A read comes
- * back as an empty list with no error, which would replace the saved tasks
- * with nothing. A write answers "no such row", which reads as a refusal.
+ * supabase-js handles that badly in two ways, and this file covers both:
  *
- * That happens when the token has expired, the refresh failed, and the network
- * came back just before the request went out. Failing the request instead makes
- * it an ordinary network error, which every caller already handles.
+ * - **It waits.** Every request asks auth-js for a token first. auth-js answers
+ *   one caller at a time, and offline each answer takes up to 25 seconds of
+ *   failed refreshing. Adding one task is several requests, so quick-add spun
+ *   for minutes. `failFastGetSession` answers "no token" at once, from the
+ *   first refresh that fails until one succeeds. auth-js's own timer keeps
+ *   refreshing meanwhile.
+ * - **It sends the request anyway, as an anonymous visitor**, with the project's
+ *   public key in place of the token. A read then comes back as an empty list
+ *   with no error, which would replace the saved tasks with nothing. A write
+ *   answers "no such row", which reads as a refusal. `guardedFetch` answers such
+ *   a request itself, the way the server answers an expired token.
  */
+function urlOf(input: RequestInfo | URL): string {
+  if (typeof input === 'string') return input;
+  return input instanceof URL ? input.href : input.url;
+}
 
 export function isAnonymousDataRequest(
   url: string,
@@ -20,20 +29,55 @@ export function isAnonymousDataRequest(
   return /\/(rest|storage)\/v1\//.test(url) && authorization === `Bearer ${publicKey}`;
 }
 
-function urlOf(input: RequestInfo | URL): string {
-  if (typeof input === 'string') return input;
-  return input instanceof URL ? input.href : input.url;
+export function isTokenRefresh(url: string): boolean {
+  return /\/auth\/v1\/token\?.*grant_type=refresh_token/.test(url);
 }
 
-export function refuseAnonymousRequests(
+/**
+ * PostgREST's answer to an expired token. An answer rather than a thrown
+ * error, because postgrest-js retries a failed read three times, over seven
+ * seconds. The code says the token is the problem, not the write.
+ */
+function expiredTokenResponse(): Response {
+  return new Response(JSON.stringify({ code: 'PGRST301', message: 'JWT expired' }), {
+    status: 401,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+export function guardedFetch(
   baseFetch: typeof fetch,
-  { publicKey, isSignedIn }: { publicKey: string; isSignedIn: () => boolean }
+  options: {
+    publicKey: string;
+    isSignedIn: () => boolean;
+    /** A token refresh got no answer from the server. */
+    onRefreshUnreachable: () => void;
+  }
 ): typeof fetch {
-  return (input, init) => {
+  return async (input, init) => {
+    const url = urlOf(input);
     const authorization = new Headers(init?.headers).get('Authorization');
-    if (isSignedIn() && isAnonymousDataRequest(urlOf(input), authorization, publicKey)) {
-      return Promise.reject(new TypeError('Network request failed: sign-in not refreshed yet'));
+    if (
+      options.isSignedIn() &&
+      isAnonymousDataRequest(url, authorization, options.publicKey)
+    ) {
+      return expiredTokenResponse();
     }
-    return baseFetch(input, init);
+    if (!isTokenRefresh(url)) return baseFetch(input, init);
+    try {
+      return await baseFetch(input, init);
+    } catch (error) {
+      options.onRefreshUnreachable();
+      throw error;
+    }
   };
+}
+
+/** auth-js's `getSession`, except that it does not wait while offline. */
+export function failFastGetSession<T>(
+  getSession: () => Promise<T>,
+  isOffline: () => boolean
+): () => Promise<T | { data: { session: null }; error: null }> {
+  return async () =>
+    isOffline() ? { data: { session: null }, error: null } : getSession();
 }

@@ -3,6 +3,7 @@ import { createClient, type Session } from '@supabase/supabase-js';
 import {
   LOADING_ACCOUNT,
   accountAfterEvent,
+  accountAfterUnreachableRefresh,
   accountFromStorage,
   authStorageKey,
   isWaitingForToken,
@@ -87,6 +88,13 @@ describe('accountAfterEvent', () => {
   it('is signed out when auth-js has no session and neither do we', () => {
     expect(accountAfterEvent(SIGNED_OUT, 'INITIAL_SESSION', null)).toEqual(SIGNED_OUT);
     expect(accountAfterEvent(LOADING_ACCOUNT, 'INITIAL_SESSION', null)).toEqual(SIGNED_OUT);
+  });
+
+  it('is offline from the first refresh that gets no answer', () => {
+    expect(accountAfterUnreachableRefresh(refreshing)).toEqual(offline);
+    for (const account of [LOADING_ACCOUNT, SIGNED_OUT, offline, live]) {
+      expect(accountAfterUnreachableRefresh(account)).toBe(account);
+    }
   });
 
   it('waits for a token only in the two expired states', () => {

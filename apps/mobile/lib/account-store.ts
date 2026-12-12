@@ -4,8 +4,7 @@
  *
  * Read this, not `supabase.auth.getSession()`, to ask *who* is signed in.
  * `getSession()` answers null when the token has expired and the phone is
- * offline, and takes up to 25 seconds to say so. Call `getSession()` only for
- * a token to send.
+ * offline. Call it only for a token to send.
  *
  * A module store rather than React state, because the query persister, the
  * widgets and the watch sync need it outside the React tree.
@@ -15,6 +14,7 @@ import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
 import {
   LOADING_ACCOUNT,
   accountAfterEvent,
+  accountAfterUnreachableRefresh,
   accountFromStorage,
   type Account,
 } from './account';
@@ -74,6 +74,11 @@ export function createAccountStore() {
       source.onAuthEvent((event, session) => {
         void stored.then(() => publish(accountAfterEvent(current, event, session)));
       });
+    },
+
+    /** A token refresh got no answer. Called by `signed-in-fetch.ts`. */
+    refreshUnreachable(): void {
+      publish(accountAfterUnreachableRefresh(current));
     },
 
     /** Sign out here and now, ahead of auth-js. See `sign-out.ts`. */

@@ -1916,7 +1916,7 @@ and delete the saved lists. Now it opens on them.
 | The rules: what each auth event means for who is signed in | `lib/account.ts` (pure) |
 | The live value, `ready()` and `useAccount()` | `lib/account-store.ts` |
 | Signing out, with or without a network | `lib/sign-out.ts` |
-| Refusing a request that has no token | `lib/signed-in-fetch.ts` |
+| What a request does without a token | `lib/signed-in-fetch.ts` |
 
 - **The stored session is what tells the two nulls apart.** auth-js deletes it on
   a sign-out or a refused refresh token, and sends `SIGNED_OUT`. It keeps it when
@@ -1928,16 +1928,21 @@ and delete the saved lists. Now it opens on them.
   out, so effects that clear something test that. `live` says the token is good, so
   effects that read or write the server wait for it, and run when it arrives.
 - **Queries are paused until the token is refreshed** (`onlineManager`, set in
-  `query-persist.ts`). auth-js handles session reads one at a time, and offline each
-  takes up to 25 seconds to fail, so a screen of queries would wait for minutes.
-  Paused, a list shows its saved rows and no progress bar. A list with nothing saved
-  shows its error and retry once auth-js has given up (`isStuck` in
-  `list-load-state.ts`), about 50 seconds in, and a skeleton until then.
+  `query-persist.ts`). Paused, a list shows its saved rows and no progress bar. A
+  list with nothing saved shows its error and retry (`isStuck` in
+  `list-load-state.ts`).
+- **Other requests fail at once while the token cannot be refreshed.** supabase-js
+  asks auth-js for a token before each one, and auth-js answers one caller at a time
+  after up to 25 seconds of retrying. Adding one task is several requests, so
+  quick-add spun for over two minutes. `failFastGetSession` answers "no token"
+  from the first refresh that gets no answer until one succeeds. auth-js goes on
+  refreshing on its own timer, so after the network is back it can take up to about
+  30 seconds before requests go out again.
 - **No data request goes out as an anonymous visitor while someone is signed in.**
   With no token supabase-js sends the public key instead. The database then answers
   a read with an empty list and no error, which would replace the saved rows, and a
-  write with "no such row". `refuseAnonymousRequests` turns both into a network
-  error.
+  write with "no such row". `guardedFetch` answers such a request itself with the
+  database's own expired-token error, PGRST301.
 - **Signing out works offline.** auth-js tells the server first and keeps the
   session when that fails. `signOut()` deletes it anyway. The refresh token stays
   valid on the server, but this phone no longer has it.

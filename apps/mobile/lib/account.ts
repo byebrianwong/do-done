@@ -108,6 +108,15 @@ export function accountAfterEvent(
   if (event === 'SIGNED_OUT' || !account.session) return SIGNED_OUT;
   // INITIAL_SESSION with no session, while we hold one: auth-js could not
   // refresh the token. If the server had refused it, SIGNED_OUT came first.
+  return accountAfterUnreachableRefresh(account);
+}
+
+/**
+ * The account after a refresh request got no answer. This is the first sign
+ * of an offline start; auth-js itself goes on retrying for most of a minute
+ * before it says anything. A token that is still good is not affected.
+ */
+export function accountAfterUnreachableRefresh(account: Account): Account {
   return account.status === 'refreshing'
     ? { status: 'offline', session: account.session }
     : account;

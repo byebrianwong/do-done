@@ -17,7 +17,7 @@ import {
 import { fetchWithTimeout } from "./fetch-timeout";
 import { authStorageKey } from "./account";
 import { accountStore } from "./account-store";
-import { refuseAnonymousRequests } from "./signed-in-fetch";
+import { failFastGetSession, guardedFetch } from "./signed-in-fetch";
 
 const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL!;
 const SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY!;
@@ -52,12 +52,20 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   // A stuck request must fail rather than wait forever. See fetch-timeout.ts.
   // And none may go out as an anonymous visitor. See signed-in-fetch.ts.
   global: {
-    fetch: refuseAnonymousRequests(fetchWithTimeout(fetch), {
+    fetch: guardedFetch(fetchWithTimeout(fetch), {
       publicKey: SUPABASE_ANON_KEY,
       isSignedIn: () => accountStore.current().session !== null,
+      onRefreshUnreachable: accountStore.refreshUnreachable,
     }),
   },
 });
+
+// supabase-js asks this for a token before every request. auth-js itself does
+// not go through it, so it still refreshes on its own timer.
+supabase.auth.getSession = failFastGetSession(
+  supabase.auth.getSession.bind(supabase.auth),
+  () => accountStore.current().status === "offline"
+);
 
 // Who is signed in comes from the stored session, so it is known at launch
 // with no network, even when the token has expired. See account.ts.
