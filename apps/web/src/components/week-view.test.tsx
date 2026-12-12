@@ -2,19 +2,20 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { todayLocalISO } from "@do-done/shared";
 import { WeekView } from "./week-view";
-import { makeTask, SAMPLE_PROJECTS, getMonday } from "./__stories__/mocks";
+import { makeTask, SAMPLE_PROJECTS } from "./__stories__/mocks";
+import { startOfWeek } from "@/lib/week";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
 
-// WeekView takes weekStart as a local YYYY-MM-DD (the Monday of the week).
-const MONDAY = todayLocalISO(new Date(getMonday()));
+// WeekView takes weekStart as a local YYYY-MM-DD (the Sunday of the week).
+const SUNDAY = todayLocalISO(startOfWeek(new Date()));
 
 describe("WeekView — mobile calendar", () => {
   it("wraps the 7-day grid in a horizontal scroll container with a usable minimum width", () => {
     const { container } = render(
-      <WeekView weekStart={MONDAY} tasks={[]} projects={SAMPLE_PROJECTS} />
+      <WeekView weekStart={SUNDAY} tasks={[]} projects={SAMPLE_PROJECTS} />
     );
     // Rather than crushing 7 columns into a phone, the grid scrolls sideways.
     expect(container.innerHTML).toContain("overflow-x-auto");
@@ -27,11 +28,11 @@ describe("WeekView — mobile calendar", () => {
     // relative to the hour labels, or its 9 AM block renders at 1 PM.
     const { container } = render(
       <WeekView
-        weekStart={MONDAY}
+        weekStart={SUNDAY}
         tasks={[
-          makeTask({ title: "a", scheduled_date: MONDAY }),
-          makeTask({ title: "b", scheduled_date: MONDAY }),
-          makeTask({ title: "c", scheduled_date: MONDAY }),
+          makeTask({ title: "a", scheduled_date: SUNDAY }),
+          makeTask({ title: "b", scheduled_date: SUNDAY }),
+          makeTask({ title: "c", scheduled_date: SUNDAY }),
         ]}
         projects={SAMPLE_PROJECTS}
       />
@@ -68,17 +69,24 @@ describe("WeekView — mobile calendar", () => {
     }
   });
 
-  it("still renders all seven weekday columns (functionality preserved)", () => {
+  it("still renders all seven weekday columns, Sunday first", () => {
     render(
       <WeekView
-        weekStart={MONDAY}
-        tasks={[makeTask({ title: "Standup", scheduled_date: MONDAY })]}
+        weekStart={SUNDAY}
+        tasks={[makeTask({ title: "Standup", scheduled_date: SUNDAY })]}
         projects={SAMPLE_PROJECTS}
       />
     );
     // Day-of-week headers Sun–Sat are rendered for the week.
-    for (const day of ["Mon", "Tue", "Wed", "Thu", "Fri"]) {
-      expect(screen.getAllByText(day).length).toBeGreaterThan(0);
-    }
+    const headers = screen.getAllByText(/^(Sun|Mon|Tue|Wed|Thu|Fri|Sat)$/);
+    expect(headers.map((el) => el.textContent)).toEqual([
+      "Sun",
+      "Mon",
+      "Tue",
+      "Wed",
+      "Thu",
+      "Fri",
+      "Sat",
+    ]);
   });
 });

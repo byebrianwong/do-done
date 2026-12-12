@@ -1,5 +1,15 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
-import { AppState, PanResponder, StyleSheet, View, type AppStateStatus, type StyleProp, type ViewStyle } from 'react-native';
+import {
+  AppState,
+  PanResponder,
+  PixelRatio,
+  Pressable,
+  StyleSheet,
+  View,
+  type AppStateStatus,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 import type { GardenState } from '@do-done/shared';
 import * as THREE from 'three';
 import { createGardenView, type GardenView } from '@do-done/garden-3d';
@@ -26,26 +36,44 @@ export interface GardenSceneHandle {
  * With `interactive`, a horizontal drag turns the garden.
  *
  * Every draw goes through the pacer (`lib/garden-frames.ts`), which records a
- * frame only once the last one has been drawn. A new state or a drag changes
- * the scene at once and asks the pacer for a frame.
+ * frame only once the last one has been drawn. A new state, a drag or zen mode
+ * changes the scene at once and asks the pacer for a frame.
  */
 export const GardenScene = forwardRef<GardenSceneHandle, {
   state: GardenState;
   active: boolean;
   interactive?: boolean;
+  /**
+   * Called on a tap that isn't a drag. It lives here, inside the view that
+   * drags, because a Pressable around the scene would hold the touch and the
+   * scene would never be offered the drag.
+   */
+  onPress?: () => void;
+  /** Zen mode: fit the whole garden and drift slowly. See `setZen` in the renderer. */
+  zen?: boolean;
+  /**
+   * How much of the bottom of the scene something covers, in points. The
+   * garden is centred above it. The scene keeps its size either way, because
+   * the GL surface is measured once, when it is created.
+   */
+  bottomInset?: number;
   style?: StyleProp<ViewStyle>;
   /** Called once the first frame is on the surface, e.g. to take a snapshot. */
   onReady?: () => void;
-}>(function GardenScene({ state, active, interactive = false, style, onReady }, ref) {
+}>(function GardenScene({ state, active, interactive = false, onPress, zen = false, bottomInset = 0, style, onReady }, ref) {
   const GLView = loadGLView();
   const viewRef = useRef<GardenView | null>(null);
   const glRef = useRef<GLViewLike | null>(null);
   const stateRef = useRef(state);
   const activeRef = useRef(active);
+  const zenRef = useRef(zen);
+  const insetRef = useRef(bottomInset);
   const pacerRef = useRef<FramePacer | null>(null);
   const reduceMotion = useReduceMotion();
   stateRef.current = state;
   activeRef.current = active;
+  zenRef.current = zen;
+  insetRef.current = bottomInset;
 
   useImperativeHandle(ref, () => ({
     async snapshot() {
@@ -78,6 +106,8 @@ export const GardenScene = forwardRef<GardenSceneHandle, {
         autoDraw: false,
       });
       viewRef.current.resize(width, height);
+      viewRef.current.setBottomInset(PixelRatio.getPixelSizeForLayoutSize(insetRef.current));
+      if (zenRef.current) viewRef.current.setZen(true, false);
     } catch (e) {
       console.warn('Garden: the 3D view could not start', e instanceof Error ? e.message : String(e));
       viewRef.current = null;
@@ -136,6 +166,16 @@ export const GardenScene = forwardRef<GardenSceneHandle, {
     pacerRef.current?.invalidate();
   }, [state]);
 
+  useEffect(() => {
+    viewRef.current?.setBottomInset(PixelRatio.getPixelSizeForLayoutSize(bottomInset));
+    pacerRef.current?.invalidate();
+  }, [bottomInset]);
+
+  useEffect(() => {
+    viewRef.current?.setZen(zen, !reduceMotionNow());
+    pacerRef.current?.invalidate();
+  }, [zen]);
+
   useEffect(
     () => () => {
       pacerRef.current?.dispose();
@@ -165,6 +205,8 @@ export const GardenScene = forwardRef<GardenSceneHandle, {
   return (
     <View style={[styles.box, style]} {...(interactive ? pan.panHandlers : {})}>
       <GLView ref={glRef} style={StyleSheet.absoluteFill} onContextCreate={onContextCreate} />
+      {/* Hidden from screen readers: whoever passes onPress also draws a button for it. */}
+      {onPress ? <Pressable style={StyleSheet.absoluteFill} onPress={onPress} accessible={false} /> : null}
     </View>
   );
 });
