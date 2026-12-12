@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   buildGarden,
   gardenCaption,
@@ -11,6 +12,7 @@ import {
 import { getClientGarden } from "@/lib/supabase/garden-client";
 import { GARDEN_MAY_HAVE_GROWN_EVENT } from "@/lib/garden-events";
 import { GardenCanvas } from "./GardenCanvas";
+import { GardenZen } from "./GardenZen";
 
 type Load = { status: "loading" } | { status: "error" } | { status: "ready"; days: string[]; userId: string };
 
@@ -96,28 +98,29 @@ export function GardenPanelView({
   today?: string;
 }) {
   const [unsupported, setUnsupported] = useState(false);
+  const [zen, setZen] = useState(false);
+  const expandRef = useRef<HTMLButtonElement>(null);
+  const drawable = !!state && !unsupported;
+
+  const closeZen = () => {
+    setZen(false);
+    // The dialog hands focus back by itself, but only to what had it before.
+    // Safari doesn't focus a button on click, so name the button here. It runs
+    // after the commit, because the page is inert until the dialog has closed.
+    requestAnimationFrame(() => expandRef.current?.focus());
+  };
+
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center justify-between px-4 pb-2 pt-4">
-        <h2 className="text-[13px] font-semibold text-neutral-900 dark:text-neutral-100">Garden</h2>
-        {onHide ? (
-          <button
-            type="button"
-            onClick={onHide}
-            title="Hide the garden (P)"
-            aria-label="Hide the garden"
-            className="rounded-md p-1.5 text-neutral-500 hover:bg-neutral-100 hover:text-neutral-800 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
-          >
-            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-4 w-4" aria-hidden>
-              <path d="M8 5l5 5-5 5" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </button>
-        ) : null}
-      </div>
+      <GardenPanelHeader
+        expandRef={expandRef}
+        onExpand={drawable ? () => setZen(true) : undefined}
+        onHide={onHide}
+      />
 
       <div className="relative mx-3 h-[380px] shrink-0 overflow-hidden rounded-xl border border-neutral-200 dark:border-neutral-800">
-        {state && !unsupported ? (
-          <GardenCanvas state={state} className="absolute inset-0" onUnsupported={() => setUnsupported(true)} />
+        {drawable ? (
+          <MovableGarden state={state} zen={zen} today={today} onCloseZen={closeZen} onUnsupported={() => setUnsupported(true)} />
         ) : (
           <div className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-neutral-500" style={{ background: "#e8efe2" }}>
             {failed
@@ -133,6 +136,96 @@ export function GardenPanelView({
         {state ? <GardenCaption state={state} today={today} /> : failed ? null : <div className="h-10" />}
       </div>
     </div>
+  );
+}
+
+/** The panel's title bar. `onExpand` is left out while there is no garden to expand. */
+export function GardenPanelHeader({
+  expandRef,
+  onExpand,
+  onHide,
+}: {
+  expandRef?: React.Ref<HTMLButtonElement>;
+  onExpand?: () => void;
+  onHide?: () => void;
+}) {
+  return (
+    <div className="flex items-center gap-1 px-4 pb-2 pt-4">
+      <h2 className="mr-auto text-[13px] font-semibold text-neutral-900 dark:text-neutral-100">Garden</h2>
+      {onExpand ? (
+        <button
+          ref={expandRef}
+          type="button"
+          onClick={onExpand}
+          aria-label="Expand the garden"
+          title="Fill the window with the garden"
+          className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
+        >
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-3.5 w-3.5" aria-hidden>
+            <path d="M12 3.5h4.5V8M16.5 3.5 11.5 8.5M8 16.5H3.5V12M3.5 16.5l5-5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          Expand
+        </button>
+      ) : null}
+      {onHide ? (
+        <button
+          type="button"
+          onClick={onHide}
+          title="Hide the garden (P)"
+          aria-label="Hide the garden"
+          className="rounded-md p-1.5 text-neutral-500 hover:bg-neutral-100 hover:text-neutral-800 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
+        >
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-4 w-4" aria-hidden>
+            <path d="M8 5l5 5-5 5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * One garden canvas that moves between the panel and zen mode.
+ *
+ * The canvas is rendered into a div of its own, and that div is moved to
+ * whichever place is showing. Two canvases would mean two WebGL contexts
+ * drawing the same garden. Moving one also keeps the angle the user turned it
+ * to, and skips building the scene again.
+ */
+function MovableGarden({
+  state,
+  zen,
+  today,
+  onCloseZen,
+  onUnsupported,
+}: {
+  state: GardenState;
+  zen: boolean;
+  today: string;
+  onCloseZen: () => void;
+  onUnsupported: () => void;
+}) {
+  const panelSlot = useRef<HTMLDivElement>(null);
+  const zenSlot = useRef<HTMLDivElement>(null);
+  // Null on the server, which has no document and never draws the garden.
+  const [box] = useState(() => {
+    if (typeof document === "undefined") return null;
+    const el = document.createElement("div");
+    el.className = "absolute inset-0";
+    return el;
+  });
+
+  useLayoutEffect(() => {
+    const slot = zen ? zenSlot.current : panelSlot.current;
+    if (box && slot) slot.appendChild(box);
+  }, [box, zen]);
+
+  return (
+    <>
+      <div ref={panelSlot} className="absolute inset-0" style={{ background: "#e8efe2" }} />
+      {box ? createPortal(<GardenCanvas state={state} zen={zen} className="absolute inset-0" onUnsupported={onUnsupported} />, box) : null}
+      {zen ? <GardenZen slotRef={zenSlot} caption={gardenCaption(state, today).title} onClose={onCloseZen} /> : null}
+    </>
   );
 }
 

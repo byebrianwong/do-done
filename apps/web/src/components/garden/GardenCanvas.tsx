@@ -4,6 +4,23 @@ import { useEffect, useRef, useState } from "react";
 import type { GardenState } from "@do-done/shared";
 import type { GardenView } from "@do-done/garden-3d";
 
+const REDUCE_MOTION = "(prefers-reduced-motion: reduce)";
+
+/**
+ * The most pixels to draw per frame. A full window on a high-density laptop
+ * screen is over 7 million, and the grass makes each of them cost more. Past
+ * this the canvas is drawn a little smaller and scaled up, which the soft
+ * shapes hide. The panel is far below it.
+ */
+const MAX_PIXELS = 4_000_000;
+
+function sizeOf(host: HTMLElement) {
+  const width = Math.max(1, host.clientWidth);
+  const height = Math.max(1, host.clientHeight);
+  const ratio = Math.min(2, window.devicePixelRatio || 1, Math.sqrt(MAX_PIXELS / (width * height)));
+  return { width, height, ratio };
+}
+
 /**
  * Draws a GardenState in 3D.
  *
@@ -17,10 +34,13 @@ import type { GardenView } from "@do-done/garden-3d";
 export function GardenCanvas({
   state,
   className,
+  zen = false,
   onUnsupported,
 }: {
   state: GardenState;
   className?: string;
+  /** Zen mode: fit the whole garden and drift slowly. See `setZen` in the renderer. */
+  zen?: boolean;
   /** Called when the browser can't create a WebGL context. */
   onUnsupported?: () => void;
 }) {
@@ -28,8 +48,10 @@ export function GardenCanvas({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewRef = useRef<GardenView | null>(null);
   const stateRef = useRef(state);
+  const zenRef = useRef(zen);
   const [ready, setReady] = useState(false);
   stateRef.current = state;
+  zenRef.current = zen;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -38,47 +60,59 @@ export function GardenCanvas({
     let disposed = false;
     let raf = 0;
     let visible = true;
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduceQuery = window.matchMedia(REDUCE_MOTION);
     const cleanups: Array<() => void> = [];
 
     void (async () => {
       const [THREE, { createGardenView }] = await Promise.all([import("three"), import("@do-done/garden-3d")]);
       if (disposed) return;
       let view: GardenView;
+      const size = sizeOf(host);
       try {
         view = createGardenView(THREE, stateRef.current, {
           canvas,
-          width: Math.max(1, host.clientWidth),
-          height: Math.max(1, host.clientHeight),
-          pixelRatio: Math.min(2, window.devicePixelRatio || 1),
-          reduceMotion: reduce,
+          width: size.width,
+          height: size.height,
+          pixelRatio: size.ratio,
+          reduceMotion: reduceQuery.matches,
         });
       } catch {
         onUnsupported?.();
         return;
       }
       viewRef.current = view;
-      view.resize(Math.max(1, host.clientWidth), Math.max(1, host.clientHeight));
+      const fit = () => {
+        const { width, height, ratio } = sizeOf(host);
+        view.resize(width, height, ratio);
+      };
+      fit();
+      if (zenRef.current) view.setZen(true, false);
       setReady(true);
 
       const loop = (t: number) => {
-        if (disposed || !visible || reduce) return;
+        if (disposed || !visible || reduceQuery.matches) return;
         view.frame(t);
         raf = requestAnimationFrame(loop);
       };
-      if (!reduce) raf = requestAnimationFrame(loop);
+      const start = () => {
+        cancelAnimationFrame(raf);
+        raf = requestAnimationFrame(loop);
+      };
+      start();
+      // Turning Reduce Motion on stops the loop by itself. Turning it off has
+      // to start it again.
+      reduceQuery.addEventListener("change", start);
 
-      const ro = new ResizeObserver(() => view.resize(Math.max(1, host.clientWidth), Math.max(1, host.clientHeight)));
+      const ro = new ResizeObserver(fit);
       ro.observe(host);
-      const io = new IntersectionObserver(([entry]) => {
-        const was = visible;
-        visible = entry.isIntersecting;
-        if (visible && !was && !reduce) raf = requestAnimationFrame(loop);
+      const io = new IntersectionObserver((entries) => {
+        visible = entries[entries.length - 1].isIntersecting;
+        if (visible) start();
       });
       io.observe(host);
 
-      // Drag to turn. touch-action stays pan-y so a vertical swipe still
-      // scrolls the panel on a touch screen.
+      // Drag to turn. In the panel touch-action is pan-y, so a vertical swipe
+      // still scrolls it on a touch screen. Zen mode has nothing to scroll.
       let drag: { x: number; y: number } | null = null;
       const down = (e: PointerEvent) => {
         drag = { x: e.clientX, y: e.clientY };
@@ -99,6 +133,7 @@ export function GardenCanvas({
       cleanups.push(() => {
         ro.disconnect();
         io.disconnect();
+        reduceQuery.removeEventListener("change", start);
         canvas.removeEventListener("pointerdown", down);
         canvas.removeEventListener("pointermove", move);
         canvas.removeEventListener("pointerup", up);
@@ -122,12 +157,17 @@ export function GardenCanvas({
     viewRef.current?.setState(state);
   }, [state]);
 
+  useEffect(() => {
+    // Only entering eases. Leaving puts the garden straight back in its panel.
+    viewRef.current?.setZen(zen, zen && !window.matchMedia(REDUCE_MOTION).matches);
+  }, [zen]);
+
   return (
     <div ref={hostRef} className={className ?? "relative"} style={{ background: "#e8efe2" }}>
       <canvas
         ref={canvasRef}
         className="absolute inset-0 h-full w-full cursor-grab active:cursor-grabbing"
-        style={{ touchAction: "pan-y" }}
+        style={{ touchAction: zen ? "none" : "pan-y" }}
         role="img"
         aria-label={describeForScreenReader(state)}
       />

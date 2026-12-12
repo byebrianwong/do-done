@@ -2,6 +2,7 @@ import type * as THREE from "three";
 import type { GardenState } from "@do-done/shared";
 import { at, createKit, rng, type Kit, type Three } from "./kit.js";
 import { buildCherry, buildPlant } from "./plants.js";
+import { driftAngle, ease, fovFor, gardenDistance, ZEN_MS } from "./camera.js";
 
 export interface GardenViewOptions {
   /** A real canvas on web. On React Native, a stand-in object with width and height. */
@@ -23,7 +24,19 @@ export interface GardenViewOptions {
 
 export interface GardenView {
   setState(state: GardenState): void;
-  resize(width: number, height: number): void;
+  /** pixelRatio keeps its last value when left out. */
+  resize(width: number, height: number, pixelRatio?: number): void;
+  /**
+   * Zen mode: fit the whole garden in view and let the camera drift slowly
+   * from side to side. With `animate` the camera eases there over the next
+   * frames; without it, or under Reduce Motion, it lands at once.
+   */
+  setZen(on: boolean, animate: boolean): void;
+  /**
+   * How much of the bottom of the view is covered, in the units resize() takes.
+   * The garden is centred in the rest. Zen mode ignores it.
+   */
+  setBottomInset(inset: number): void;
   /** Turn the camera. dx and dy are in pixels of drag. */
   rotateBy(dx: number, dy: number): void;
   resetView(): void;
@@ -104,6 +117,11 @@ export function createGardenView(T: Three, initial: GardenState, opts: GardenVie
   let anim = emptyAnim();
   let state = initial;
   let size = { rx: 1, rz: 1 };
+  // 0 is the normal view and 1 is zen mode. `now` moves toward `target`.
+  const zen = { now: 0, target: 0, driftMs: 0 };
+  let bottomInset = 0;
+  let lastFrame: number | null = null;
+  const pixels = { width: opts.width, height: opts.height };
 
   function build(s: GardenState) {
     disposeTree(world, kit);
@@ -150,20 +168,17 @@ export function createGardenView(T: Three, initial: GardenState, opts: GardenVie
     applyWilt(s.wilt);
   }
 
-  /**
-   * Close in on a small garden and pull back as it grows. The distance also
-   * has to fit the garden's width, which matters in a tall, narrow panel
-   * where the horizontal field of view is much smaller than the vertical one.
-   */
+  /** Set the camera's distance, its centre and the fog, for how far into zen mode it is. */
   function frameGarden() {
-    const { rx, rz } = size;
-    const vfov = (camera.fov * Math.PI) / 180;
-    const hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
-    // A tall screen needs more room: the near edge of the block is closer to
-    // the camera than its middle, so it is wider on screen than rx suggests.
-    const fit = camera.aspect < 0.7 ? 1.05 : 0.82;
-    view.dist = Math.max(rx * 2.4 + 2.5, rz * 3.3 + 2.5, (rx * fit) / Math.tan(hfov / 2));
-    scene.fog = new T.Fog(GARDEN_FOG, view.dist * 0.9, view.dist * 1.55);
+    const k = ease(zen.now);
+    const near = gardenDistance(size, camera.aspect, false);
+    view.dist = near + (gardenDistance(size, camera.aspect, true) - near) * k;
+    const fog = scene.fog as THREE.Fog;
+    fog.near = view.dist * 0.9;
+    fog.far = view.dist * 1.55;
+    const shift = (bottomInset * (1 - k)) / 2;
+    if (shift > 0) camera.setViewOffset(pixels.width, pixels.height, 0, shift, pixels.width, pixels.height);
+    else if (camera.view) camera.clearViewOffset();
   }
 
   function applyWilt(w: number) {
@@ -184,12 +199,28 @@ export function createGardenView(T: Three, initial: GardenState, opts: GardenVie
   }
 
   function place() {
+    const theta = view.theta + driftAngle(zen.driftMs) * ease(zen.now);
     camera.position.set(
-      view.target.x + view.dist * Math.sin(view.theta) * Math.cos(view.phi),
+      view.target.x + view.dist * Math.sin(theta) * Math.cos(view.phi),
       view.target.y + view.dist * Math.sin(view.phi),
-      view.target.z + view.dist * Math.cos(view.theta) * Math.cos(view.phi)
+      view.target.z + view.dist * Math.cos(theta) * Math.cos(view.phi)
     );
     camera.lookAt(view.target);
+  }
+
+  /** Move the zen camera on by one frame. Only frame() calls this, so it never runs under Reduce Motion. */
+  function stepZen(t: number) {
+    // Capped, so coming back to a paused garden doesn't jump ahead.
+    const dt = lastFrame === null ? 0 : Math.min(100, Math.max(0, t - lastFrame));
+    lastFrame = t;
+    if (zen.now !== zen.target) {
+      const change = dt / ZEN_MS;
+      zen.now = zen.target > zen.now ? Math.min(1, zen.now + change) : Math.max(0, zen.now - change);
+      frameGarden();
+    }
+    // Back at the normal view the drift has faded to nothing, so the next
+    // visit starts again from the middle.
+    zen.driftMs = zen.now === 0 ? 0 : zen.driftMs + dt;
   }
 
   function step(t: number) {
@@ -233,11 +264,28 @@ export function createGardenView(T: Three, initial: GardenState, opts: GardenVie
       step(0);
       draw();
     },
-    resize(width, height) {
+    resize(width, height, pixelRatio) {
+      if (pixelRatio !== undefined) renderer.setPixelRatio(pixelRatio);
       renderer.setSize(width, height, false);
+      pixels.width = width;
+      pixels.height = height;
       camera.aspect = width / height;
-      camera.fov = width / height < 1.2 ? 40 : 30;
+      camera.fov = fovFor(camera.aspect);
       camera.updateProjectionMatrix();
+      frameGarden();
+      draw();
+    },
+    setZen(on, animate) {
+      zen.target = on ? 1 : 0;
+      if (!animate || opts.reduceMotion) {
+        zen.now = zen.target;
+        if (!on) zen.driftMs = 0;
+        frameGarden();
+      }
+      draw();
+    },
+    setBottomInset(inset) {
+      bottomInset = Math.max(0, inset);
       frameGarden();
       draw();
     },
@@ -252,6 +300,7 @@ export function createGardenView(T: Three, initial: GardenState, opts: GardenVie
       draw();
     },
     frame(t) {
+      stepZen(t);
       step(t);
       draw();
     },
@@ -351,9 +400,11 @@ function buildGround(T: Three, k: Kit, world: THREE.Group, grassTop: THREE.Mater
   const strata = new T.Mesh(block.clone().scale(1.004, 0.35, 1.004).translate(0, -0.42, 0), [k.mat(0x6e4a30), k.mat(0x6e4a30)]);
   world.add(strata);
 
-  // A grid of small triangles, not one big disc: on phone GPUs a triangle 60
-  // units long clips and fogs badly and showed as white wedges.
-  const meadow = k.mesh(new T.PlaneGeometry(120, 120, 24, 24).rotateX(-Math.PI / 2), k.mat(0x5d9a48), false, true);
+  // A grid of small triangles, not one big disc. The iOS simulator's software
+  // GL sometimes drops a triangle that crosses the edge of the screen, which
+  // shows as a pale wedge. Small triangles don't stop that, but they keep the
+  // gap to a sliver. Whether a real phone does it is not known.
+  const meadow = k.mesh(new T.PlaneGeometry(120, 120, 60, 60).rotateX(-Math.PI / 2), k.mat(0x5d9a48), false, true);
   meadow.position.y = -0.7;
   world.add(meadow);
 
