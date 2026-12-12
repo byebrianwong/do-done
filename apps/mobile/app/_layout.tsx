@@ -164,9 +164,11 @@ export default function RootLayout() {
 
 function RootLayoutNav() {
   // `session` says who is signed in and `live` says whether a request can be
-  // answered. They differ on an offline start with an expired token: the person
-  // is signed in, so nothing of theirs is cleared, and the effects below that
-  // read or write wait until the token is refreshed. See lib/account.ts.
+  // answered. They differ while an expired token cannot be refreshed, on an
+  // offline start or with the app already open: the person is signed in, so
+  // nothing of theirs is cleared, and the effects below that read or write wait
+  // until the token is refreshed. So an effect that clears something depends on
+  // `userId` alone. See lib/account.ts.
   const { session, loading, live } = useAuth();
   const userId = session?.user.id;
   const APP_THEME = NAV_THEMES[useScheme()];
@@ -230,37 +232,30 @@ function RootLayoutNav() {
 
   // Read the recent completion history once per signed-in session, so a row
   // can answer "does ticking this off keep my streak alive?" on the frame of
-  // the tap rather than after a round-trip. Keyed on the account, and cleared
-  // on the way out — the next user must not inherit the last one's streak.
+  // the tap rather than after a round-trip. Cleared when the account changes —
+  // the next user must not inherit the last one's streak — and kept while a
+  // token waits to be refreshed.
+  useEffect(() => resetCompletionStreak, [userId]);
   useEffect(() => {
-    if (!userId) {
-      resetCompletionStreak();
-      return;
-    }
-    if (!live) return;
-    void loadCompletionStreak();
-    return resetCompletionStreak;
+    if (live) void loadCompletionStreak();
   }, [userId, live]);
 
   // The garden grows from the days worked, read once per signed-in session
   // and again on every return to the app: the day may have changed while it
-  // was in the background, and a wilt is measured in days. Cleared on the way
-  // out, so the next account never sees this one's garden.
+  // was in the background, and a wilt is measured in days. Cleared when the
+  // account changes, so the next one never sees this one's garden, and kept on
+  // screen while a token waits to be refreshed.
+  useEffect(() => resetGarden, [userId]);
   useEffect(() => {
-    if (!userId) {
-      resetGarden();
-      return;
-    }
-    if (!live) return;
-    void loadGarden();
+    if (live) void loadGarden();
+  }, [userId, live]);
+  useEffect(() => {
+    if (!userId) return;
     const sub = AppState.addEventListener('change', (next) => {
       if (next === 'active') refreshGardenDay();
     });
-    return () => {
-      sub.remove();
-      resetGarden();
-    };
-  }, [userId, live]);
+    return () => sub.remove();
+  }, [userId]);
 
   // The Garden widget's picture belongs to the account that drew it, so a
   // sign-out clears it. Gated on `loading`, like the display-config reset
