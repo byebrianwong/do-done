@@ -8,9 +8,10 @@ import { at, hash, rng, type Kit } from "./kit.js";
  * can sway them).
  *
  * Stage 0 is a sprout for everything that grows. A flower opens at stage 2
- * and adds stems at stage 3. Shapes are deliberately simple: boxes, cones,
- * balls and discs with flat shading. A 3D artist's models would replace these
- * builders one by one without touching anything else.
+ * and adds stems at stage 3. Shapes are simple and round on purpose: smooth
+ * balls, round petals and soft tufts, so the garden reads as cute rather than
+ * sharp. A 3D artist's models would replace these builders one by one without
+ * touching anything else.
  */
 
 export interface Built {
@@ -57,29 +58,52 @@ function head(k: Kit, type: FlowerKind, open: boolean): THREE.Group {
     g.add(at(k.mesh(k.geo.ball1, k.mat(bud)), 0, 0.02, 0, 0.03, 0.045, 0.03));
     return g;
   }
-  if (type === "daisy") {
-    g.add(at(k.mesh(k.geo.disc, k.mat(0xffffff)), 0, 0, 0, 0.09, 0.4, 0.09));
-    g.add(at(k.mesh(k.geo.ball, k.mat(0xf4b93b)), 0, 0.02, 0, 0.035, 0.025, 0.035));
-  } else if (type === "cosmos") {
-    g.add(at(k.mesh(k.geo.disc, k.mat(0xf08bb0)), 0, 0, 0, 0.1, 0.4, 0.1));
-    g.add(at(k.mesh(k.geo.ball, k.mat(0xf5c542)), 0, 0.02, 0, 0.03, 0.02, 0.03));
-  } else if (type === "poppy") {
-    g.add(at(k.mesh(new T.CylinderGeometry(0.08, 0.035, 0.07, 7, 1, true), k.mat(0xd9412e, { side: T.DoubleSide })), 0, 0.03, 0));
-    g.add(at(k.mesh(k.geo.ball, k.mat(0x3a2a2e)), 0, 0.03, 0, 0.025));
+  if (type === "daisy") petals(k, g, 8, 0xffffff, 0.058, 0.032, 0.035, 0xf4b93b, 0.024);
+  else if (type === "cosmos") petals(k, g, 6, 0xf08bb0, 0.062, 0.036, 0.04, 0xf5c542, 0.022);
+  else if (type === "poppy") {
+    // Five round petals cupped upward round a dark centre.
+    for (let i = 0; i < 5; i++) {
+      const pv = new T.Group();
+      pv.rotation.y = (i / 5) * Math.PI * 2;
+      const pt = at(k.mesh(k.geo.leaf, k.mat(0xe2533f)), 0.04, 0.03, 0, 0.045, 0.012, 0.042);
+      pt.rotation.z = 0.7;
+      pv.add(pt);
+      g.add(pv);
+    }
+    g.add(at(k.mesh(k.geo.ball, k.mat(0x3a2a2e)), 0, 0.025, 0, 0.022));
   } else if (type === "marigold") {
     g.add(at(k.mesh(k.geo.ball1, k.mat(0xf08a1c)), 0, 0.02, 0, 0.07, 0.05, 0.07));
-    g.add(at(k.mesh(k.geo.ball, k.mat(0xf9b233)), 0, 0.05, 0, 0.04, 0.03, 0.04));
+    g.add(at(k.mesh(k.geo.ball1, k.mat(0xf9b233)), 0, 0.05, 0, 0.045, 0.035, 0.045));
   } else if (type === "tulip") {
-    g.add(at(k.mesh(new T.CylinderGeometry(0.05, 0.03, 0.1, 6, 1, true), k.mat(0xf2729a, { side: T.DoubleSide })), 0, 0.04, 0));
-  } else {
+    // Three petals leaning in to make a closed cup.
     for (let i = 0; i < 3; i++) {
-      const b = k.mesh(k.geo.cone, k.mat(0x6f86e0));
-      at(b, 0.04 * (i - 1), -0.02 - i * 0.02, 0.02 * (i % 2), 0.03, 0.05, 0.03);
-      b.rotation.x = Math.PI;
-      g.add(b);
+      const pv = new T.Group();
+      pv.rotation.y = (i / 3) * Math.PI * 2;
+      const pt = at(k.mesh(k.geo.leaf, k.mat(i === 1 ? 0xf58aaa : 0xf2729a)), 0.022, 0.05, 0, 0.03, 0.06, 0.035);
+      pt.rotation.z = -0.25;
+      pv.add(pt);
+      g.add(pv);
+    }
+  } else {
+    // Bluebell: little round bells hanging from the tip.
+    for (let i = 0; i < 3; i++) {
+      g.add(at(k.mesh(k.geo.ball1, k.mat(i === 1 ? 0x8197ea : 0x6f86e0)), 0.04 * (i - 1), -0.025 - i * 0.02, 0.02 * (i % 2), 0.028, 0.032, 0.028));
     }
   }
   return g;
+}
+
+/** A ring of round petals with a domed centre, for daisies and cosmos. */
+function petals(k: Kit, g: THREE.Group, n: number, colour: number, out: number, len: number, wide: number, centre: number, cr: number) {
+  for (let i = 0; i < n; i++) {
+    const pv = new k.T.Group();
+    pv.rotation.y = (i / n) * Math.PI * 2;
+    const pt = at(k.mesh(k.geo.leaf, k.mat(colour)), out, 0.005, 0, len, 0.012, wide * (6 / n));
+    pt.rotation.z = 0.15;
+    pv.add(pt);
+    g.add(pv);
+  }
+  g.add(at(k.mesh(k.geo.ball1, k.mat(centre)), 0, 0.018, 0, cr, cr * 0.7, cr));
 }
 
 function flower(k: Kit, g: THREE.Group, heads: THREE.Group[], type: FlowerKind, stage: number, r: () => number) {
@@ -115,13 +139,15 @@ function flower(k: Kit, g: THREE.Group, heads: THREE.Group[], type: FlowerKind, 
 }
 
 function grass(k: Kit, g: THREE.Group, stage: number, r: () => number) {
-  const n = 4 + stage * 2;
+  const n = 2 + stage;
+  const m = k.mat(0x8cc562, { vertexColors: true });
+  const m2 = k.mat(0x7ab854, { vertexColors: true });
   for (let i = 0; i < n; i++) {
-    const h = 0.22 + stage * 0.1 + r() * 0.12;
-    const b = k.mesh(new k.T.ConeGeometry(0.03, h, 3).translate(0, h / 2, 0), k.mat(i % 2 ? 0x6ea94b : 0x7fb756), false);
-    at(b, (r() - 0.5) * 0.25, 0, (r() - 0.5) * 0.25);
-    b.rotation.set((r() - 0.5) * 0.5, r() * 3, (r() - 0.5) * 0.5);
-    g.add(b);
+    const h = 0.2 + stage * 0.06 + r() * 0.08;
+    const t = k.mesh(k.geo.tuft, i % 2 ? m2 : m, false);
+    at(t, (r() - 0.5) * 0.22, 0, (r() - 0.5) * 0.22, h * 0.95, h, h * 0.95);
+    t.rotation.y = r() * Math.PI * 2;
+    g.add(t);
   }
 }
 
@@ -163,11 +189,11 @@ function bush(k: Kit, g: THREE.Group, stage: number, r: () => number) {
   }
   const s = 0.35 + stage * 0.16;
   const parts: Array<[number, number, number, number, number]> = [
-    [0, 0.32, 0, 0.42, 0x3f7a35],
-    [-0.3, 0.25, 0.1, 0.32, 0x4a8a3c],
-    [0.3, 0.24, 0.05, 0.33, 0x4a8a3c],
-    [0.05, 0.5, -0.05, 0.3, 0x5a9b45],
-    [-0.15, 0.48, 0.15, 0.22, 0x6aaa50],
+    [0, 0.32, 0, 0.42, 0x5a9c48],
+    [-0.3, 0.25, 0.1, 0.32, 0x66a852],
+    [0.3, 0.24, 0.05, 0.33, 0x66a852],
+    [0.05, 0.5, -0.05, 0.3, 0x76b75c],
+    [-0.15, 0.48, 0.15, 0.22, 0x86c466],
   ];
   parts.forEach((p) => g.add(at(k.mesh(k.geo.ball1, k.mat(p[4])), p[0] * s, p[1] * s, p[2] * s, p[3] * s)));
   if (stage >= 3) {
@@ -179,14 +205,19 @@ function bush(k: Kit, g: THREE.Group, stage: number, r: () => number) {
 }
 
 function rock(k: Kit, g: THREE.Group, r: () => number) {
-  const geo = new k.T.DodecahedronGeometry(1, 0);
+  // A smooth pebble: a sphere pushed out of round by a few gentle waves, so it
+  // has no facets or sharp corners.
+  const geo = new k.T.SphereGeometry(1, 14, 10);
   const pos = geo.attributes.position;
+  const ph = [r() * 6.28, r() * 6.28, r() * 6.28];
   for (let i = 0; i < pos.count; i++) {
-    pos.setXYZ(i, pos.getX(i) * (0.85 + r() * 0.3), pos.getY(i) * (0.85 + r() * 0.3), pos.getZ(i) * (0.85 + r() * 0.3));
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const f = 1 + 0.08 * Math.sin(x * 2.3 + ph[0]) + 0.06 * Math.sin(z * 2.9 + ph[1]) + 0.05 * Math.sin(y * 3.1 + ph[2]);
+    pos.setXYZ(i, x * f, y * f, z * f);
   }
   geo.computeVertexNormals();
   const s = 0.14 + r() * 0.14;
-  g.add(at(k.mesh(geo, k.mat(0xa3abb0)), 0, s * 0.35, 0, s * 1.2, s * 0.75, s));
+  g.add(at(k.mesh(geo, k.mat(0xb4bcc2)), 0, s * 0.35, 0, s * 1.2, s * 0.75, s));
   if (r() < 0.5) g.add(at(k.mesh(k.geo.ball1, k.mat(0x7aa64a)), -s * 0.2, s * 0.85, -s * 0.1, s * 0.55, s * 0.18, s * 0.45));
 }
 
