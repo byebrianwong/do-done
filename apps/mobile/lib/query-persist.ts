@@ -22,14 +22,21 @@
  *   resolve independently, and the losing order puts the previous user's tasks
  *   on screen. A restore that can't prove ownership returns nothing and drops
  *   the snapshot.
+ *
+ * The owner is checked against the account in `account-store.ts`, not against
+ * `supabase.auth.getSession()`. With an expired token and no network that
+ * answers null, and this file used to delete the saved lists over it.
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
 import type { Persister } from '@tanstack/react-query-persist-client';
-import type { Query } from '@tanstack/react-query';
+import { onlineManager, type Query } from '@tanstack/react-query';
 
-import { supabase } from './supabase';
+import { isWaitingForToken, type Account } from './account';
+import { accountStore } from './account-store';
+// Connects the account store to storage and to auth-js.
+import './supabase';
 import { queryClient } from './query-client';
 
 /** How long a persisted snapshot may be shown before it's dropped instead. */
@@ -69,12 +76,7 @@ const asyncStoragePersister = createAsyncStoragePersister({
 
 async function currentUserId(): Promise<string | null> {
   if (!isClient) return null;
-  try {
-    const { data } = await supabase.auth.getSession();
-    return data.session?.user?.id ?? null;
-  } catch {
-    return null;
-  }
+  return (await accountStore.ready()).session?.user.id ?? null;
 }
 
 async function dropSnapshot(): Promise<void> {
@@ -207,14 +209,36 @@ async function onSessionChanged(userId: string | null): Promise<void> {
   // previous one goes with it. (Nothing was restored — restoreClient already
   // refused — but a signed-out browse can still have populated the cache.)
   if (owner !== null) queryClient.clear();
+  // The saved lists go before the marker changes. This can run before the
+  // restore does, and a marker naming this account over lists another account
+  // saved would show them here.
+  await asyncStoragePersister.removeClient();
   await AsyncStorage.setItem(OWNER_KEY, userId);
 }
 
-if (isClient) {
-  supabase.auth.onAuthStateChange((_event, session) => {
-    void onSessionChanged(session?.user?.id ?? null).catch(() => {
-      // A storage failure here costs a cold start, not correctness: the next
-      // restore can't match an owner it couldn't write, so it shows a skeleton.
-    });
+/**
+ * Pause every query while the token is expired and not refreshed yet.
+ *
+ * A request sent now would wait for the refresh, or fail with it. Paused, a
+ * list shows its saved rows and no progress bar, and stays in the snapshot: a
+ * query whose last fetch failed is not saved. When the refresh succeeds
+ * TanStack runs the paused queries and refetches the stale ones.
+ */
+function pauseQueriesWithoutToken(account: Account): void {
+  onlineManager.setOnline(!isWaitingForToken(account));
+}
+
+function onAccountChanged(account: Account): void {
+  if (account.status === 'loading') return;
+  pauseQueriesWithoutToken(account);
+  void onSessionChanged(account.session?.user.id ?? null).catch(() => {
+    // A storage failure here costs a cold start, not correctness: the next
+    // restore can't match an owner it couldn't write, so it shows a skeleton.
   });
+}
+
+if (isClient) {
+  // The account may already be known by the time this module loads.
+  onAccountChanged(accountStore.current());
+  accountStore.subscribe(onAccountChanged);
 }

@@ -54,6 +54,7 @@ import {
 import { TimelineDayColumn } from '@/components/timeline/TimelineDayColumn';
 import { useCalendarEvents, useLocalDay } from '@/lib/calendar-queries';
 import { listLoadState } from '@/lib/list-load-state';
+import { useAccount } from '@/lib/account-store';
 import { useRefreshOnFocus } from '@/lib/query-client';
 import { useReduceMotion } from '@/lib/reduce-motion';
 import { useScreenActive } from '@/lib/screen-activity';
@@ -155,10 +156,12 @@ export function TimelineView({ dayCount }: Props) {
     [days, tasks, events]
   );
 
+  const offlineStart = useAccount().status === 'offline';
   const loadState = listLoadState({
     hasData: dayQueries.every((q) => q.data !== undefined),
     isFetching: dayQueries.some((q) => q.isFetching),
     isError: dayQueries.some((q) => q.isError),
+    isStuck: offlineStart && dayQueries.some((q) => q.isPaused),
   });
   // The queries are rebuilt each render; read them at call time.
   const dayQueriesRef = useRef(dayQueries);

@@ -30,19 +30,17 @@ import {
 } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import type { Session } from '@supabase/supabase-js';
 import type { Location, Project, SuggestionIndex, Task } from '@do-done/shared';
 import { buildSuggestionIndex } from '@do-done/shared';
 
-import {
-  getLocationsApi,
-  getProjectsApi,
-  getTasksApi,
-  supabase,
-} from '@/lib/supabase';
+import { getLocationsApi, getProjectsApi, getTasksApi } from '@/lib/supabase';
+import { useAccount } from '@/lib/account-store';
 import { isVoiceLaunch } from '@/lib/quick-add-launch';
 import { makeStyles } from '@/lib/use-theme';
 import QuickAddComposer from '@/components/QuickAddComposer';
+
+/** With no network the list never arrives, so the Project chip stops waiting. */
+const NO_PROJECTS: Project[] = [];
 
 function dismiss() {
   BackHandler.exitApp();
@@ -51,8 +49,12 @@ function dismiss() {
 
 export default function QuickAddRoot() {
   const styles = useStyles();
-  // undefined = still loading the session, null = signed out, Session = signed in
-  const [session, setSession] = useState<Session | null | undefined>(undefined);
+  // Signed in with an expired token and no network still counts as signed in:
+  // the composer opens, and adding the task reports or queues as it does
+  // offline in the app.
+  const { status, session } = useAccount();
+  // The reads below wait for a token the server accepts.
+  const live = status === 'live';
   const [projects, setProjects] = useState<Project[] | undefined>(undefined);
   const [places, setPlaces] = useState<Location[] | undefined>(undefined);
   const [suggestionIndex, setSuggestionIndex] = useState<
@@ -65,9 +67,6 @@ export default function QuickAddRoot() {
 
   useEffect(() => {
     let cancelled = false;
-    supabase.auth.getSession().then(({ data }) => {
-      if (!cancelled) setSession(data.session);
-    });
     Linking.getInitialURL()
       .then((url) => {
         if (!cancelled) setVoiceLaunch(isVoiceLaunch(url));
@@ -93,7 +92,7 @@ export default function QuickAddRoot() {
    * dimmed and inert, so it holds its place in the row.
    */
   useEffect(() => {
-    if (!session) return;
+    if (!live) return;
     let cancelled = false;
     (async () => {
       const api = await getProjectsApi();
@@ -107,7 +106,7 @@ export default function QuickAddRoot() {
     return () => {
       cancelled = true;
     };
-  }, [session]);
+  }, [live]);
 
   /**
    * The suggestion history, on the same terms as the project list above: no
@@ -124,7 +123,7 @@ export default function QuickAddRoot() {
    * which project the task belongs to.
    */
   useEffect(() => {
-    if (!session) return;
+    if (!live) return;
     let cancelled = false;
     (async () => {
       try {
@@ -139,7 +138,7 @@ export default function QuickAddRoot() {
     return () => {
       cancelled = true;
     };
-  }, [session]);
+  }, [live]);
 
   /**
    * Saved places for the Place chip, read straight off LocationsApi for the
@@ -147,7 +146,7 @@ export default function QuickAddRoot() {
    * failed read leaves it on search alone.
    */
   useEffect(() => {
-    if (!session) return;
+    if (!live) return;
     let cancelled = false;
     (async () => {
       try {
@@ -161,7 +160,7 @@ export default function QuickAddRoot() {
     return () => {
       cancelled = true;
     };
-  }, [session]);
+  }, [live]);
 
   const createProject = useCallback(
     async (name: string, color: string): Promise<Project | null> => {
@@ -185,7 +184,7 @@ export default function QuickAddRoot() {
     dismiss();
   }, []);
 
-  const ready = session !== undefined && voiceLaunch !== undefined;
+  const ready = status !== 'loading' && voiceLaunch !== undefined;
 
   return (
     <GestureHandlerRootView style={styles.root}>
@@ -196,7 +195,7 @@ export default function QuickAddRoot() {
             <QuickAddComposer
               autoFocus={!voiceLaunch}
               autoRecord={voiceLaunch}
-              projects={projects}
+              projects={projects ?? (status === 'offline' ? NO_PROJECTS : undefined)}
               suggestionIndex={suggestionIndex}
               places={places}
               onCreateProject={createProject}

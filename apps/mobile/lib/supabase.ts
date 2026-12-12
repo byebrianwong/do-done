@@ -15,6 +15,9 @@ import {
   LocationsApi,
 } from "@do-done/api-client";
 import { fetchWithTimeout } from "./fetch-timeout";
+import { authStorageKey } from "./account";
+import { accountStore } from "./account-store";
+import { failFastGetSession, guardedFetch } from "./signed-in-fetch";
 
 const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL!;
 const SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY!;
@@ -28,9 +31,14 @@ const noopStorage = {
   removeItem: async () => {},
 };
 
+/** Where the session is stored, and under which key. */
+export const authStorage = isClient ? AsyncStorage : noopStorage;
+export const AUTH_STORAGE_KEY = authStorageKey(SUPABASE_URL);
+
 export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: {
-    storage: isClient ? AsyncStorage : noopStorage,
+    storage: authStorage,
+    storageKey: AUTH_STORAGE_KEY,
     autoRefreshToken: isClient,
     persistSession: isClient,
     detectSessionInUrl: false,
@@ -42,38 +50,35 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     flowType: 'pkce',
   },
   // A stuck request must fail rather than wait forever. See fetch-timeout.ts.
-  global: { fetch: fetchWithTimeout(fetch) },
+  // And none may go out as an anonymous visitor. See signed-in-fetch.ts.
+  global: {
+    fetch: guardedFetch(fetchWithTimeout(fetch), {
+      publicKey: SUPABASE_ANON_KEY,
+      isSignedIn: () => accountStore.current().session !== null,
+      onRefreshUnreachable: accountStore.refreshUnreachable,
+    }),
+  },
 });
 
-// ─── Cached current-user id ─────────────────────────────────────────────
-// `getUser()` hits the auth server on every call. On the hot path (every list
-// load and every task mutation) that round-trip is pure latency. Keep the id
-// in a module-level cache, primed from the local session and kept fresh by the
-// auth-state listener, so getTasksApi()/getProjectsApi() resolve without a
-// network hop once the session is known.
-let cachedUserId: string | undefined;
+// supabase-js asks this for a token before every request. auth-js itself does
+// not go through it, so it still refreshes on its own timer.
+supabase.auth.getSession = failFastGetSession(
+  supabase.auth.getSession.bind(supabase.auth),
+  () => accountStore.current().status === "offline"
+);
 
-if (isClient) {
-  void supabase.auth
-    .getSession()
-    .then(({ data }) => {
-      cachedUserId = data.session?.user?.id;
-    })
-    .catch(() => {
-      // ignore — getUserId() falls back to a local getSession() read
-    });
-  supabase.auth.onAuthStateChange((_event, session) => {
-    cachedUserId = session?.user?.id;
-  });
-}
+// Who is signed in comes from the stored session, so it is known at launch
+// with no network, even when the token has expired. See account.ts.
+accountStore.connect({
+  readStored: () => authStorage.getItem(AUTH_STORAGE_KEY),
+  onAuthEvent: (listener) => {
+    if (isClient) supabase.auth.onAuthStateChange(listener);
+  },
+});
 
-async function getUserId(): Promise<string | undefined> {
-  if (cachedUserId) return cachedUserId;
-  // Cold cache (e.g. first call before the listener primes it): read the
-  // session from local storage — still no network, unlike getUser().
-  const { data } = await supabase.auth.getSession();
-  cachedUserId = data.session?.user?.id;
-  return cachedUserId;
+/** The signed-in user's id, read from the stored session. No network. */
+export async function getUserId(): Promise<string | undefined> {
+  return (await accountStore.ready()).session?.user.id;
 }
 
 // Memoize the API instances per user so callers don't allocate a new client on
