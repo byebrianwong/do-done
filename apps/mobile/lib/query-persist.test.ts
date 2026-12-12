@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
 
 /**
  * The persisted query cache is what stops a cold start from opening on "no
@@ -12,7 +13,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * to the query client.
  *
  * Native seams stood in for here: AsyncStorage (no device), the storage
- * persister it wraps, the Supabase auth client, and the query client itself.
+ * persister it wraps, the Supabase client, and the query client itself. The
+ * account store is the real one, fed a stored session and auth events.
  */
 
 const CACHE_KEY = 'dodone.query-cache.v1';
@@ -40,10 +42,7 @@ const h = vi.hoisted(() => {
         store.delete(CACHE_KEY);
       }),
     },
-    auth: {
-      userId: null as string | null,
-      listeners: [] as Array<(event: string, session: unknown) => void>,
-    },
+    auth: { stored: null as string | null },
     queryClient: { clear: vi.fn() },
   };
 });
@@ -56,42 +55,69 @@ vi.mock('@tanstack/query-async-storage-persister', () => ({
   createAsyncStoragePersister: () => h.inner,
 }));
 
-vi.mock('./supabase', () => ({
-  supabase: {
-    auth: {
-      getSession: async () => ({
-        data: {
-          session: h.auth.userId ? { user: { id: h.auth.userId } } : null,
-        },
-      }),
-      onAuthStateChange: (cb: (event: string, session: unknown) => void) => {
-        h.auth.listeners.push(cb);
-        return { data: { subscription: { unsubscribe() {} } } };
-      },
-    },
-  },
-}));
+// The account store is connected below, per test.
+vi.mock('./supabase', () => ({}));
 
 vi.mock('./query-client', () => ({ queryClient: h.queryClient }));
+
+const HOUR_S = 3600;
+
+/** A session the way supabase-js stores it. */
+function session(userId: string, expiresInS = HOUR_S): Session {
+  return {
+    access_token: 'a',
+    refresh_token: 'r',
+    token_type: 'bearer',
+    expires_in: HOUR_S,
+    expires_at: Math.floor(Date.now() / 1000) + expiresInS,
+    user: { id: userId },
+  } as Session;
+}
+
+function signInAs(userId: string, expiresInS?: number) {
+  h.auth.stored = JSON.stringify(session(userId, expiresInS));
+}
+
+/** Let the store's promises and the listener's storage calls finish. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** Re-import with a fresh module registry; `window` makes the module think it's on a device. */
 async function loadPersist() {
   vi.resetModules();
-  h.auth.listeners.length = 0;
   (globalThis as { window?: unknown }).window = {};
-  return import('./query-persist');
+  const persist = await import('./query-persist');
+  const { accountStore } = await import('./account-store');
+  const { onlineManager } = await import('@tanstack/react-query');
+  let emit: (event: AuthChangeEvent, session: Session | null) => void = () => {};
+  accountStore.connect({
+    readStored: async () => h.auth.stored,
+    onAuthEvent: (listener) => {
+      emit = listener;
+    },
+  });
+  return {
+    ...persist,
+    onlineManager,
+    async emit(event: AuthChangeEvent, next: Session | null) {
+      emit(event, next);
+      await settle();
+    },
+  };
 }
 
 beforeEach(() => {
   h.store.clear();
-  h.auth.userId = null;
+  h.auth.stored = null;
   vi.clearAllMocks();
+  h.inner.removeClient.mockImplementation(async () => {
+    h.store.delete(CACHE_KEY);
+  });
 });
 
 describe('queryPersister.restoreClient', () => {
   it('returns the snapshot when it belongs to the signed-in user', async () => {
     h.store.set(OWNER_KEY, 'user-a');
-    h.auth.userId = 'user-a';
+    signInAs('user-a');
     const { queryPersister } = await loadPersist();
 
     await expect(queryPersister.restoreClient()).resolves.toBe(h.snapshot);
@@ -100,7 +126,7 @@ describe('queryPersister.restoreClient', () => {
 
   it('refuses — and drops — a snapshot written by a different account', async () => {
     h.store.set(OWNER_KEY, 'user-a');
-    h.auth.userId = 'user-b';
+    signInAs('user-b');
     const { queryPersister } = await loadPersist();
 
     await expect(queryPersister.restoreClient()).resolves.toBeUndefined();
@@ -111,19 +137,81 @@ describe('queryPersister.restoreClient', () => {
 
   it('restores nothing while signed out', async () => {
     h.store.set(OWNER_KEY, 'user-a');
-    h.auth.userId = null;
     const { queryPersister } = await loadPersist();
 
     await expect(queryPersister.restoreClient()).resolves.toBeUndefined();
     expect(h.inner.restoreClient).not.toHaveBeenCalled();
   });
 
-  it('is a no-op on a first run, with nothing to drop', async () => {
-    h.auth.userId = 'user-a';
+  it('restores nothing on a first run', async () => {
+    signInAs('user-a');
     const { queryPersister } = await loadPersist();
 
     await expect(queryPersister.restoreClient()).resolves.toBeUndefined();
-    expect(h.inner.removeClient).not.toHaveBeenCalled();
+    expect(h.inner.restoreClient).not.toHaveBeenCalled();
+  });
+
+  it('never hands over another account’s lists, however late the restore runs', async () => {
+    // The marker is stamped with the new account as soon as it is known, which
+    // is before the provider mounts. The old lists have to be gone by then.
+    h.store.set(OWNER_KEY, 'user-a');
+    h.store.set(CACHE_KEY, 'user-a’s tasks');
+    signInAs('user-b');
+    h.inner.removeClient.mockImplementation(async () => {
+      // The marker must still name the old account while this runs.
+      expect(h.store.get(OWNER_KEY)).not.toBe('user-b');
+      h.store.delete(CACHE_KEY);
+    });
+    await loadPersist();
+    await settle();
+
+    expect(h.store.get(OWNER_KEY)).toBe('user-b');
+    expect(h.store.has(CACHE_KEY)).toBe(false);
+  });
+});
+
+describe('starting offline with an expired token', () => {
+  beforeEach(() => {
+    h.store.set(OWNER_KEY, 'user-a');
+    h.store.set(CACHE_KEY, 'anything');
+    signInAs('user-a', -HOUR_S);
+  });
+
+  it('restores the saved lists and keeps them when the refresh fails', async () => {
+    const { queryPersister, emit } = await loadPersist();
+    await expect(queryPersister.restoreClient()).resolves.toBe(h.snapshot);
+
+    // What auth-js says once it gives up on the network.
+    await emit('INITIAL_SESSION', null);
+
+    expect(h.queryClient.clear).not.toHaveBeenCalled();
+    expect(h.store.has(CACHE_KEY)).toBe(true);
+    expect(h.store.get(OWNER_KEY)).toBe('user-a');
+  });
+
+  it('refuses them when the stored session is someone else’s', async () => {
+    signInAs('user-b', -HOUR_S);
+    const { queryPersister } = await loadPersist();
+    await expect(queryPersister.restoreClient()).resolves.toBeUndefined();
+    expect(h.inner.restoreClient).not.toHaveBeenCalled();
+  });
+
+  it('pauses the queries until the token is refreshed', async () => {
+    const { queryPersister, emit, onlineManager } = await loadPersist();
+    await queryPersister.restoreClient();
+    expect(onlineManager.isOnline()).toBe(false);
+    await emit('INITIAL_SESSION', null);
+    expect(onlineManager.isOnline()).toBe(false);
+    await emit('TOKEN_REFRESHED', session('user-a'));
+    expect(onlineManager.isOnline()).toBe(true);
+  });
+
+  it('drops them when the server refuses the refresh token', async () => {
+    const { emit, onlineManager } = await loadPersist();
+    await emit('SIGNED_OUT', null);
+    expect(h.queryClient.clear).toHaveBeenCalled();
+    expect(h.store.has(OWNER_KEY)).toBe(false);
+    expect(onlineManager.isOnline()).toBe(true);
   });
 });
 
@@ -131,9 +219,10 @@ describe('auth changes', () => {
   it('drops the snapshot and the in-memory cache on sign-out', async () => {
     h.store.set(OWNER_KEY, 'user-a');
     h.store.set(CACHE_KEY, 'anything');
-    await loadPersist();
+    signInAs('user-a');
+    const { emit } = await loadPersist();
 
-    await h.auth.listeners[0]?.('SIGNED_OUT', null);
+    await emit('SIGNED_OUT', null);
 
     expect(h.queryClient.clear).toHaveBeenCalled();
     expect(h.inner.removeClient).toHaveBeenCalled();
@@ -141,18 +230,19 @@ describe('auth changes', () => {
   });
 
   it('stamps the owner on sign-in so the next launch may restore', async () => {
-    await loadPersist();
+    const { emit } = await loadPersist();
 
-    await h.auth.listeners[0]?.('SIGNED_IN', { user: { id: 'user-a' } });
+    await emit('SIGNED_IN', session('user-a'));
 
     expect(h.store.get(OWNER_KEY)).toBe('user-a');
   });
 
   it('leaves a returning user’s cache alone', async () => {
     h.store.set(OWNER_KEY, 'user-a');
-    await loadPersist();
+    signInAs('user-a');
+    const { emit } = await loadPersist();
 
-    await h.auth.listeners[0]?.('INITIAL_SESSION', { user: { id: 'user-a' } });
+    await emit('INITIAL_SESSION', session('user-a'));
 
     expect(h.queryClient.clear).not.toHaveBeenCalled();
     expect(h.inner.removeClient).not.toHaveBeenCalled();

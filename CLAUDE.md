@@ -1903,6 +1903,56 @@ nothing and stay subscribed.
 resolve independently, so clearing after the fact is a race the previous user's rows
 can win.
 
+### Starting offline with an expired token
+
+**The stored session says who is signed in, not `supabase.auth.getSession()`.**
+An access token lasts an hour. Starting the app with no network after that, auth-js
+tries to refresh the token, gives up after about 25 seconds, and answers null: the
+same answer it gives for someone signed out. The app used to show the login screen
+and delete the saved lists. Now it opens on them.
+
+| Piece | Where |
+| --- | --- |
+| The rules: what each auth event means for who is signed in | `lib/account.ts` (pure) |
+| The live value, `ready()` and `useAccount()` | `lib/account-store.ts` |
+| Signing out, with or without a network | `lib/sign-out.ts` |
+| Refusing a request that has no token | `lib/signed-in-fetch.ts` |
+
+- **The stored session is what tells the two nulls apart.** auth-js deletes it on
+  a sign-out or a refused refresh token, and sends `SIGNED_OUT`. It keeps it when
+  only the network failed. So the account is read from storage at launch, and after
+  that only `SIGNED_OUT` signs the person out.
+- **To ask who is signed in, read `accountStore`.** Call `getSession()` only for a
+  token to send. `accountStore.ready()` never waits for the network.
+- **`useAuth()` has `live` beside `session`.** `session` is null only when signed
+  out, so effects that clear something test that. `live` says the token is good, so
+  effects that read or write the server wait for it, and run when it arrives.
+- **Queries are paused until the token is refreshed** (`onlineManager`, set in
+  `query-persist.ts`). auth-js handles session reads one at a time, and offline each
+  takes up to 25 seconds to fail, so a screen of queries would wait for minutes.
+  Paused, a list shows its saved rows and no progress bar. A list with nothing saved
+  shows its error and retry once auth-js has given up (`isStuck` in
+  `list-load-state.ts`), about 50 seconds in, and a skeleton until then.
+- **No data request goes out as an anonymous visitor while someone is signed in.**
+  With no token supabase-js sends the public key instead. The database then answers
+  a read with an empty list and no error, which would replace the saved rows, and a
+  write with "no such row". `refuseAnonymousRequests` turns both into a network
+  error.
+- **Signing out works offline.** auth-js tells the server first and keeps the
+  session when that fails. `signOut()` deletes it anyway. The refresh token stays
+  valid on the server, but this phone no longer has it.
+- **Changing accounts deletes the saved lists before the owner marker changes.**
+  The account is known before the restore runs, so a marker changed first would let
+  the previous account's rows through.
+- **The saved lists still expire after 24 hours** (`CACHE_MAX_AGE_MS`). Offline for
+  longer than that, the app opens signed in with nothing to show.
+- **A home-screen widget the launcher redraws in this state still shows the sign-in
+  prompt.** The app's own refresh leaves the widgets as they were.
+
+Seen on the iOS simulator against a local stand-in for Supabase: the offline start,
+the token refresh when the server came back, a refused refresh token, a change of
+account and an offline sign-out. Not seen on Android.
+
 ## Rows that arrive (mobile)
 
 **A row that appears because of something the user did opens up; it does not

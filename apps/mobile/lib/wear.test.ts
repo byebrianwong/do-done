@@ -105,6 +105,25 @@ describe('signed out', () => {
     expect(syncToWatch).not.toHaveBeenCalled();
   });
 
+  it('leaves the watch alone when the phone is only offline with an expired token', async () => {
+    // `getSession()` answers null here as well. The account store says who is
+    // signed in. See lib/account.ts.
+    const { accountStore } = await import('@/lib/account-store');
+    session = null;
+    accountStore.connect({
+      readStored: async () => JSON.stringify({ ...SESSION, expires_at: 1 }),
+      onAuthEvent: () => {},
+    });
+    await accountStore.ready();
+    await syncWatchNow();
+    expect(clearWatch).not.toHaveBeenCalled();
+    expect(syncToWatch).not.toHaveBeenCalled();
+
+    accountStore.forget();
+    await syncWatchNow();
+    expect(clearWatch).toHaveBeenCalled();
+  });
+
   it('clears when the task read reports no session too', async () => {
     widgetTasks = { signedOut: true, tasks: [], projects: [] };
     await syncWatchNow();

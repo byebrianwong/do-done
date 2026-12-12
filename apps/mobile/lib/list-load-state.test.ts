@@ -71,4 +71,25 @@ describe('listLoadState', () => {
       }
     }
   });
+
+  it('offers a retry for an unsaved list on an offline start', () => {
+    // The query is paused, not failed, so without `isStuck` the skeleton would
+    // pulse for as long as the phone is offline.
+    const query = { hasData: false, isFetching: false, isError: false };
+    const s = listLoadState({ ...query, isStuck: true });
+    expect(s.showError).toBe(true);
+    expect(s.showSkeleton).toBe(false);
+  });
+
+  it('shows saved rows on an offline start, with no progress bar', () => {
+    const s = listLoadState({
+      hasData: true,
+      isFetching: false,
+      isError: false,
+      isStuck: true,
+    });
+    expect(s.showError).toBe(false);
+    expect(s.showUpdating).toBe(false);
+    expect(s.canShowEmpty).toBe(true);
+  });
 });
