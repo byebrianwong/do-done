@@ -114,6 +114,9 @@ export function CommandPalette({ projects }: { projects: Project[] }) {
   const [query, setQuery] = useState("");
   const [taskResults, setTaskResults] = useState<Task[]>([]);
   const [searching, setSearching] = useState(false);
+  // Kept apart from "no results": a failed search says nothing about what tasks
+  // there are.
+  const [searchFailed, setSearchFailed] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -152,16 +155,26 @@ export function CommandPalette({ projects }: { projects: Project[] }) {
   useEffect(() => {
     if (!open || !query.trim()) {
       setTaskResults([]);
+      setSearchFailed(false);
       return;
     }
     const q = query.trim();
     let cancelled = false;
     setSearching(true);
     const timeout = setTimeout(async () => {
-      const tasks = await getClientTasksApi();
-      const { data } = await tasks.search(q);
+      let found: Task[] = [];
+      let failed = false;
+      try {
+        const tasks = await getClientTasksApi();
+        const { data, error } = await tasks.search(q);
+        if (error) failed = true;
+        else found = data.slice(0, 8);
+      } catch {
+        failed = true;
+      }
       if (!cancelled) {
-        setTaskResults(data.slice(0, 8));
+        setTaskResults(found);
+        setSearchFailed(failed);
         setSearching(false);
       }
     }, 200);
@@ -364,7 +377,16 @@ export function CommandPalette({ projects }: { projects: Project[] }) {
           {searching && (
             <div className="px-3 py-3 text-xs text-neutral-400">Searching...</div>
           )}
-          {!searching && flatCommands.length === 0 && (
+          {!searching && searchFailed && (
+            <div
+              role="alert"
+              className="px-3 py-3 text-xs text-neutral-600 dark:text-neutral-400"
+            >
+              Couldn&apos;t search your tasks. Check your connection and try
+              again.
+            </div>
+          )}
+          {!searching && !searchFailed && flatCommands.length === 0 && (
             <div className="px-3 py-6 text-center text-xs text-neutral-400">
               No matches.
             </div>

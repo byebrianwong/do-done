@@ -195,6 +195,23 @@ interface StatusSyncContext {
  */
 const WEB_SEARCH = { type: "websearch" } as const;
 
+const SEARCH_LIMIT = 20;
+
+/** One row of the `search_tasks` database function. */
+interface SearchHit {
+  task: Task;
+  near_miss: boolean;
+}
+
+/**
+ * Whether a call failed because the database does not have the function yet.
+ * PGRST202 is PostgREST not finding it; 42883 is Postgres not finding it, which
+ * happens when PostgREST's cached schema is older than the database.
+ */
+function isMissingFunction(error: { code?: string }): boolean {
+  return error.code === "PGRST202" || error.code === "42883";
+}
+
 export class TasksApi {
   constructor(
     private supabase: SupabaseClient,
@@ -1604,12 +1621,48 @@ export class TasksApi {
     };
   }
 
-  async search(query: string): Promise<{ data: Task[]; error: Error | null }> {
+  /**
+   * Tasks matching what the user typed, best first. Full-text matches come
+   * first, then tasks whose title is only close to the words ("Natura" for
+   * "Natera", "nater" for either).
+   *
+   * `nearMissIds` names the close ones, so a caller can tell a task that
+   * contains the words from one that merely looks like it.
+   *
+   * The `search_tasks` function does both halves. It filters on the user id it
+   * is given, because RLS does not apply to the MCP server's client. Without a
+   * user id, or on a database that does not have the function yet, this falls
+   * back to the full-text query alone and reports no near-misses.
+   */
+  async search(query: string): Promise<{
+    data: Task[];
+    nearMissIds: string[];
+    error: Error | null;
+  }> {
+    if (this.userId) {
+      const { data, error } = await this.supabase.rpc("search_tasks", {
+        p_user: this.userId,
+        p_query: query,
+        p_limit: SEARCH_LIMIT,
+      });
+      if (!error) {
+        const hits = (data as SearchHit[] | null) ?? [];
+        return {
+          data: normalizeTasks(hits.map((hit) => hit.task)),
+          nearMissIds: hits.filter((h) => h.near_miss).map((h) => h.task.id),
+          error: null,
+        };
+      }
+      if (!isMissingFunction(error)) {
+        return { data: [], nearMissIds: [], error: error as Error };
+      }
+    }
     const { data, error } = await this.read()
       .textSearch("fts", query, WEB_SEARCH)
-      .limit(20);
+      .limit(SEARCH_LIMIT);
     return {
       data: normalizeTasks((data as Task[]) ?? []),
+      nearMissIds: [],
       error: error as Error | null,
     };
   }

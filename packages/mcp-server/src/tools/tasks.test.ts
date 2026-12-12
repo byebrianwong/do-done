@@ -1,7 +1,8 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { SupabaseClient } from "@do-done/api-client";
-import { ProjectsApi, TasksApi } from "@do-done/api-client";
+import type { Task } from "@do-done/shared";
+import { ProjectsApi, TasksApi, UserPrefsApi } from "@do-done/api-client";
 import { registerTools } from "./index.js";
 
 type Handler = (args: Record<string, unknown>) => Promise<{
@@ -69,5 +70,44 @@ describe("a task that is not there", () => {
     vi.spyOn(TasksApi.prototype, "update").mockResolvedValue(missing);
     const res = await tools().get(name)!({ id: "t" });
     expect(res.content[0]!.text).toBe("Error: no task with that id.");
+  });
+});
+
+describe("search_tasks keeps near-misses apart from matches", () => {
+  const row = (id: string, title: string) =>
+    ({ id, title, status: "not_started", priority: "p4", tags: [] }) as unknown as Task;
+  const exact = row("a", "Pay Natera bill");
+  const close = row("b", "Call Natura");
+
+  async function search(data: Task[], nearMissIds: string[]) {
+    vi.spyOn(UserPrefsApi.prototype, "get").mockResolvedValue({
+      data: null,
+      error: null,
+    } as never);
+    vi.spyOn(TasksApi.prototype, "search").mockResolvedValue({
+      data,
+      nearMissIds,
+      error: null,
+    });
+    const res = await tools().get("search_tasks")!({ query: "natera" });
+    return res.content[0]!.text;
+  }
+
+  it("lists them separately and leaves them out of the count", async () => {
+    const out = JSON.parse(await search([exact, close], ["b"]));
+    expect(out.count).toBe(1);
+    expect(out.tasks.map((t: Task) => t.id)).toEqual(["a"]);
+    expect(out.near_misses.map((t: Task) => t.id)).toEqual(["b"]);
+  });
+
+  it("reports no matches when every result is a near-miss", async () => {
+    const out = JSON.parse(await search([close], ["b"]));
+    expect(out).toMatchObject({ count: 0, tasks: [] });
+    expect(out.near_misses).toHaveLength(1);
+  });
+
+  it("leaves near_misses out when there are none", async () => {
+    expect(JSON.parse(await search([exact], []))).not.toHaveProperty("near_misses");
+    expect(await search([], [])).toBe("No tasks found matching your query.");
   });
 });
