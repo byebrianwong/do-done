@@ -13,8 +13,21 @@ const OTHER = "user-other";
 
 type Row = Record<string, unknown>;
 
+/** What `rpc` answers. The default is a database without the function. */
+type RpcAnswer = { data: unknown; error: unknown };
+const NO_FUNCTION: RpcAnswer = {
+  data: null,
+  error: { code: "PGRST202", message: "Could not find the function" },
+};
+
 function makeDb(tables: Record<string, Row[]>) {
   const searches: unknown[][] = [];
+  const rpcs: unknown[][] = [];
+  const rpcAnswer = { current: NO_FUNCTION };
+  const rpc = async (...args: unknown[]) => {
+    rpcs.push(args);
+    return rpcAnswer.current;
+  };
   function from(table: string) {
     const rows = (tables[table] ??= []);
     const filters: Array<(r: Row) => boolean> = [];
@@ -62,7 +75,7 @@ function makeDb(tables: Record<string, Row[]>) {
     );
     return builder;
   }
-  return { client: { from }, tables, searches };
+  return { client: { from, rpc }, tables, searches, rpcs, rpcAnswer };
 }
 
 const task = (id: string, user_id: string, extra: Row = {}): Row => ({
@@ -194,5 +207,60 @@ describe("search text", () => {
       ["fts", "electricity bill", { type: "websearch" }],
       ["fts", "electricity bill", { type: "websearch" }],
     ]);
+  });
+});
+
+describe("search uses the search_tasks function when there is one", () => {
+  const call = [
+    "search_tasks",
+    { p_user: ME, p_query: "natura", p_limit: 20 },
+  ];
+
+  it("passes its own user id, because the function has no other filter", async () => {
+    await tasks.search("natura");
+    expect(db.rpcs).toEqual([call]);
+  });
+
+  it("keeps the function's order and names the near-misses", async () => {
+    db.rpcAnswer.current = {
+      data: [
+        { task: task("exact", ME), near_miss: false },
+        { task: task("close", ME), near_miss: true },
+      ],
+      error: null,
+    };
+    const { data, nearMissIds, error } = await tasks.search("natura");
+    expect(error).toBeNull();
+    expect(data.map((t) => t.id)).toEqual(["exact", "close"]);
+    expect(nearMissIds).toEqual(["close"]);
+    expect(db.searches).toEqual([]);
+  });
+
+  it.each(["PGRST202", "42883"])(
+    "falls back to full-text search when it is missing (%s)",
+    async (code) => {
+      db.rpcAnswer.current = { data: null, error: { code, message: "missing" } };
+      const { data, nearMissIds, error } = await tasks.search("bill");
+      expect(error).toBeNull();
+      expect(data.map((t) => t.id)).toEqual(["mine"]);
+      expect(nearMissIds).toEqual([]);
+      expect(db.searches).toHaveLength(1);
+    }
+  );
+
+  it("reports any other failure instead of hiding it behind the fallback", async () => {
+    const failure = { code: "57014", message: "statement timeout" };
+    db.rpcAnswer.current = { data: null, error: failure };
+    const { data, error } = await tasks.search("bill");
+    expect(data).toEqual([]);
+    expect(error).toEqual(failure);
+    expect(db.searches).toEqual([]);
+  });
+
+  it("does not call it without a user id to pass", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await new TasksApi(db.client as any).search("bill");
+    expect(db.rpcs).toEqual([]);
+    expect(db.searches).toHaveLength(1);
   });
 });
