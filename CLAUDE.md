@@ -1972,8 +1972,11 @@ Seen on the iOS simulator against a local stand-in for Supabase: the offline sta
 the token refresh when the server came back, a refused refresh token, a change of
 account and an offline sign-out. Not seen on Android.
 
-The token running out while the app is open is covered by node tests, including one
-with the real auth-js. It has not been seen on a simulator or a device.
+The token running out while the app is open was seen on the iOS simulator too, on a
+network that accepts connections and never answers. The account went offline 4 to 7
+seconds after the expiry. The tasks and the garden stayed, a pull-to-refresh started
+just before let go, and quick-add failed at once. Five seconds after the network came
+back the lists were read again and the task could be added. Not seen on Android.
 
 ## Rows that arrive (mobile)
 
