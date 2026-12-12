@@ -3,7 +3,7 @@ import { createDoDoneServer } from "@do-done/mcp-server";
 import { getBaseUrl, getProtectedResourceMetadataUrl } from "@/lib/oauth/config";
 import { safeEqual } from "@/lib/oauth/crypto";
 import { resolveAccessToken } from "@/lib/oauth/store";
-import { createServiceSupabase } from "@/lib/supabase/service";
+import { createUserScopedSupabase } from "@/lib/supabase/user-scoped";
 
 // The MCP SDK and Supabase both need Node APIs; never run this on the edge.
 // No `dynamic` export: it was removed from route segment config in Next 16, and
@@ -79,11 +79,16 @@ async function authenticate(token: string): Promise<string | null> {
  * A fresh server is built per request and bound to the authenticated user,
  * because the tool registrars capture their user id at construction time —
  * reusing one instance across requests would serve one user's tasks to another.
+ *
+ * The tools query Supabase as that user, so row-level security applies to them.
+ * Only the token lookup in `resolveAccessToken` uses the service role.
  */
 async function handle(request: Request): Promise<Response> {
   if (
     !process.env.NEXT_PUBLIC_SUPABASE_URL ||
-    !process.env.SUPABASE_SERVICE_ROLE_KEY
+    !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    !process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    !process.env.SUPABASE_JWT_SIGNING_KEY
   ) {
     console.error("MCP route misconfigured: Supabase env vars are missing");
     return misconfigured();
@@ -99,10 +104,20 @@ async function handle(request: Request): Promise<Response> {
     return unauthorized(request, "The access token is invalid or expired.");
   }
 
+  // A malformed signing key stops here too. Falling back to the service role
+  // would keep the endpoint up with row-level security off.
+  let supabase: ReturnType<typeof createUserScopedSupabase>;
+  try {
+    supabase = createUserScopedSupabase(userId);
+  } catch (e) {
+    console.error(`MCP route misconfigured: ${(e as Error).message}`);
+    return misconfigured();
+  }
+
   // `baseUrl` is branding only: it points the connector's icon at this
   // deployment's /icon.png and links the entry back to the app.
   const server = createDoDoneServer({
-    supabase: createServiceSupabase(),
+    supabase,
     userId,
     baseUrl: getBaseUrl(request),
   });

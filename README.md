@@ -85,7 +85,7 @@ docs/            Design records + HANDOFF.md (current state)
 ### What each package exports (quick reference)
 
 - **`@do-done/shared`** — `TaskSchema`, `ProjectSchema`, `LocationSchema`, `UserPreferencesSchema`, … plus enums (`TaskStatus`, `TaskPriority`); constants (`PRIORITY_CONFIG`, `STATUS_CONFIG`, `FOCUS_SCORES`); utils (`todayLocalISO()`, `isOverdue()`, `formatTimeOfDay()`, `resolveQuickSchedule()`); and the sort/group/filter `display` engine shared by web + mobile.
-- **`@do-done/api-client`** — `createAnonClient()` (apps, RLS-scoped) / `createServiceClient()` (MCP, service role + explicit userId); `TasksApi` (`list`, `getById`, `create`, `update`, `complete`, `getInbox`, `getToday`, `getUpcoming`, `search`), `ProjectsApi`, `LocationsApi`, `GardenApi`, `UserPrefsApi`; the `useAutoSaveTask()` React hook.
+- **`@do-done/api-client`** — `createAnonClient()` (apps, RLS-scoped) / `createServiceClient()` (local stdio MCP, service role + explicit userId); `TasksApi` (`list`, `getById`, `create`, `update`, `complete`, `getInbox`, `getToday`, `getUpcoming`, `search`), `ProjectsApi`, `LocationsApi`, `GardenApi`, `UserPrefsApi`; the `useAutoSaveTask()` React hook.
 - **`@do-done/task-engine`** — `parseTaskInput()` (free text → structured task: `p1`, `#size`, `/today`, `/Project`, NLP dates), `generateFocusList()`, `generateWeeklySummary()`, `scheduleTasks()`, `detectRecurrence()`.
 - **`@do-done/ui`** — `colors`, `spacing`, `typography`, `radius` design tokens (`as const`).
 
@@ -117,7 +117,7 @@ pnpm lint
 > Calendar**: its redirect URI is registered as
 > `http://localhost:3000/api/calendar/callback`, and any other port is rejected.
 
-**Environment variables** (`.env.example` → `.env.local`): `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `POWERSYNC_URL`, `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` (Calendar OAuth), and `DO_DONE_USER_ID` for the MCP server.
+**Environment variables** (`.env.example` → `.env.local`): `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `POWERSYNC_URL`, `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` (Calendar OAuth), `DO_DONE_USER_ID` for the MCP server, and `SUPABASE_JWT_SIGNING_KEY` for the hosted MCP endpoint (secret: it signs the tokens that make its queries run under row-level security).
 
 ---
 

@@ -238,9 +238,10 @@ export class TasksApi {
    * Live rows, list items and tasks alike. Not for general use — the two
    * doors below are, and they are the only callers.
    *
-   * Scoped to the user here, so no read can leave it out. The MCP server holds
-   * a service-role client, which RLS does not apply to, so this filter is the
-   * only thing keeping one account's tasks out of another's results. It used to
+   * Scoped to the user here, so no read can leave it out. The stdio MCP
+   * server holds a service-role client, which RLS does not apply to, so there
+   * this filter is the only thing keeping one account's tasks out of another's
+   * results. Everywhere else it is a second check behind RLS. It used to
    * be repeated in each read, and `search`, `getById` and the prior-row read in
    * `update` did not have it.
    */
