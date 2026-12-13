@@ -21,6 +21,7 @@ apps/mobile/modules/*/android/build/
 
 # Supabase CLI per-developer scratch — project ref + version pins
 supabase/.temp/
+supabase/.branches/
 
 # env
 .env
@@ -35,3 +36,8 @@ supabase/.temp/
 # OS
 .DS_Store
 Thumbs.db
+
+# Playwright
+test-results/
+playwright-report/
+e2e-results.json

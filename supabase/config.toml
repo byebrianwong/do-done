@@ -1,0 +1,60 @@
+# The local Supabase stack that the database tests and the E2E suites run
+# against: `pnpm db:start`. Production is configured in the dashboard, not here.
+# Never run `supabase config push`: it would overwrite production with these
+# test settings.
+#
+# The ports are not the CLI's defaults (54321 and up), so this stack can run
+# beside another project's.
+project_id = "do-done"
+
+[api]
+enabled = true
+port = 55321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+# Same as production. TasksApi has to page past it.
+max_rows = 1000
+
+[db]
+port = 55322
+shadow_port = 55320
+major_version = 17
+
+[db.migrations]
+enabled = true
+
+[db.seed]
+enabled = false
+
+[auth]
+enabled = true
+site_url = "http://localhost:3417"
+additional_redirect_urls = ["http://localhost:3417/**", "dodone://auth-callback"]
+jwt_expiry = 3600
+enable_signup = true
+enable_anonymous_sign_ins = false
+
+[auth.email]
+enable_signup = true
+# Tests create users through the admin API, already confirmed.
+enable_confirmations = false
+
+[auth.rate_limit]
+sign_in_sign_ups = 1000
+token_refresh = 1000
+
+[storage]
+enabled = true
+file_size_limit = "50MiB"
+
+# Not used by the tests. Leaving them out makes the stack start faster.
+[realtime]
+enabled = false
+[studio]
+enabled = false
+[local_smtp]
+enabled = false
+[analytics]
+enabled = false
+[edge_runtime]
+enabled = false
