@@ -1,0 +1,19 @@
+# The composer sits above the keyboard. The button is tapped by its position,
+# so if the keyboard covered it the tap would press a key and add nothing.
+appId: com.beamer408.dodone
+env:
+  FLOW: quick-add
+---
+- runFlow: ../lib/login.yaml
+- tapOn:
+    id: "quick-add-button"
+- assertVisible:
+    id: "quick-add-input"
+- inputText: "Buy stamps"
+- takeScreenshot: composer
+- tapOn:
+    id: "quick-add-submit"
+- assertNotVisible:
+    id: "quick-add-input"
+- assertVisible: "Buy stamps"
+- takeScreenshot: added

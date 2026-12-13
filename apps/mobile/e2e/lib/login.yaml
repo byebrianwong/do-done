@@ -1,0 +1,20 @@
+# Signs in through the real login screen, from a fresh install.
+appId: com.beamer408.dodone
+---
+# Every permission is granted, so no system dialog covers the app.
+- launchApp:
+    clearState: true
+    permissions:
+      all: allow
+- extendedWaitUntil:
+    visible: "Welcome back"
+    timeout: 60000
+- tapOn:
+    id: "login-email"
+- inputText: ${FLOW}-${RUN}@example.test
+- pressKey: Enter
+- inputText: ${PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: "Switch to Upcoming"
+    timeout: 60000

@@ -14,6 +14,11 @@ function gitInfo() {
   }
 }
 
+// The APK the emulator tests run: plain http allowed, and no over-the-air
+// updates, so the bundle under test is the only one it can load. Set by
+// e2e/build-apk.mjs and by nothing else.
+const isE2E = process.env.DODONE_E2E === "1";
+
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: "DoDone",
@@ -34,6 +39,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   updates: {
     url: "https://u.expo.dev/e987bcc6-0e98-4b76-960c-40756e452fef",
+    ...(isE2E ? { enabled: false } : {}),
   },
   splash: {
     image: "./assets/images/splash-icon.png",
@@ -231,6 +237,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // because `android/` is gitignored. Built by its own EAS profile — it is
     // not in the phone APK. See plugins/withWearApp.js and wear/README.md.
     "./plugins/withWearApp",
+    ...(isE2E ? ["./plugins/withE2EBuild"] : []),
   ],
   experiments: {
     typedRoutes: true,

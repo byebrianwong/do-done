@@ -39,3 +39,7 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Emulator tests: the APK, the cached base, and what a run left behind
+/e2e/build
+/e2e/results

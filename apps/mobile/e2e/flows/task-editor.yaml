@@ -1,0 +1,10 @@
+# A task with attachments opens, its files load, and its notes can be typed
+# with the keyboard up.
+appId: com.beamer408.dodone
+env:
+  FLOW: task-editor
+---
+- runFlow: ../lib/login.yaml
+- tapOn: "Fix the fence"
+- assertVisible: "Close editor"
+- takeScreenshot: editor

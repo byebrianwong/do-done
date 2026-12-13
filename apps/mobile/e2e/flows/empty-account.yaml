@@ -1,0 +1,16 @@
+# An account with nothing in it says so. An empty Inbox used to draw nothing.
+appId: com.beamer408.dodone
+env:
+  FLOW: empty-account
+---
+- runFlow: ../lib/login.yaml
+- assertVisible: "Nothing scheduled today"
+- tapOn: "Tasks"
+- assertVisible: "No tasks yet"
+- tapOn: "Switch to Inbox"
+- assertVisible: "Inbox is empty"
+- takeScreenshot: empty-inbox
+- tapOn: "Lists"
+- assertVisible: "No lists yet"
+- tapOn: "Projects"
+- assertVisible: "New project"

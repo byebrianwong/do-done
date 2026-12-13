@@ -1,0 +1,32 @@
+# Swiping right completes a task, Undo brings the row back, and the buttons
+# behind a left swipe work.
+appId: com.beamer408.dodone
+env:
+  FLOW: complete-and-undo
+---
+- runFlow: ../lib/login.yaml
+- extendedWaitUntil:
+    visible: "Mow the lawn"
+    timeout: 20000
+- swipe:
+    from:
+      text: "Mow the lawn"
+    direction: RIGHT
+- assertVisible: "Completed “Mow the lawn”"
+- assertNotVisible: "Mow the lawn"
+- tapOn: "Undo"
+- assertVisible: "Mow the lawn"
+- takeScreenshot: undone
+- swipe:
+    from:
+      text: "Sweep the porch"
+    direction: RIGHT
+- assertVisible: "Completed “Sweep the porch”"
+- assertNotVisible: "Sweep the porch"
+- swipe:
+    from:
+      text: "Empty the bins"
+    direction: LEFT
+- tapOn: "Tomorrow"
+- assertNotVisible: "Empty the bins"
+- assertVisible: "Mow the lawn"
