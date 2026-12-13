@@ -60,6 +60,22 @@ export function adb(serial, ...args) {
 }
 
 /**
+ * A slow emulator's home screen can stop responding while it starts, and the
+ * dialog saying so covers the app for the whole run.
+ *
+ * This hides our own crash dialogs too. run.mjs reads the log for those.
+ */
+export function hideErrorDialogs(serial) {
+  adb(serial, "shell", "settings", "put", "global", "hide_error_dialogs", "1");
+  // The setting does not close a dialog that is already up. Stopping the app it
+  // is about does.
+  const windows = adb(serial, "shell", "dumpsys", "window", "windows");
+  for (const [, app] of windows.matchAll(/Application Not Responding: ([\w.]+)/g)) {
+    adb(serial, "shell", "am", "force-stop", app);
+  }
+}
+
+/**
  * Touches sent straight to the emulator, for a step Maestro is too slow for. It
  * reads the whole screen around each action, which takes seconds while anything
  * is moving. Positions are percentages of the screen.

@@ -13,7 +13,7 @@ import { createServer } from "node:http";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { createAccount } from "./lib/accounts.mjs";
-import { adb, mobileRoot, phone, pickEmulator } from "./lib/android.mjs";
+import { adb, hideErrorDialogs, mobileRoot, phone, pickEmulator } from "./lib/android.mjs";
 import { APP_ID, WEB_APP_PORT } from "./lib/constants.mjs";
 import { scenarios } from "./lib/scenarios.mjs";
 
@@ -106,9 +106,7 @@ try {
 
   adb(serial, "install", "-r", apk);
   adb(serial, "shell", "cmd", "alarm", "set-timezone", timezone);
-  // A slow emulator's home screen can stop responding, and the dialog saying so
-  // covers the app. This hides our own crash dialogs too. The log has those.
-  adb(serial, "shell", "settings", "put", "global", "hide_error_dialogs", "1");
+  hideErrorDialogs(serial);
   adb(serial, "logcat", "-G", "16M");
   adb(serial, "logcat", "-c");
 
