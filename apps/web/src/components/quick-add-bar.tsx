@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { afterPress } from "@/lib/after-press";
 import { useQuickAddComposer } from "@/lib/use-quick-add-composer";
 import { useQuickAddContext } from "@/lib/quick-add-context";
 import type { QuickAddSeed } from "@/lib/quick-add";
@@ -69,9 +70,12 @@ export function QuickAddBar({
   function handleBlur(e: React.FocusEvent<HTMLFormElement>) {
     // Collapse only when focus leaves the whole bar (not when it moves between
     // the input, a chip, or an open popover — all live inside the form).
-    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-      setFocused(false);
-    }
+    const form = e.currentTarget;
+    if (form.contains(e.relatedTarget as Node | null)) return;
+    afterPress(() => {
+      // Focus may have come back while the press was held.
+      if (!form.contains(document.activeElement)) setFocused(false);
+    });
   }
 
   async function handleSubmit(e: React.FormEvent) {
