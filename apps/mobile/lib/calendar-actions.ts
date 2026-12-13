@@ -9,6 +9,7 @@
  * so the auth proxy does not answer it with the login page.
  */
 import { queryClient } from './query-client';
+import { accountStore } from './account-store';
 import { supabase } from './supabase';
 import { calendarKeys, webAppBase } from './calendar-queries';
 import {
@@ -32,7 +33,12 @@ export class CalendarActionError extends Error {
 async function bearer(): Promise<string> {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
-  if (!token) throw new CalendarActionError('You are signed out.');
+  if (!token) {
+    // Signed in with an expired token and no network. See lib/account.ts.
+    throw new CalendarActionError(
+      accountStore.current().session ? 'No connection. Try again.' : 'You are signed out.'
+    );
+  }
   return token;
 }
 

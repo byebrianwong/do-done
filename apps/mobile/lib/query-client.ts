@@ -1,8 +1,9 @@
 import { AppState, Platform } from 'react-native';
 import { useCallback, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
-import { QueryClient, focusManager } from '@tanstack/react-query';
+import { QueryClient, focusManager, onlineManager } from '@tanstack/react-query';
 import { shouldRefetchOnFocus } from './focus-refresh';
+import { settledOrOffline } from './settled-or-offline';
 
 /**
  * How long a query may sit unobserved before it's collected.
@@ -91,10 +92,14 @@ export function usePullToRefresh(refetch: () => Promise<unknown> | unknown) {
   const [refreshing, setRefreshing] = useState(false);
 
   const onRefresh = useCallback(() => {
+    // Queries are paused until the sign-in is refreshed (`query-persist.ts`).
+    // A refetch would not settle before then, and the spinner would hang.
+    if (!onlineManager.isOnline()) return;
     setRefreshing(true);
     // refetch() settles when the request does, whatever its outcome — a failed
     // refresh has to release the spinner too, or the list is stuck spinning.
-    Promise.resolve(refetch()).finally(() => setRefreshing(false));
+    // So does running out of token halfway, which pauses it.
+    void settledOrOffline(Promise.resolve(refetch())).then(() => setRefreshing(false));
   }, [refetch]);
 
   return { refreshing, onRefresh };

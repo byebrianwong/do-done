@@ -280,7 +280,8 @@ builds fail. Production is unaffected. Treat Vercel red on a PR as cosmetic unle
 production is also failing.
 
 Env vars the app expects (from `.env.example` **[verified]**): `SUPABASE_URL`,
-`SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `POWERSYNC_URL`,
+`SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SIGNING_KEY`
+(hosted MCP endpoint, which answers 500 without it), `POWERSYNC_URL`,
 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `CALENDAR_CRON_SECRET`, `APP_URL`,
 `DO_DONE_USER_ID`, `MCP_BEARER_TOKEN`, `NEXT_PUBLIC_SUPABASE_URL`,
 `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `APPLE_APP_ID`, `ANDROID_CERT_FINGERPRINTS`.

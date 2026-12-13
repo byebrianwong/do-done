@@ -210,6 +210,79 @@ describe("TasksApi.create — subtask project inheritance", () => {
   });
 });
 
+/**
+ * A create whose insert hits the primary key, with `existing` as what a read
+ * by id returns (null when RLS hides the row).
+ */
+function makeDuplicateStub(existing: Task | null) {
+  const supabase = {
+    from() {
+      let op: "select" | "insert" = "select";
+      const proxy: unknown = new Proxy(
+        {},
+        {
+          get(_t, prop: string) {
+            if (prop === "insert") {
+              return () => {
+                op = "insert";
+                return proxy;
+              };
+            }
+            if (prop === "single" || prop === "maybeSingle") {
+              return () =>
+                Promise.resolve(
+                  op === "insert"
+                    ? { data: null, error: { code: "23505", message: "duplicate key" } }
+                    : { data: existing, error: existing ? null : { code: "PGRST116" } }
+                );
+            }
+            return () => proxy;
+          },
+        }
+      );
+      return proxy;
+    },
+  };
+  return { supabase };
+}
+
+describe("TasksApi.create — a create that names its id", () => {
+  const id = "00000000-0000-4000-8000-0000000000aa";
+
+  it("hands back the row that exists when a replay hits the primary key", async () => {
+    const { supabase } = makeDuplicateStub(makeTask({ id, title: "Buy milk" }));
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const api = new TasksApi(supabase as any, "user-1");
+
+    const { data, error } = await api.create({ id, title: "Buy milk" });
+
+    expect(error).toBeNull();
+    expect(data?.id).toBe(id);
+  });
+
+  it("keeps the conflict an error when the row is not this user's to read", async () => {
+    const { supabase } = makeDuplicateStub(null);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const api = new TasksApi(supabase as any, "user-1");
+
+    const { data, error } = await api.create({ id, title: "Buy milk" });
+
+    expect(data).toBeNull();
+    expect((error as unknown as { code: string }).code).toBe("23505");
+  });
+
+  it("does not read back on a conflict when no id was named", async () => {
+    const { supabase } = makeDuplicateStub(makeTask({ id }));
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const api = new TasksApi(supabase as any, "user-1");
+
+    const { data, error } = await api.create({ title: "Buy milk" });
+
+    expect(data).toBeNull();
+    expect(error).not.toBeNull();
+  });
+});
+
 // ── bulkUpdate: partial failure + bounded fan-out ──────────────────────
 
 /**
@@ -704,6 +777,34 @@ describe("TasksApi.reopen — the status a task comes back at", () => {
     await api.reopen("t1", "done");
 
     expect(updates[0]).toMatchObject({ status: "not_started" });
+  });
+});
+
+describe("TasksApi.complete — a completion sent late", () => {
+  it("keeps the time the task was ticked off", async () => {
+    const { supabase, updates } = makeSyncStub({ timezone: "UTC" }, makeTask());
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const api = new TasksApi(supabase as any, "user-1");
+
+    await api.complete("t1", "2026-12-05T23:00:00.000Z");
+
+    expect(updates[0]).toMatchObject({
+      status: "done",
+      completed_at: "2026-12-05T23:00:00.000Z",
+    });
+  });
+
+  it("does not move the time of a task that is already done", async () => {
+    const { supabase, updates } = makeSyncStub(
+      { timezone: "UTC" },
+      makeTask({ status: "done", completed_at: "2026-08-01T10:00:00.000Z" })
+    );
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const api = new TasksApi(supabase as any, "user-1");
+
+    await api.complete("t1", "2026-12-05T23:00:00.000Z");
+
+    expect(updates[0]).not.toHaveProperty("completed_at");
   });
 });
 

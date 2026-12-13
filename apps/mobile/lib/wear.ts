@@ -267,6 +267,10 @@ async function doSync(): Promise<boolean> {
   const { data } = await supabase.auth.getSession();
   const session = data.session;
   if (!session?.user) {
+    // No token is not the same as signed out: the phone can be offline with an
+    // expired one. Leave the watch what it has. See lib/account.ts.
+    const { accountStore } = await import('@/lib/account-store');
+    if (accountStore.current().session) return false;
     // Signed out on the phone means signed out on the wrist. Clearing rather
     // than leaving the last snapshot up, for the reason `clearWatchData` gives.
     await clearWatch();
