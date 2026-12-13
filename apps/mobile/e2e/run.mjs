@@ -13,7 +13,7 @@ import { createServer } from "node:http";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { createAccount } from "./lib/accounts.mjs";
-import { adb, hideErrorDialogs, mobileRoot, phone, pickEmulator } from "./lib/android.mjs";
+import { adb, bootId, hideErrorDialogs, mobileRoot, phone, pickEmulator, waitForBoot } from "./lib/android.mjs";
 import { APP_ID, WEB_APP_PORT } from "./lib/constants.mjs";
 import { scenarios } from "./lib/scenarios.mjs";
 
@@ -86,17 +86,25 @@ function calendarEvent() {
   };
 }
 
-// Short, because the emulator types them one key at a time.
-const run = randomUUID().slice(0, 6);
-const password = randomUUID().slice(0, 8);
+/** The accounts of the attempt in progress, by flow. */
 const accounts = new Map();
-const failures = [];
 
-rmSync(results, { recursive: true, force: true });
-mkdirSync(results, { recursive: true });
+/** Removes the attempt's accounts. E2E_KEEP=1 leaves one signed in to look at. */
+async function removeAccounts() {
+  for (const account of process.env.E2E_KEEP === "1" ? [] : accounts.values()) {
+    await account.remove().catch((error) => console.error(`Could not remove ${account.email}: ${error.message}`));
+  }
+  accounts.clear();
+}
 
-try {
-  await new Promise((done, fail) => webApp.on("error", fail).listen(WEB_APP_PORT, done));
+/** Seeds the accounts, runs the flows, and returns what went wrong. */
+async function runFlows() {
+  // Short, because the emulator types them one key at a time.
+  const run = randomUUID().slice(0, 6);
+  const password = randomUUID().slice(0, 8);
+  const failures = [];
+  rmSync(results, { recursive: true, force: true });
+  mkdirSync(results, { recursive: true });
 
   for (const name of names) {
     const account = await createAccount({ email: `${name}-${run}@example.test`, password, timezone });
@@ -137,6 +145,7 @@ try {
 
   // A crash, a freeze or an uncaught JS error fails the run even when every
   // flow passed.
+  await waitForBoot(serial);
   const log = adb(serial, "logcat", "-d");
   writeFileSync(join(results, "logcat.txt"), log);
   const errors = log.split("\n").filter(
@@ -147,13 +156,27 @@ try {
       (/ F (DEBUG|libc) +: /.test(line) && line.includes("dodone")),
   );
   if (errors.length) failures.push(`The app logged errors:\n${errors.slice(0, 20).join("\n")}`);
+  return failures;
+}
+
+let failures;
+try {
+  await new Promise((done, fail) => webApp.on("error", fail).listen(WEB_APP_PORT, done));
+  await waitForBoot(serial);
+  const boot = bootId(serial);
+  failures = await runFlows();
+  // The emulated phone's kernel sometimes panics on a CI machine, and the phone
+  // restarts under the tests. That says nothing about the app, so run them
+  // again, once. Nothing else is retried here.
+  if (failures.length && bootId(serial) !== boot) {
+    console.log("\nThe emulator restarted during the run. Starting again.\n");
+    await removeAccounts();
+    failures = await runFlows();
+  }
 } finally {
   webApp.close();
   webApp.closeAllConnections();
-  // E2E_KEEP=1 leaves the app signed in to a working account, to look at by hand.
-  for (const account of process.env.E2E_KEEP === "1" ? [] : accounts.values()) {
-    await account.remove().catch((error) => console.error(`Could not remove ${account.email}: ${error.message}`));
-  }
+  await removeAccounts();
 }
 
 if (failures.length) {

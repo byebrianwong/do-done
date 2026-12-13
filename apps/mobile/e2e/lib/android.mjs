@@ -2,6 +2,7 @@
 import { execFile, execFileSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
@@ -57,6 +58,24 @@ export function adb(serial, ...args) {
     encoding: "utf8",
     maxBuffer: 256 * 1024 * 1024,
   });
+}
+
+/** Different after every restart of the phone, and the same until then. */
+export function bootId(serial) {
+  return adb(serial, "shell", "cat", "/proc/sys/kernel/random/boot_id").trim();
+}
+
+/** Waits until the phone has started and can install apps. */
+export async function waitForBoot(serial) {
+  for (const deadline = Date.now() + 180_000; Date.now() < deadline; await setTimeout(2_000)) {
+    try {
+      const booted = adb(serial, "shell", "getprop", "sys.boot_completed").trim() === "1";
+      if (booted && adb(serial, "shell", "pm", "path", "android").startsWith("package:")) return;
+    } catch {
+      // Not reachable yet.
+    }
+  }
+  throw new Error("The emulator did not start.");
 }
 
 /**
