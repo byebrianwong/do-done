@@ -9,15 +9,28 @@ env:
     text: "Lists"
     waitToSettleTimeoutMs: 300
 - tapOn: "Groceries"
-- extendedWaitUntil:
-    visible: "Oat milk"
-    timeout: 20000
-- assertVisible: "Target"
-- assertVisible: "Bananas"
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Oat milk"
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Target"
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Bananas"
 - takeScreenshot: list
 - tapOn: "Mark Oat milk as bought"
-- assertVisible: "Got it"
-- assertVisible: "Oat milk"
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Got it"
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Oat milk"
 - takeScreenshot: list-after-tick
 - tapOn: "Navigate up"
 - assertVisible: "New list"

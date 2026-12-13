@@ -10,13 +10,17 @@ env:
 - tapOn:
     text: "Tasks"
     waitToSettleTimeoutMs: 300
-- extendedWaitUntil:
-    visible: "Mow the lawn"
-    timeout: 20000
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Mow the lawn"
 # Swipes "Mow the lawn" to done and presses Undo. Undo is there for nine seconds,
 # and Maestro can take longer than that to reach it.
 - runScript: ../lib/gesture.js
-- assertVisible: "Mow the lawn"
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Mow the lawn"
 - takeScreenshot: undone
 - swipe:
     from:
@@ -28,6 +32,9 @@ env:
       text: "Empty the bins"
     direction: LEFT
 - tapOn: "Tomorrow"
-- assertVisible: "Empty the bins"
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Empty the bins"
 - assertVisible: "Tomorrow"
 - takeScreenshot: rescheduled

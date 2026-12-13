@@ -17,5 +17,8 @@ env:
     waitToSettleTimeoutMs: 300
 - assertNotVisible:
     id: "quick-add-input"
-- assertVisible: "Buy stamps"
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Buy stamps"
 - takeScreenshot: added

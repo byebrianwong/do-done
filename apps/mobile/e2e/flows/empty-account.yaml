@@ -4,15 +4,27 @@ env:
   FLOW: empty-account
 ---
 - runFlow: ../lib/login.yaml
-- assertVisible: "Nothing scheduled today"
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Nothing scheduled today"
 - tapOn:
     text: "Tasks"
     waitToSettleTimeoutMs: 300
-- assertVisible: "No tasks yet"
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "No tasks yet"
 - tapOn: "Switch to Inbox"
-- assertVisible: "Inbox is empty"
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Inbox is empty"
 - takeScreenshot: empty-inbox
 - tapOn: "Lists"
-- assertVisible: "No lists yet"
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "No lists yet"
 - tapOn: "Projects"
 - assertVisible: "New project"

@@ -67,6 +67,8 @@ The runner refuses to start if one is missing.
   flow that passes either way checks nothing.
 - **Add a `check` for anything the flow writes.** Lists change before the write
   lands, so the screen can look right after a write that never arrived.
+- **Use `lib/see.yaml` for text a person has to read**, not `assertVisible`.
+  Maestro counts a title squashed to no height as visible.
 - **Match text in full.** Maestro reads a selector as a regular expression that
   has to match the whole text, so `"Oat milk"` does not match `"Open Oat milk"`.
 - **Avoid steps on a screen that keeps moving.** Maestro reads the whole screen

@@ -22,6 +22,7 @@ import {
 } from "node:fs";
 import { createRequire } from "node:module";
 import { join, relative } from "node:path";
+import { setTimeout } from "node:timers/promises";
 import { localSupabase } from "../../../tools/testing/local-supabase.mjs";
 import { androidHome, buildTools, mobileRoot } from "./lib/android.mjs";
 import { EMULATOR_HOST, WEB_APP_PORT } from "./lib/constants.mjs";
@@ -105,7 +106,7 @@ function bundleJs() {
   return { bundle, assets };
 }
 
-function buildBase(base, assets) {
+async function buildBase(base, assets) {
   // --clean, so nothing from an earlier build or a hand edit is left in it.
   // prebuild also rewrites the `android` and `ios` scripts in package.json.
   const packageJson = join(mobileRoot, "package.json");
@@ -115,24 +116,37 @@ function buildBase(base, assets) {
   } finally {
     writeFileSync(packageJson, original);
   }
-  run(
-    "./gradlew",
-    [
-      ":app:assembleRelease",
-      `-PreactNativeArchitectures=${abi}`,
-      "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g",
-      "--no-daemon",
-      "--console=plain",
-      // Lint analyses every module for a release build and reports nothing here.
-      "-x", "lintVitalAnalyzeRelease", "-x", "lintVitalReportRelease", "-x", "lintVitalRelease",
-    ],
-    {
-      cwd: androidDir,
-      // Gradle bundles the JS too. That copy is replaced below, and this
-      // address makes sure it could reach nothing if it ever were not.
-      env: { ...env, EXPO_PUBLIC_SUPABASE_URL: "http://replaced.invalid", EXPO_PUBLIC_SUPABASE_ANON_KEY: "replaced" },
-    },
-  );
+  const gradle = () =>
+    run(
+      "./gradlew",
+      [
+        ":app:assembleRelease",
+        `-PreactNativeArchitectures=${abi}`,
+        "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g",
+        "--no-daemon",
+        "--console=plain",
+        // Lint analyses every module for a release build and reports nothing here.
+        "-x", "lintVitalAnalyzeRelease", "-x", "lintVitalReportRelease", "-x", "lintVitalRelease",
+      ],
+      {
+        cwd: androidDir,
+        // Gradle bundles the JS too. That copy is replaced below, and this
+        // address makes sure it could reach nothing if it ever were not.
+        env: { ...env, EXPO_PUBLIC_SUPABASE_URL: "http://replaced.invalid", EXPO_PUBLIC_SUPABASE_ANON_KEY: "replaced" },
+      },
+    );
+  // Maven Central sometimes refuses a CI runner with 429 Too Many Requests. What
+  // was downloaded and compiled is kept, so another attempt only does the rest.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      gradle();
+      break;
+    } catch (error) {
+      if (attempt === 3) throw error;
+      console.log(`Gradle failed. Attempt ${attempt + 1} of 3 in a minute.`);
+      await setTimeout(60_000);
+    }
+  }
   copyFileSync(join(androidDir, "app/build/outputs/apk/release/app-release.apk"), base);
   copyFileSync(join(androidDir, "app/debug.keystore"), keystore);
   writeFileSync(`${base}.assets`, assets);
@@ -150,10 +164,10 @@ const { bundle, assets } = bundleJs();
 
 if (!existsSync(base)) {
   console.log(`No base APK for ${key}. Building one.`);
-  buildBase(base, assets);
+  await buildBase(base, assets);
 } else if (readFileSync(`${base}.assets`, "utf8") !== assets) {
   console.log("The bundle's images or fonts changed. Rebuilding the base APK.");
-  buildBase(base, assets);
+  await buildBase(base, assets);
 } else {
   console.log(`Reusing the base APK for ${key}.`);
 }

@@ -21,7 +21,14 @@ env:
     element: "Twelve panels, two posts short."
     direction: DOWN
     visibilityPercentage: 100
-- assertVisible: "fence.png"
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Twelve panels, two posts short."
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "fence.png"
 - takeScreenshot: attachments
 - tapOn: "Close"
 - assertVisible: "Switch to Inbox"

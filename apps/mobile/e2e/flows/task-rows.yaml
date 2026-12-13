@@ -8,10 +8,20 @@ env:
 - tapOn:
     text: "Tasks"
     waitToSettleTimeoutMs: 300
-- extendedWaitUntil:
-    visible: "Water the plants"
-    timeout: 20000
-- assertVisible: "Pay the rent"
-- assertVisible: "Today · Home"
-- assertVisible: "Book a hotel"
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Water the plants"
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Pay the rent"
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Today · Home"
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Book a hotel"
 - takeScreenshot: task-rows
