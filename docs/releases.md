@@ -23,7 +23,7 @@ and from the Actions tab.
 
 **The schema check cannot see everything.** It asks production's API with the public key
 that ships in the app. The API names a missing table, column or function. It says nothing
-about a changed function body, trigger, policy, index or column type, so a migration that
+about a changed function body, trigger, policy, permission, index or column type, so a migration that
 changes only those can be missing without a failure here. `supabase migration list --linked`
 compares the ledger itself, and needs the database password.
 
