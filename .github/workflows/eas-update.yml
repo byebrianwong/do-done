@@ -49,7 +49,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: ./.github/actions/production-schema
+      - name: Compare production with the migrations
+        uses: ./.github/actions/production-schema
         with:
           url: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
           anon-key: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}

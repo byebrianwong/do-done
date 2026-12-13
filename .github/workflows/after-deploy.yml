@@ -38,7 +38,8 @@ jobs:
     steps:
       # On a deployment this is the commit that was deployed.
       - uses: actions/checkout@v4
-      - uses: ./.github/actions/production-schema
+      - name: Compare production with the migrations
+        uses: ./.github/actions/production-schema
         with:
           url: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
           anon-key: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
@@ -63,12 +64,18 @@ jobs:
     name: Report a failure
     needs: [schema, site]
     # `!cancelled()` because both jobs above are skipped when the deploy failed.
-    if: failure()
+    if: >-
+      !cancelled()
+      && github.event_name == 'deployment_status'
+      && github.event.deployment.environment == 'Production'
+      && (contains(needs.*.result, 'failure')
+      || contains(fromJSON('["failure", "error"]'), github.event.deployment_status.state))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
       actions: read
+      issues: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -78,4 +85,4 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           DEPLOY_FAILED: ${{ github.event.deployment_status.state != 'success' && 'Vercel could not deploy this commit to production.' || '' }}
-        run: node tools/release/report.mjs --dry-run
+        run: node tools/release/report.mjs "$DEPLOY_FAILED"
