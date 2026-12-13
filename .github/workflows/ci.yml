@@ -78,6 +78,9 @@ jobs:
         run: pnpm db:start > /dev/null
       - name: Test
         run: pnpm test:db
+      # Starts its own database, on other ports, with a signing key it makes.
+      - name: Test the hosted MCP endpoint
+        run: pnpm --filter web test:mcp
 
   web:
     name: Web build and E2E

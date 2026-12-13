@@ -1,4 +1,3 @@
-import { MCP_TOKEN } from "./constants.mjs";
 import { expect, test } from "./fixtures";
 import { apiPathsUsedByMobile, pagesUnder } from "./routes";
 
@@ -60,39 +59,15 @@ test.describe("routes the phone calls", () => {
   });
 });
 
-test.describe("MCP", () => {
-  const call = (method: string, params: unknown = {}) => ({
-    headers: { accept: "application/json, text/event-stream" },
-    data: { jsonrpc: "2.0", id: 1, method, params },
-  });
-
-  test("refuses a call with no token or a wrong one", async ({ request }) => {
-    const attempts: Record<string, string>[] = [{}, { authorization: "Bearer wrong" }];
-    for (const headers of attempts) {
-      const options = call("tools/list");
-      const response = await request.post("/api/mcp", {
-        ...options,
-        headers: { ...options.headers, ...headers },
-      });
-      expect(response.status()).toBe(401);
-    }
-  });
-
-  test("creates a task and finds it again", async ({ request }) => {
-    const tool = async (name: string, args: unknown) => {
-      const options = call("tools/call", { name, arguments: args });
-      const response = await request.post("/api/mcp", {
-        ...options,
-        headers: { ...options.headers, authorization: `Bearer ${MCP_TOKEN}` },
-      });
-      expect(response.status()).toBe(200);
-      const body = await response.text();
-      expect(body).not.toContain('"isError":true');
-      return body;
-    };
-    const title = `From MCP ${Date.now()}`;
-    await tool("create_task", { title });
-    expect(await tool("search_tasks", { query: title })).toContain(title);
-    await tool("get_agenda", {});
-  });
+// What the tools do once signed in is covered by `test:mcp`, which runs against
+// a database that trusts a signing key made for the test.
+test("the MCP endpoint refuses a call with no token or a wrong one", async ({ request }) => {
+  const attempts: Record<string, string>[] = [{}, { authorization: "Bearer wrong" }];
+  for (const headers of attempts) {
+    const response = await request.post("/api/mcp", {
+      headers: { accept: "application/json, text/event-stream", ...headers },
+      data: { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} },
+    });
+    expect(response.status()).toBe(401);
+  }
 });

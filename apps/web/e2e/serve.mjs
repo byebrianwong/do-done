@@ -4,24 +4,17 @@
 // `next dev` would be quicker to start, but it does not run the code that
 // ships: no prerendering, no minified bundle, and different error handling.
 import { spawn, spawnSync } from "node:child_process";
-import { createClient } from "@supabase/supabase-js";
+import { generateKeyPairSync } from "node:crypto";
 import { localSupabase } from "../../../tools/testing/local-supabase.mjs";
-import { MCP_TOKEN, MCP_USER_EMAIL, PORT } from "./constants.mjs";
+import { PORT } from "./constants.mjs";
 
 const { url, anonKey, serviceKey } = localSupabase();
 
-// The MCP endpoint's static token acts as one fixed user, named when the server
-// starts, so that user has to exist before it does. Made fresh each run.
-const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
-const { data: existing } = await admin.auth.admin.listUsers({ perPage: 1000 });
-for (const user of existing.users.filter((u) => u.email === MCP_USER_EMAIL)) {
-  await admin.auth.admin.deleteUser(user.id);
-}
-const { data, error } = await admin.auth.admin.createUser({
-  email: MCP_USER_EMAIL,
-  email_confirm: true,
-});
-if (error) throw error;
+// The MCP endpoint answers 500 without a signing key. The database does not trust
+// this one, so it only gets as far as the token check, which is all that is
+// tested here.
+const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+const signingKey = JSON.stringify({ ...privateKey.export({ format: "jwk" }), kid: "e2e" });
 
 const env = {
   ...process.env,
@@ -35,8 +28,7 @@ const env = {
   NEXT_PUBLIC_SUPABASE_ANON_KEY: anonKey,
   SUPABASE_SERVICE_ROLE_KEY: serviceKey,
   APP_URL: `http://localhost:${PORT}`,
-  MCP_BEARER_TOKEN: MCP_TOKEN,
-  DO_DONE_USER_ID: data.user.id,
+  SUPABASE_JWT_SIGNING_KEY: signingKey,
   CALENDAR_CRON_SECRET: "e2e-cron-secret",
   GOOGLE_CLIENT_ID: "e2e-client-id",
   GOOGLE_CLIENT_SECRET: "e2e-client-secret",

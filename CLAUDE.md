@@ -1405,7 +1405,8 @@ Check a key before deploying it:
 `pnpm --filter web test:mcp` runs the route against a throwaway local Supabase
 built from `supabase/migrations`. It needs Docker and the Supabase CLI, and it is
 the test that shows the policies hold when a filter is missing. It is not part of
-`pnpm test`, and CI does not run it.
+`pnpm test`, and CI runs it in the
+`Database tests` job.
 
 ### OAuth
 
@@ -4927,8 +4928,8 @@ main. Its last job, `CI passed`, fails if any other job did.
 | Layer | Command | What only it can catch |
 | --- | --- | --- |
 | Types, lint, unit tests | `pnpm typecheck`, `pnpm lint`, `pnpm test` | Logic, and patterns the lint rules name |
-| Database | `pnpm db:start`, `pnpm test:db` | Policies, triggers, constraints, bad queries, a migration that does not apply |
-| Browser | `pnpm db:start`, `pnpm --filter web e2e` | The production web build, the auth proxy, the API routes the phone calls, MCP |
+| Database | `pnpm db:start`, `pnpm test:db`; and `pnpm --filter web test:mcp`, which starts its own | Policies, triggers, constraints, bad queries, a migration that does not apply |
+| Browser | `pnpm db:start`, `pnpm --filter web e2e` | The production web build, the auth proxy, the API routes the phone calls |
 | Mobile bundle | `npx expo export` in `apps/mobile` | An import that would break an over-the-air update |
 
 **A bug fix adds the check that would have caught it**, in the cheapest layer that can. If a
