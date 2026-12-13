@@ -35,7 +35,7 @@ import {
 import { LinkifiedText, NO_LINK_NAV_WHILE_DRAGGING } from "./linkified-text";
 
 interface WeekViewProps {
-  weekStart: string; // local YYYY-MM-DD (Monday)
+  weekStart: string; // local YYYY-MM-DD (Sunday)
   tasks: Task[];
   projects: Project[];
   /** Google Calendar events overlapping the week (read-only overlay). */

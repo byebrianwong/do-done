@@ -2745,6 +2745,7 @@ the virtual pet.
 | Web | `components/garden/GardenPanel.tsx`, the right-hand column at `xl` |
 | Phone | `components/GardenStrip.tsx` on Today, `app/garden.tsx`, `lib/garden.ts` |
 | Android widget | `widgets/GardenWidget.tsx`, `components/GardenWidgetSnapshot.tsx` |
+| Zen mode | `GardenZen.tsx` on web, the same `app/garden.tsx` screen on the phone |
 | Agents | `get_garden`, read-only |
 
 - **Days live in their own table, written only by a trigger on `tasks`.**
@@ -2779,6 +2780,51 @@ the virtual pet.
 - **Not yet seen on a real phone.** The strip and the full garden were seen on
   the iOS simulator, where GL is software and too slow to judge speed or
   dragging. `docs/garden-verification.md` is the checklist.
+
+### Zen mode
+
+**The garden can fill the screen with nothing else on it.** On web the panel's
+**Expand** button opens it over the whole window. On the phone, tapping the full
+garden (or its expand button) hides the caption panel, the close button and the
+status bar. There are no settings, sounds or timers.
+
+- **There is one canvas, and it moves.** `MovableGarden` in `GardenPanel.tsx`
+  renders it into its own div and moves that div between the panel and the zen
+  dialog. A second canvas would be a second WebGL context drawing the same
+  garden. Moving one also keeps the angle the user turned it to.
+- **On web it is a native modal `<dialog>` in `<body>`.** The browser keeps
+  focus inside it and makes the page behind unreachable. It is not inside the
+  panel, because the panel is hidden below `xl`: a window made narrower would
+  hide the dialog and leave the page blocked. Escape and the close button leave
+  it, and focus goes back to Expand.
+- **The app's shortcuts are stopped while it is open.** P would hide the panel it
+  came from, and Q and ⌘K would open something behind the garden. A capture
+  listener in `GardenZen.tsx` stops them without blocking Tab, Enter or the
+  browser's own shortcuts. There is no shortcut to open it.
+- **The only words are the day count, and they fade** after five seconds. The
+  panel still has them all.
+- **`setZen` in the renderer changes the camera.** It fits the whole block in
+  view at every window shape (`gardenDistance` in `packages/garden-3d/src/camera.ts`,
+  tested). The small views crop the sides on purpose, so the plants are big
+  enough to see; that rule cut off both sides of the garden in a 1280x900
+  window. The camera also drifts about 14 degrees to each side over 90 seconds,
+  on top of wherever the user has turned it.
+- **Reduce Motion turns off** the drift, the move in and out, and the fades.
+- **Web draws at most 4 million pixels a frame** (`MAX_PIXELS` in
+  `GardenCanvas.tsx`). A demo-sized garden is about 313,000 triangles a frame
+  with its shadow pass. At the cap it held 60fps on an Apple-silicon Mac at
+  1280x900, 1728x1000 and 2560x1080. Slower machines were not measured.
+- **On the phone the scene always fills the screen**, behind the panel. The GL
+  surface is measured once, when it is created, so it cannot be resized when the
+  panel goes. `setBottomInset` centres the garden above the panel instead, and
+  zen mode eases it to the middle of the screen. One button stays and dims to
+  45%. A tap anywhere and Android's back button also leave.
+- **The tap is handled inside `GardenScene`** (`onPress`). A `Pressable` around
+  the scene would hold the touch, and the drag inside it would never start.
+- **What was checked on the phone half:** the iOS simulator only. Entering,
+  leaving, the drag events, the centring and dark mode all work there. The
+  simulator takes four to five seconds to draw one frame, so nobody has seen the
+  motion, and Android has not been tried.
 
 ## Shopping lists
 
@@ -4141,8 +4187,7 @@ task with nothing in it, and is about 440px now. Four changes did most of that:
   picker only opens from inside the click that asked for it.
 - **One banner holds the project, priority, size, link, menu and close.** Those
   were a stripe, a banner, a top bar and a footer.
-- **The calendar strip is 14 days starting today**, with shorter cells. It was a
-  Sunday-first week, so on a Saturday the first row was six past days. "More
+- **The calendar strip is this week and the next**, with shorter cells. "More
   dates" swaps the strip for whole months.
 - **Time, Repeat and Deadline sit on the date's line.**
 
@@ -4155,6 +4200,15 @@ Rules to keep:
 - **Hovering the size bar never changes the size shown in words.** The hover names
   the segment and previews the fill. The words at the right are the saved value,
   and they open the full list, which is where "No estimate" is.
+- **The clock sits beside the size in words, never at the left edge.** There it
+  was a ring above the title and read as the task's checkbox. With no size set
+  it is an empty ring, so it is not drawn at all.
+- **Every web calendar starts its weeks on Sunday**: this strip, the months under
+  "More dates" and the `/calendar` page. They share `startOfWeek` in
+  `lib/week.ts`. The strip started on today for a short time, so that no cell was
+  a past day. That moved every weekday to a new column each day, and people look
+  for a weekday by its column. The cost is that the days already gone this week
+  are drawn dimmed and cannot be picked, which on a Saturday is six of them.
 - **Time, Repeat and Deadline open against the window** (`floating` on
   `PopoverPanel`). The card is short, and it clips whatever hangs past it.
 - **The whole card takes a dropped file** (`lib/use-file-drop.ts`), since an empty
@@ -4754,6 +4808,9 @@ apart at the moment of choosing, which is the only place the question is live.
 
 Vitest everywhere (`pnpm test` → `turbo run test`). Web component tests run in jsdom from
 `apps/web/vitest.config.ts`; the packages run plain node tests.
+
+`.github/workflows/ci.yml` runs `pnpm typecheck`, the mobile typecheck and `pnpm test` on
+every pull request and on every push to main.
 
 **Keep every workspace package on one vitest version.** No package here depends on
 `@testing-library/jest-dom` directly, so its `/vitest` entry resolves `vitest` through its

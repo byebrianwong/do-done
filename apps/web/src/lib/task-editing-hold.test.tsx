@@ -2,6 +2,12 @@ import { describe, it, expect, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { Task } from "@do-done/shared";
 import { TaskDisplayView } from "@/components/task-display-view";
+// Loads the grouped list before any test starts. `TaskDisplayView` loads it
+// with `next/dynamic`, and the first import makes Vite transform the list and
+// everything it uses, which took 2 to 12 seconds on a busy machine.
+// `findByText` waits 1 second, so without this line the first tests time out
+// before the row is drawn.
+import "@/components/draggable-task-groups";
 import { makeTask } from "@/components/__stories__/mocks";
 import {
   TaskEditingHoldProvider,
@@ -29,7 +35,7 @@ vi.mock("@/components/task-edit-modal-v2", async (importOriginal) => ({
 }));
 
 // The grouped list is loaded with `next/dynamic`, so the rows arrive a tick
-// after the first paint.
+// after the first paint even though the module is already loaded.
 async function openEditorOn(title: string) {
   const row = (await screen.findByText(title)).closest(
     "[data-task-row]"
