@@ -27,14 +27,14 @@ export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
 yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses
 sdkmanager --sdk_root="$ANDROID_HOME" platform-tools emulator \
   "platforms;android-36" "build-tools;36.0.0" "system-images;android-34;google_apis;arm64-v8a"
-echo no | avdmanager create avd -n dodone -k "system-images;android-34;google_apis;arm64-v8a" -d pixel_7
+echo no | avdmanager create avd -n dodone-e2e -k "system-images;android-34;google_apis;arm64-v8a" -d pixel_7
 ```
 
 Then, with the packages built (`pnpm --filter "./packages/*" build`):
 
 ```bash
 pnpm db:start
-"$ANDROID_HOME/emulator/emulator" -avd dodone -no-snapshot &
+"$ANDROID_HOME/emulator/emulator" -avd dodone-e2e -no-snapshot &
 cd apps/mobile
 node e2e/build-apk.mjs
 node e2e/run.mjs                 # or: node e2e/run.mjs shopping-list

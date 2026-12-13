@@ -5,7 +5,9 @@ env:
   FLOW: task-rows
 ---
 - runFlow: ../lib/login.yaml
-- tapOn: "Tasks"
+- tapOn:
+    text: "Tasks"
+    waitToSettleTimeoutMs: 300
 - extendedWaitUntil:
     visible: "Water the plants"
     timeout: 20000

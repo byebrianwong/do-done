@@ -1,25 +1,34 @@
 # Swiping right completes a task, Undo brings the row back, and the buttons
 # behind a left swipe work.
+#
+# On the Tasks tab, because the garden on Today slows every step down and Undo
+# is only there for nine seconds.
 appId: com.beamer408.dodone
 env:
   FLOW: complete-and-undo
 ---
 - runFlow: ../lib/login.yaml
+- tapOn:
+    text: "Tasks"
+    waitToSettleTimeoutMs: 300
 - extendedWaitUntil:
     visible: "Mow the lawn"
     timeout: 20000
 - swipe:
     from:
-      text: "Mow the lawn"
+      id: "ring Mow the lawn"
     direction: RIGHT
-- assertVisible: "Completed “Mow the lawn”"
-- assertNotVisible: "Mow the lawn"
-- tapOn: "Undo"
+    waitToSettleTimeoutMs: 100
+# Undo, by position. Its countdown never stops moving, and finding a button by
+# its text waits for a still screen, which outlasts the toast.
+- tapOn:
+    point: "60%,87%"
+    waitToSettleTimeoutMs: 100
 - assertVisible: "Mow the lawn"
 - takeScreenshot: undone
 - swipe:
     from:
-      text: "Sweep the porch"
+      id: "ring Sweep the porch"
     direction: RIGHT
 - assertVisible: "Completed “Sweep the porch”"
 - assertNotVisible: "Sweep the porch"
@@ -28,5 +37,6 @@ env:
       text: "Empty the bins"
     direction: LEFT
 - tapOn: "Tomorrow"
-- assertNotVisible: "Empty the bins"
-- assertVisible: "Mow the lawn"
+- assertVisible: "Empty the bins"
+- assertVisible: "Tomorrow"
+- takeScreenshot: rescheduled

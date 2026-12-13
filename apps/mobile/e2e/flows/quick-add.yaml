@@ -7,12 +7,14 @@ env:
 - runFlow: ../lib/login.yaml
 - tapOn:
     id: "quick-add-button"
+    waitToSettleTimeoutMs: 300
 - assertVisible:
     id: "quick-add-input"
 - inputText: "Buy stamps"
 - takeScreenshot: composer
 - tapOn:
     id: "quick-add-submit"
+    waitToSettleTimeoutMs: 300
 - assertNotVisible:
     id: "quick-add-input"
 - assertVisible: "Buy stamps"

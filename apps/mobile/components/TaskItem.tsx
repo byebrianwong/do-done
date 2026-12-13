@@ -695,7 +695,14 @@ function TaskItem({
       </View>
       {/* The press target keeps the spacing; the ring inside it does the
           moving, so squashing it can't shift the title beside it. */}
-      <Pressable onPress={handleLeadingPress} hitSlop={8} style={styles.ringSlot}>
+      <Pressable
+        // The emulator tests swipe from here. A swipe from the title starts at
+        // its middle, which leaves too little room to pass the threshold.
+        testID={`ring ${task.title}`}
+        onPress={handleLeadingPress}
+        hitSlop={8}
+        style={styles.ringSlot}
+      >
         {/* A hairline copy of the ring, expanding out of it and dissolving.
             Behind the ring and outside its bounds, so it reads as something the
             completion sent outwards rather than a border that grew. */}

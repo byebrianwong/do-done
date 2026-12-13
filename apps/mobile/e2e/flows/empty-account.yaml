@@ -5,7 +5,9 @@ env:
 ---
 - runFlow: ../lib/login.yaml
 - assertVisible: "Nothing scheduled today"
-- tapOn: "Tasks"
+- tapOn:
+    text: "Tasks"
+    waitToSettleTimeoutMs: 300
 - assertVisible: "No tasks yet"
 - tapOn: "Switch to Inbox"
 - assertVisible: "Inbox is empty"

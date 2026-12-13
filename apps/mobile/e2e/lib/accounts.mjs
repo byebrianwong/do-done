@@ -8,7 +8,24 @@ import { AttachmentsApi, ProjectsApi, TasksApi, UserPrefsApi } from "@do-done/ap
 import { localSupabase } from "../../../../tools/testing/local-supabase.mjs";
 
 const { url, anonKey, serviceKey } = localSupabase();
-const noSession = { auth: { persistSession: false, autoRefreshToken: false } };
+
+/**
+ * The stack closes connections that sit idle, and these sit idle while the
+ * flows run. The first request afterwards goes out on a dead one, so it never
+ * arrives and is safe to send again.
+ */
+async function fetchAgain(input, init) {
+  try {
+    return await fetch(input, init);
+  } catch (error) {
+    if (error.cause?.code !== "UND_ERR_SOCKET") throw error;
+    return fetch(input, init);
+  }
+}
+const noSession = {
+  auth: { persistSession: false, autoRefreshToken: false },
+  global: { fetch: fetchAgain },
+};
 const admin = createClient(url, serviceKey, noSession);
 
 /** The row a write returned, or the reason there is none. */

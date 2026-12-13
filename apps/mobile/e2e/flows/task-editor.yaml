@@ -5,6 +5,23 @@ env:
   FLOW: task-editor
 ---
 - runFlow: ../lib/login.yaml
+- tapOn:
+    text: "Tasks"
+    waitToSettleTimeoutMs: 300
 - tapOn: "Fix the fence"
-- assertVisible: "Close editor"
-- takeScreenshot: editor
+- assertVisible: "Tap to add notes…"
+- tapOn: "Tap to add notes…"
+- inputText: "Ask next door first"
+# Tapped by position. If the keyboard covered the field this would press a key,
+# and the note saved would not be the one typed.
+- tapOn: "Ask next door first"
+- takeScreenshot: typing-notes
+- hideKeyboard
+- scrollUntilVisible:
+    element: "Twelve panels, two posts short."
+    direction: DOWN
+    visibilityPercentage: 100
+- assertVisible: "fence.png"
+- takeScreenshot: attachments
+- tapOn: "Close"
+- assertVisible: "Switch to Inbox"

@@ -5,7 +5,9 @@ env:
   FLOW: shopping-list
 ---
 - runFlow: ../lib/login.yaml
-- tapOn: "Lists"
+- tapOn:
+    text: "Lists"
+    waitToSettleTimeoutMs: 300
 - tapOn: "Groceries"
 - extendedWaitUntil:
     visible: "Oat milk"

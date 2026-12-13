@@ -5,7 +5,8 @@
 //   node e2e/run.mjs shopping-list   only the flows named
 //
 // Needs `pnpm db:start`, an APK from build-apk.mjs and one running emulator.
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -69,8 +70,9 @@ function calendarEvent() {
   };
 }
 
-const run = randomUUID().slice(0, 8);
-const password = randomUUID();
+// Short, because the emulator types them one key at a time.
+const run = randomUUID().slice(0, 6);
+const password = randomUUID().slice(0, 8);
 const accounts = new Map();
 const failures = [];
 
@@ -93,7 +95,8 @@ try {
 
   const installed = join(homedir(), ".maestro/bin/maestro");
   const maestro = existsSync(installed) ? installed : "maestro";
-  const { status } = spawnSync(
+  // Not spawnSync: the web app above has to keep answering while this runs.
+  const child = spawn(
     maestro,
     [
       "--device", serial, "test",
@@ -104,6 +107,7 @@ try {
     ],
     { stdio: "inherit", env: { ...process.env, MAESTRO_CLI_NO_ANALYTICS: "1" } },
   );
+  const [status] = await once(child, "exit");
   if (status !== 0) failures.push("A flow failed. See above.");
 
   for (const name of names) {
@@ -127,7 +131,8 @@ try {
 } finally {
   webApp.close();
   webApp.closeAllConnections();
-  for (const account of accounts.values()) {
+  // E2E_KEEP=1 leaves the app signed in to a working account, to look at by hand.
+  for (const account of process.env.E2E_KEEP === "1" ? [] : accounts.values()) {
     await account.remove().catch((error) => console.error(`Could not remove ${account.email}: ${error.message}`));
   }
 }
