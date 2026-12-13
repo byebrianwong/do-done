@@ -1192,14 +1192,16 @@ supabase/            — SQL migrations, RLS policies, edge functions
 pnpm install              # Install all deps
 pnpm build                # Build all packages
 pnpm dev                  # Start all dev servers
-pnpm typecheck            # Type-check all packages (NOTE: skips apps/mobile)
+pnpm typecheck            # Type-check all packages
+pnpm lint                 # ESLint for web and mobile
+pnpm test                 # Unit tests
+pnpm db:start             # Local Supabase from supabase/migrations (needs Docker)
+pnpm test:db              # Database tests, against that
+pnpm --filter web e2e     # Browser tests, against that
 pnpm --filter web dev     # Start web app only
 pnpm --filter mobile start  # Start Expo dev server (then `a`=android, `i`=ios)
 pnpm --filter @do-done/mcp build  # Build MCP server
 ```
-
-`pnpm typecheck` does not cover `apps/mobile` — it has no `typecheck` script. Run
-`npx tsc --noEmit` there yourself.
 
 ### Running the app to look at it
 
@@ -3697,6 +3699,11 @@ edit goes through: the right-click menu (`onApply`) and the inline chips.
   way. Rows match by task id, not by DOM node, so a row React remounts in
   another group still glides.
 
+- **Every refresh goes through `useRowMotion().refresh`**, never
+  `router.refresh()`, and lint enforces it. React in Next 16.2 can finish a
+  refresh and then not draw it until some other state changes. About a third of
+  completions and undos stayed off the screen that way. The provider nudges
+  React every 250ms while a refresh is pending (`NUDGE_MS`).
 - **`RowMotionProvider` owns the refresh**, mounted in `(app)/layout.tsx` and
   `DemoShell`. The watcher must run until the refreshed list is in the DOM, and
   the component that made the edit is often the row that leaves, which never
@@ -4734,8 +4741,34 @@ apart at the moment of choosing, which is the only place the question is live.
 Vitest everywhere (`pnpm test` → `turbo run test`). Web component tests run in jsdom from
 `apps/web/vitest.config.ts`; the packages run plain node tests.
 
-`.github/workflows/ci.yml` runs `pnpm typecheck`, the mobile typecheck and `pnpm test` on
-every pull request and on every push to main.
+`.github/workflows/ci.yml` runs everything below on every pull request and on every push to
+main. Its last job, `CI passed`, fails if any other job did.
+
+| Layer | Command | What only it can catch |
+| --- | --- | --- |
+| Types, lint, unit tests | `pnpm typecheck`, `pnpm lint`, `pnpm test` | Logic, and patterns the lint rules name |
+| Database | `pnpm db:start`, `pnpm test:db` | Policies, triggers, constraints, bad queries, a migration that does not apply |
+| Browser | `pnpm db:start`, `pnpm --filter web e2e` | The production web build, the auth proxy, the API routes the phone calls, MCP |
+| Mobile bundle | `npx expo export` in `apps/mobile` | An import that would break an over-the-air update |
+
+**A bug fix adds the check that would have caught it**, in the cheapest layer that can. If a
+pattern match would have, add a rule to `no-restricted-syntax` in that app's
+`eslint.config.mjs`, with a message that says what went wrong. Show the test failing without
+the fix.
+
+- **The database and browser suites never touch production.** `tools/testing/local-supabase.mjs`
+  reads the local stack's address from the CLI and refuses any other host. Never run
+  `supabase config push`: `supabase/config.toml` holds test settings.
+- **They extend themselves.** An API method no test calls fails `test:db`. A new page, a new
+  table, or a new API route the phone calls is found on disk or in the catalog and tested.
+- **Any browser test fails if the page throws, logs an error, or has a database call
+  rejected**, whatever it was checking. Lists update before a write lands, so a rejected write
+  looks fine on screen.
+- **A known bug is a `test.fixme` with a comment**, so it stays visible.
+- **The lint warning limits (`--max-warnings`) only go down.**
+- **To work on a browser test**, run `node e2e/serve.mjs` in `apps/web` once, then use
+  `E2E_REUSE=1 pnpm --filter web e2e`. Rebuild after changing app code.
+- **Nothing in CI draws a mobile screen.** See below.
 
 **Keep every workspace package on one vitest version.** No package here depends on
 `@testing-library/jest-dom` directly, so its `/vitest` entry resolves `vitest` through its
