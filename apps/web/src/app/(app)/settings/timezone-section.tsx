@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useRowMotion } from "@/lib/row-motion-context";
 
 const DEFAULT_TZ = "America/New_York";
@@ -33,6 +33,9 @@ function detectTimeZone(): string | null {
   }
 }
 
+/** The browser's timezone does not change while the page is open. */
+const neverChanges = () => () => {};
+
 async function postTimezone(tz: string): Promise<boolean> {
   try {
     const res = await fetch("/api/preferences/timezone", {
@@ -52,7 +55,9 @@ export function TimezoneSection({ timezone }: { timezone: string }) {
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState<string | null>(null);
 
-  const detected = useMemo(detectTimeZone, []);
+  // Null on the server, which would otherwise detect its own timezone and
+  // offer "Use detected: UTC" until the page woke up.
+  const detected = useSyncExternalStore(neverChanges, detectTimeZone, () => null);
   const zones = useMemo(() => {
     const list = allTimeZones();
     return list.includes(timezone) ? list : [timezone, ...list];

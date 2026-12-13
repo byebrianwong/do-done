@@ -11,6 +11,10 @@ import { PORT } from "./e2e/constants.mjs";
  */
 const full = Boolean(process.env.E2E_FULL);
 
+// The tests date tasks with todayLocalISO, which has to mean the browser's day.
+const BROWSER_ZONE = "America/Los_Angeles";
+process.env.TZ = BROWSER_ZONE;
+
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: true,
@@ -28,9 +32,9 @@ export default defineConfig({
     baseURL: `http://localhost:${PORT}`,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
-    // Dates on screen depend on these. UTC is also what the server runs in, so
-    // using another zone here is what makes a timezone mix-up visible.
-    timezoneId: "America/Los_Angeles",
+    // Far from the zone the server runs in, which is what makes a timezone
+    // mix-up visible. See serve.mjs.
+    timezoneId: BROWSER_ZONE,
     locale: "en-US",
   },
   projects: [

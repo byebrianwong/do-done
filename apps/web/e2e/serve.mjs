@@ -25,6 +25,11 @@ if (error) throw error;
 
 const env = {
   ...process.env,
+  // 22 hours ahead of the test browser, so the two almost never agree on what
+  // day it is. Production runs in UTC, where a page that draws the server's day
+  // instead of the user's is only wrong for part of each evening. A test against
+  // that would pass or fail by the time of day.
+  TZ: "Pacific/Kiritimati",
   // Set here, so they win over any .env.local that points at production.
   NEXT_PUBLIC_SUPABASE_URL: url,
   NEXT_PUBLIC_SUPABASE_ANON_KEY: anonKey,

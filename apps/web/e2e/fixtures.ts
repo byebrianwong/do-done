@@ -40,11 +40,12 @@ export const test = base.extend<{ account: Account; signedIn: Page; problems: st
   problems: [
     async ({ page }, use, testInfo) => {
       const problems: string[] = [];
-      page.on("pageerror", (error) => problems.push(`uncaught: ${error.message}`));
+      const where = () => `(on ${new URL(page.url()).pathname})`;
+      page.on("pageerror", (error) => problems.push(`uncaught: ${error.message} ${where()}`));
       page.on("console", (message) => {
         if (message.type() !== "error") return;
         if (IGNORED_CONSOLE.some((pattern) => pattern.test(message.text()))) return;
-        problems.push(`console: ${message.text()}`);
+        problems.push(`console: ${message.text()} ${where()}`);
       });
       page.on("response", (response) => {
         const status = response.status();
