@@ -13,6 +13,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 import type { Task } from "@do-done/shared";
 
+/**
+ * A write the database refused. The code matters: an error without one means
+ * nobody answered, and that write is queued rather than rolled back. See
+ * lib/outbox.ts and task-offline.test.ts.
+ */
+const REFUSED = Object.assign(new Error("refused"), { code: "23514" });
+
 // A real QueryClient — the cache behaviour under test is TanStack's, not ours.
 // The module it normally lives in imports react-native and expo-router.
 const queryClient = new QueryClient({
@@ -76,7 +83,7 @@ function deferredWrite() {
   return {
     promise,
     ok: (ids: string[] = []) => settle({ data: null, ids, error: null }),
-    fail: () => settle({ data: null, ids: [], error: new Error("offline") }),
+    fail: () => settle({ data: null, ids: [], error: REFUSED }),
   };
 }
 
@@ -177,7 +184,7 @@ describe("toggleComplete — completion hold", () => {
     await vi.advanceTimersByTimeAsync(0);
     write.fail();
 
-    await expect(call).rejects.toThrow("offline");
+    await expect(call).rejects.toThrow("refused");
     await vi.advanceTimersByTimeAsync(HOLD * 4);
 
     // The row never left, so there is nothing to restore — and crucially no
@@ -208,7 +215,7 @@ describe("toggleComplete — completion hold", () => {
     expect(listIds()).toEqual(["other"]);
 
     write.fail();
-    await expect(call).rejects.toThrow("offline");
+    await expect(call).rejects.toThrow("refused");
     expect(listIds()).toEqual([TASK_ID, "other"]);
   });
 
@@ -434,7 +441,7 @@ describe("deleteTask → restoreTasks", () => {
   it("refetches even when the restore fails", async () => {
     // The list must not be left disagreeing with the server about a row the
     // user just tried to recover.
-    restore.mockResolvedValue({ error: new Error("offline") });
+    restore.mockResolvedValue({ error: REFUSED });
 
     await expect(restoreTasks(["task-1"])).rejects.toThrow();
     expect(invalidateSpy).toHaveBeenCalled();

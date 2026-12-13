@@ -323,7 +323,66 @@ Metro bundle pass.
   under the system setting, the route's dim clears at once, and the meter jumps to
   each reading.
 
+### Writes made offline are queued (mobile)
+
+**Adding a task from quick-add and ticking a task off both work with no
+network.** The write is saved on the phone and sent once the phone is back
+online. Every other write still fails offline, as it always did.
+
+| Piece | Where |
+| --- | --- |
+| The rules: what is retried, what a refetch shows, the stand-in row | `apps/mobile/lib/outbox.ts` (pure) |
+| The stored queue | `apps/mobile/lib/outbox-store.ts` (safe in the widget root) |
+| Sending it | `apps/mobile/lib/outbox-sync.ts` |
+| Keeping direct writes behind it | `apps/mobile/lib/guard-tasks-api.ts` |
+
+- **The queue replays through `TasksApi`**, so status-sync, the pantry and a
+  repeating task's next occurrence still happen. They happen when the write is
+  sent. Until then the row on screen is the phone's guess.
+- **Only a code from the database counts as a refusal** (`replayVerdict`). A
+  failed fetch has an empty code, and a gateway error page has none. Both are
+  retried for as long as it takes. A retry limit would drop the user's write
+  after a few minutes on a Wi-Fi network with no internet. A refused write is
+  dropped with a toast that names the task.
+- **Signing out does not clear the queue.** Each entry names its account, and only
+  that account sends it or sees it. So unsent writes stay on the phone after a
+  sign-out, until that account signs in again.
+- **Nothing is sent without a good token.** A pass asks `getSession()` first and
+  leaves the queue alone when there is none. If the token expires partway through,
+  `guardedFetch` answers PGRST301, which counts as temporary, not as a refusal.
+- **A direct write never overtakes a queued one.** `toggleComplete` joins the
+  queue when the task has something in it. `getTasksApi()` and the editor return
+  a guarded API whose `update`, `delete` and `bulkUpdate` send the task's queued
+  writes first. A new `new TasksApi(...)` on mobile needs `guardTasksApi` too.
+- **Quick-add makes the task's id on the phone** (`CreateTaskInput.id`). Sending
+  the same create twice hits the primary key, and `TasksApi.create` hands back the
+  row that exists.
+- **A late completion keeps the time of the tap** (`TasksApi.complete(id,
+  completedAt)`). The streak, the garden and the Completed list go by that day.
+- **A list query must pass its rows through `withOutbox`**, or a refetch that
+  lands before the replay puts back a task ticked off offline.
+- **Not queued:** a quick-add carrying a recording or a place, and "open in the
+  full editor". They need a row the server already has, so they show the offline
+  error.
+- **A queued row looks like any other.** Nothing marks it as unsent.
+- **It works after an offline start with an expired token too** (see *Starting
+  offline with an expired token*). The account comes from the stored session, so a
+  write can be queued. The root layout restarts the sync when `live` turns true,
+  so the queue goes out as soon as the token is refreshed.
+- **A queued create is drawn with its later writes applied** (`createsAsTheyStand`).
+  Every entry that joins the queue redraws the queued creates. Drawn from the
+  create alone, a task added and then ticked off offline came back as open.
+
+Seen on the iOS simulator against a local Supabase with the real schema: adding,
+ticking, undoing and relaunching with no network; a connected network that
+drops every request; an offline start with an expired token; and a create that landed
+but lost its reply, which did not add the task twice. The queue went out in order,
+with the times of the taps. NetInfo's state was simulated there. Not seen on
+Android, and the widget's quick-add has not been tried.
+
 ### A quick-add that cannot reach the server says so (mobile)
+
+This covers a create that could not be queued (see above).
 
 **A create either finishes or shows a red line under the title.** It used to
 be able to spin forever. Two pieces, and they cover different failures:
@@ -350,8 +409,6 @@ be able to spin forever. Two pieces, and they cover different failures:
   listener on mount and reads the last value. The failure message reads it
   again when the request fails, since the connection can drop during a 20s
   wait.
-- **A retry after a timeout can add the task twice** if the insert reached
-  the server and only the reply was lost. The message cannot tell those apart.
 - **NetInfo needs a fresh `eas build`.** Until one is installed, only the
   timeout half works. Neither half has been seen on a device.
 
@@ -1859,6 +1916,10 @@ Three pieces, all under `apps/mobile`:
   24h and must stay in step** — otherwise a restored list for a tab the user has not
   opened is garbage-collected before it is ever observed, and the next write-out
   persists the cache without it.
+- **A list whose last refetch failed stays in the snapshot** (`hasRowsToKeep`), until
+  its rows are 24h old. Offline every refetch fails, and ticking a task off causes
+  one. Only successful queries used to be saved, so the next offline launch said
+  "Couldn't load your tasks".
 - **A persisted query's data must survive `JSON.stringify`.** The snapshot is
   written as JSON, which has no representation for a Map or a Set — both come
   back as `{}`. That is not stale data, it is data of the wrong *type*, and
@@ -2019,7 +2080,7 @@ account and an offline sign-out. Not seen on Android.
 The token running out while the app is open was seen on the iOS simulator too, on a
 network that accepts connections and never answers. The account went offline 4 to 7
 seconds after the expiry. The tasks and the garden stayed, a pull-to-refresh started
-just before let go, and quick-add failed at once. Five seconds after the network came
+just before let go, and quick-add failed at once (it is queued now). Five seconds after the network came
 back the lists were read again and the task could be added. Not seen on Android.
 
 ## Rows that arrive (mobile)

@@ -45,6 +45,7 @@ import {
   syncListShortcuts,
 } from '@/lib/list-shortcuts';
 import { startStatusSyncSweeps } from '@/lib/status-sync';
+import { startOutboxSync } from '@/lib/outbox-sync';
 import { startWatchSync } from '@/lib/wear';
 import { hydrateViewModes } from '@/lib/view-mode';
 import { hydrateDisplayConfigs } from '@/lib/use-display-config';
@@ -264,6 +265,18 @@ function RootLayoutNav() {
   useEffect(() => {
     if (!loading && !userId) void resetGardenWidget();
   }, [loading, userId]);
+
+  // Send the writes made with no network (lib/outbox.ts) once the phone is
+  // back online. It starts before `live`, so a write queued from an offline
+  // start is drawn in the lists, and starts again on `live`, so the queue goes
+  // out as soon as the token is refreshed rather than at the next retry.
+  //
+  // Signing out does not clear the queue. Every entry names its account, and
+  // only that account sends or sees it.
+  useEffect(() => {
+    if (!userId) return;
+    return startOutboxSync();
+  }, [userId, live]);
 
   // Catch tasks whose scheduled day arrived while the app was closed. No-op
   // unless the user has switched the rule on, and only ever once per day.

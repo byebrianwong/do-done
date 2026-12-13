@@ -62,6 +62,7 @@ import {
   type SaveStatus,
   type TasksApi,
 } from "@do-done/api-client";
+import { guardTasksApi } from "@/lib/guard-tasks-api";
 import { supabase } from "@/lib/supabase";
 import {
   cachedSubtasks,
@@ -2673,7 +2674,8 @@ function Inner({
   const tasksApiMemo = useMemo(() => {
     // Lazy require avoids loading TasksApi at module init.
     const { TasksApi } = require("@do-done/api-client") as typeof import("@do-done/api-client");
-    return new TasksApi(supabase, task.user_id);
+    // Guarded, so autosave cannot overtake a queued write to this task.
+    return guardTasksApi(new TasksApi(supabase, task.user_id));
   }, [task.user_id]);
 
   const attachmentsApiMemo = useMemo(() => {

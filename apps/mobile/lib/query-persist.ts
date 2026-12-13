@@ -178,12 +178,32 @@ export async function dropLegacySnapshots(): Promise<void> {
   }
 }
 
+/**
+ * Whether a query has rows worth opening on.
+ *
+ * A failed refetch keeps its rows on screen (`list-load-state.ts`), so it has to
+ * keep them in the snapshot too. Offline every refetch fails, and ticking a task
+ * off causes one. Saving only successful queries dropped the lists at that
+ * point, and the next offline launch said "Couldn't load your tasks".
+ *
+ * A failed query's rows still age out after `CACHE_MAX_AGE_MS`. The snapshot's
+ * own age cannot do that, because every save makes it new again.
+ */
+function hasRowsToKeep({ state }: Query): boolean {
+  if (state.status === 'success') return true;
+  return (
+    state.status === 'error' &&
+    state.data !== undefined &&
+    Date.now() - state.dataUpdatedAt < CACHE_MAX_AGE_MS
+  );
+}
+
 export const persistOptions = {
   persister: queryPersister,
   maxAge: CACHE_MAX_AGE_MS,
   dehydrateOptions: {
     shouldDehydrateQuery: (query: Query) =>
-      query.state.status === 'success' &&
+      hasRowsToKeep(query) &&
       isPersistableKey(query.queryKey) &&
       !holdsMapOrSet(query.state.data),
   },
@@ -220,8 +240,7 @@ async function onSessionChanged(userId: string | null): Promise<void> {
  * Pause every query while the token is expired and not refreshed yet.
  *
  * A request sent now would wait for the refresh, or fail with it. Paused, a
- * list shows its saved rows and no progress bar, and stays in the snapshot: a
- * query whose last fetch failed is not saved. When the refresh succeeds
+ * list shows its saved rows and no progress bar. When the refresh succeeds
  * TanStack runs the paused queries and refetches the stale ones.
  */
 function pauseQueriesWithoutToken(account: Account): void {

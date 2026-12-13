@@ -14,6 +14,7 @@ import {
   UserPrefsApi,
   LocationsApi,
 } from "@do-done/api-client";
+import { guardTasksApi } from "./guard-tasks-api";
 import { fetchWithTimeout } from "./fetch-timeout";
 import { authStorageKey } from "./account";
 import { accountStore } from "./account-store";
@@ -91,7 +92,7 @@ let projectsApiUserId: string | undefined;
 export async function getTasksApi(): Promise<TasksApi> {
   const userId = await getUserId();
   if (!tasksApi || tasksApiUserId !== userId) {
-    tasksApi = new TasksApi(supabase, userId);
+    tasksApi = guardTasksApi(new TasksApi(supabase, userId));
     tasksApiUserId = userId;
   }
   return tasksApi;
