@@ -163,7 +163,12 @@ export default function RootLayout() {
 }
 
 function RootLayoutNav() {
-  const { session, loading } = useAuth();
+  // `session` says who is signed in and `live` says whether a request can be
+  // answered. They differ on an offline start with an expired token: the person
+  // is signed in, so nothing of theirs is cleared, and the effects below that
+  // read or write wait until the token is refreshed. See lib/account.ts.
+  const { session, loading, live } = useAuth();
+  const userId = session?.user.id;
   const APP_THEME = NAV_THEMES[useScheme()];
   const router = useRouter();
   // Point `lib/`'s automatic-change notices at the live toast. `show` is
@@ -178,19 +183,19 @@ function RootLayoutNav() {
   // never prompts for location, it only re-arms regions for users who already
   // have saved locations and have already granted access.
   useEffect(() => {
-    if (session?.user && Platform.OS !== 'web') {
+    if (live && Platform.OS !== 'web') {
       registerUserGeofences().catch(() => {
         // ignore — user may have denied permissions
       });
     }
-  }, [session?.user]);
+  }, [userId, live]);
 
   // Refresh home-screen widgets on launch and on sign-in/out, so they reflect
   // current state (and the signed-out placeholder) without waiting for their
   // ~30-minute update tick. No-op off Android / in Expo Go.
   useEffect(() => {
-    refreshTaskWidgets();
-  }, [session?.user?.id]);
+    if (!loading) refreshTaskWidgets();
+  }, [loading, userId, live]);
 
   // Repaint the static Quick Add tile once per launch. It has
   // `updatePeriodMillis: 0`, so if its one render ever failed — an OS-killed
@@ -211,39 +216,42 @@ function RootLayoutNav() {
   // answer, and disabling it would leave a dead icon after the next sign-in.
   // The display configs held in memory belong to the account that used them.
   useEffect(() => {
-    if (!loading && !session?.user) resetDisplayConfigCache();
-  }, [loading, session?.user?.id]);
+    if (!loading && !userId) resetDisplayConfigCache();
+  }, [loading, userId]);
 
   useEffect(() => {
-    if (!session?.user) {
+    if (loading) return;
+    if (!userId) {
       void clearListShortcutMenuEntry();
       return;
     }
-    void syncListShortcuts();
-  }, [session?.user?.id]);
+    if (live) void syncListShortcuts();
+  }, [loading, userId, live]);
 
   // Read the recent completion history once per signed-in session, so a row
   // can answer "does ticking this off keep my streak alive?" on the frame of
   // the tap rather than after a round-trip. Keyed on the account, and cleared
   // on the way out — the next user must not inherit the last one's streak.
   useEffect(() => {
-    if (!session?.user) {
+    if (!userId) {
       resetCompletionStreak();
       return;
     }
+    if (!live) return;
     void loadCompletionStreak();
     return resetCompletionStreak;
-  }, [session?.user?.id]);
+  }, [userId, live]);
 
   // The garden grows from the days worked, read once per signed-in session
   // and again on every return to the app: the day may have changed while it
   // was in the background, and a wilt is measured in days. Cleared on the way
   // out, so the next account never sees this one's garden.
   useEffect(() => {
-    if (!session?.user) {
+    if (!userId) {
       resetGarden();
       return;
     }
+    if (!live) return;
     void loadGarden();
     const sub = AppState.addEventListener('change', (next) => {
       if (next === 'active') refreshGardenDay();
@@ -252,22 +260,22 @@ function RootLayoutNav() {
       sub.remove();
       resetGarden();
     };
-  }, [session?.user?.id]);
+  }, [userId, live]);
 
   // The Garden widget's picture belongs to the account that drew it, so a
   // sign-out clears it. Gated on `loading`, like the display-config reset
   // above: at launch the session is briefly null while it is read back, and
   // clearing then would blank the widget on every cold start.
   useEffect(() => {
-    if (!loading && !session?.user) void resetGardenWidget();
-  }, [loading, session?.user?.id]);
+    if (!loading && !userId) void resetGardenWidget();
+  }, [loading, userId]);
 
   // Catch tasks whose scheduled day arrived while the app was closed. No-op
   // unless the user has switched the rule on, and only ever once per day.
   useEffect(() => {
-    if (!session?.user) return;
+    if (!live) return;
     return startStatusSyncSweeps();
-  }, [session?.user?.id]);
+  }, [userId, live]);
 
   // Hand a paired watch a fresh snapshot and a fresh access token, now and on
   // every return to the foreground.
@@ -276,9 +284,11 @@ function RootLayoutNav() {
   // around it. Signing out is exactly when the watch has to hear from us: it is
   // holding a task list and a token, and nothing else would take them back.
   // `syncWatchNow` reads the session itself and clears when there isn't one.
+  // It runs again on `live`, so the watch gets the token as soon as it is
+  // refreshed.
   useEffect(() => {
     return startWatchSync();
-  }, [session?.user?.id]);
+  }, [userId, live]);
 
   // Arm the daily/weekly digests, and re-arm on every return to the
   // foreground. A local notification's text is frozen when it's scheduled, so
@@ -286,9 +296,9 @@ function RootLayoutNav() {
   // rather than the one that was there when the app was last opened. No-op
   // unless the user switched a digest on. See lib/digest-plan.ts.
   useEffect(() => {
-    if (!session?.user) return;
+    if (!live) return;
     return startDigestScheduling();
-  }, [session?.user?.id]);
+  }, [userId, live]);
 
   // Arm the per-task reminders, on the same trigger and for the same reason.
   // This is only half their re-arm story: a reminder is armed against one
@@ -297,9 +307,9 @@ function RootLayoutNav() {
   // app is open. No-op unless the user switched reminders on. See
   // lib/task-reminder-plan.ts.
   useEffect(() => {
-    if (!session?.user) return;
+    if (!live) return;
     return startTaskReminderScheduling();
-  }, [session?.user?.id]);
+  }, [userId, live]);
 
   // Show notifications that fire while the app is on screen, and make sure the
   // Android channels exist.

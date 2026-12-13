@@ -18,7 +18,8 @@ import {
   describeNotificationSchedule,
   parseNotificationSettings,
 } from '@do-done/shared';
-import { getUserPrefsApi, supabase } from '@/lib/supabase';
+import { getUserPrefsApi } from '@/lib/supabase';
+import { signOut } from '@/lib/sign-out';
 import { useAuth } from '@/lib/auth-context';
 import { queryClient } from '@/lib/query-client';
 import {
@@ -426,12 +427,7 @@ export default function SettingsScreen() {
         // screen.
         onPress={() => {
           router.replace('/(tabs)');
-          // Sign out of this phone only. The default scope is 'global',
-          // which revokes every session the person has. This Supabase
-          // project is shared with the pantry app, and so are its users, so
-          // a global sign-out here would also sign them out of the pantry
-          // app and out of DoDone on the web.
-          void supabase.auth.signOut({ scope: 'local' });
+          void signOut();
         }}
       >
         <Text style={styles.signoutText}>Sign out</Text>

@@ -13,6 +13,8 @@ import React from 'react';
 import { Platform } from 'react-native';
 import type { WidgetInfo } from 'react-native-android-widget';
 import { IS_EXPO_GO } from '@/lib/runtime';
+import { isWaitingForToken } from '@/lib/account';
+import { accountStore } from '@/lib/account-store';
 import {
   REFRESHED_WIDGET_NAMES,
   widgetRefreshPlan,
@@ -76,6 +78,9 @@ export async function repaintQuickAddWidget(): Promise<void> {
 
 async function doRefresh(): Promise<void> {
   try {
+    // With an expired token there is nothing new to draw, and the read below
+    // would report signed out. Leave the widgets as they were last drawn.
+    if (isWaitingForToken(await accountStore.ready())) return;
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { getWidgetInfo, requestWidgetUpdate } =
       require('react-native-android-widget') as typeof import('react-native-android-widget');

@@ -21,6 +21,7 @@
  */
 
 import { useMemo } from 'react';
+import { useAccount } from './account-store';
 
 export interface ListQueryStatus {
   /** Has the query ever produced a result — from the network *or* the restored cache? */
@@ -29,6 +30,11 @@ export interface ListQueryStatus {
   isFetching: boolean;
   /** The last attempt failed. */
   isError: boolean;
+  /**
+   * The query is waiting for a token that could not be refreshed, because the
+   * phone was offline at launch (`account.ts`). Nothing is on its way.
+   */
+  isStuck?: boolean;
 }
 
 export interface ListLoadState {
@@ -46,6 +52,7 @@ export function listLoadState({
   hasData,
   isFetching,
   isError,
+  isStuck = false,
 }: ListQueryStatus): ListLoadState {
   // Anything we can show, we show — including a failed refresh over good cache,
   // which is a strictly better answer than an error screen.
@@ -58,7 +65,7 @@ export function listLoadState({
     };
   }
   // No data and no request left running: a spinner here would never resolve.
-  if (isError) {
+  if (isError || isStuck) {
     return {
       showSkeleton: false,
       showUpdating: false,
@@ -82,12 +89,16 @@ export interface ListQueryLike {
   data: unknown;
   isFetching: boolean;
   isError: boolean;
+  isPaused: boolean;
 }
 
 export function useListLoadState(query: ListQueryLike): ListLoadState {
-  const { data, isFetching, isError } = query;
+  const { data, isFetching, isError, isPaused } = query;
+  // Paused alone is not stuck. An online start with an expired token is paused
+  // for the second the refresh takes, and an error there would only flash.
+  const isStuck = useAccount().status === 'offline' && isPaused;
   return useMemo(
-    () => listLoadState({ hasData: data !== undefined, isFetching, isError }),
-    [data, isFetching, isError]
+    () => listLoadState({ hasData: data !== undefined, isFetching, isError, isStuck }),
+    [data, isFetching, isError, isStuck]
   );
 }
