@@ -72,7 +72,7 @@ function bundleJs() {
     "npx",
     [
       "expo", "export:embed", "--platform", "android", "--dev", "false", "--bytecode",
-      "--entry-file", "index.js", "--bundle-output", bundle, "--assets-dest", join(out, "res"),
+      "--entry-file", join(mobileRoot, "index.js"), "--bundle-output", bundle, "--assets-dest", join(out, "res"),
       // Metro caches a transformed file without looking at EXPO_PUBLIC_ values,
       // so a cached one could still hold another build's Supabase URL.
       "--reset-cache",
