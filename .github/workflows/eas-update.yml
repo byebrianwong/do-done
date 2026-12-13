@@ -1,28 +1,72 @@
 name: EAS Update
 
-# Publishes an over-the-air JS/asset update to the "preview" channel on every
-# merge to main, so an installed preview build auto-updates on next launch.
+# Publishes an over-the-air JS/asset update to the "preview" channel, so an
+# installed preview build auto-updates on next launch.
 # Native changes (new native modules, app.config plugins, SDK/app-version bumps)
 # still need a fresh `eas build` + reinstall — OTA can't change native code.
+#
+# ci.yml calls this for every push to main, after `CI passed` succeeds on that
+# commit. It is called from there rather than started by the push so that it
+# cannot begin before CI ends, and so that it publishes the commit CI tested.
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "apps/mobile/**"
-      - "packages/**"
-      - ".github/workflows/eas-update.yml"
-  # Allow manual publishes from the Actions tab too.
+  workflow_call:
+  # Allow manual publishes from the Actions tab too. `CI passed` must already
+  # have succeeded on the commit.
   workflow_dispatch:
 
-concurrency:
-  group: eas-update
-  cancel-in-progress: false
+permissions:
+  contents: read
 
 jobs:
+  plan:
+    name: Anything to publish?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: read
+      deployments: read
+    outputs:
+      publish: ${{ steps.plan.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Also does what a path filter would. See the script for why it is not one.
+      - name: Compare with what phones have
+        id: plan
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/release/plan-update.mjs
+
+  schema:
+    name: Production schema before the update
+    needs: plan
+    if: needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/production-schema
+        with:
+          url: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+          anon-key: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+
   update:
+    name: Publish to phones
+    needs: schema
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # One at a time, so two updates cannot land in the wrong order. A newer
+    # commit replaces one still waiting here, and contains everything it had.
+    concurrency:
+      group: eas-update
+      cancel-in-progress: false
+    # GitHub records a deployment of this commit when the job succeeds.
+    # plan-update.mjs reads those to know what phones have.
+    environment: mobile-preview
     steps:
       - uses: actions/checkout@v4
 

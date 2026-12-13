@@ -322,7 +322,8 @@ applied with `supabase migration repair --status applied …` rather than re-run
 | Workflow | Trigger | Notes |
 |---|---|---|
 | `chromatic.yml` | push + PR to `main` | Visual regression. Needs `CHROMATIC_PROJECT_TOKEN`. Baseline approvals happen in the Chromatic UI and can sit unapproved for a long time. |
-| `eas-update.yml` | push to `main`, paths `apps/mobile/**` | OTA update publish. |
+| `eas-update.yml` | called by `ci.yml` after `CI passed` on `main`, or by hand | OTA update publish. See `docs/releases.md`. |
+| `after-deploy.yml` | a Vercel production deploy | Checks production's schema and the live site. |
 | `mobile-e2e.yml` | `workflow_dispatch` **only** | Maestro on an Android emulator. Disabled on PRs until its secrets exist and it's run green a few times manually. |
 
 ---

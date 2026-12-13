@@ -1,8 +1,11 @@
 name: CI
 
 # The gate for main: types, lint, unit tests, the database tests, the browser
-# tests and the mobile bundle. `CI passed`, at the bottom, is the one check to
-# require in branch protection. It fails if any other job did.
+# tests and the mobile bundle. `CI passed` is the one check to require in branch
+# protection. It fails if any other job did.
+#
+# On main, `CI passed` then starts the over-the-air update, and a failure
+# anywhere opens an issue.
 #
 # There are no path filters. A skipped job is how a change to packages/shared
 # would reach the phone untested.
@@ -24,6 +27,7 @@ permissions:
 
 env:
   # Pinned, so a CLI release cannot change the database the tests run against.
+  # Keep .github/actions/production-schema/action.yml in step.
   SUPABASE_CLI: 3.1.0
 
 jobs:
@@ -56,6 +60,9 @@ jobs:
 
       - name: Test
         run: pnpm test
+
+      - name: Test the release scripts
+        run: pnpm test:tools
 
   database:
     name: Database tests
@@ -153,3 +160,34 @@ jobs:
         run: |
           echo "$RESULTS"
           for result in $RESULTS; do [ "$result" = success ] || exit 1; done
+
+  release:
+    name: Update phones
+    needs: passed
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+      checks: read
+      deployments: read
+    uses: ./.github/workflows/eas-update.yml
+    secrets: inherit
+
+  report:
+    name: Report a failure on main
+    needs: [passed, release]
+    if: failure() && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Open or update the issue
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/release/report.mjs

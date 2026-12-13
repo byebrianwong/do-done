@@ -79,7 +79,7 @@ packages/
 supabase/
   migrations/    Timestamped SQL — tables, RLS policies, indexes
 docs/            Design records + HANDOFF.md (current state)
-.github/workflows/  chromatic.yml · eas-update.yml (mobile OTA) · mobile-e2e.yml
+.github/workflows/  ci.yml · chromatic.yml · eas-update.yml (mobile OTA) · after-deploy.yml · mobile-e2e.yml
 ```
 
 ### What each package exports (quick reference)
@@ -183,7 +183,7 @@ A few `tasks` concepts worth knowing before you touch scheduling:
 - **Dates are local, not UTC.** "Today" depends on the user's timezone — always go through `todayLocalISO()` / `addDaysLocalISO()` and the timezone helpers in `@do-done/shared`. Several past bugs were UTC drift.
 - **`.js` import suffix** is required on relative imports even in TypeScript (ES modules).
 - **MCP is stdio.** `console.log` corrupts the protocol — log to `console.error`. Rebuild (`pnpm --filter @do-done/mcp build`) and restart the client after changing MCP source.
-- **Mobile OTA vs native.** Merging JS/asset changes auto-publishes an EAS Update to the preview channel; native changes (new modules, plugin/app.config changes, SDK bumps) require a fresh `eas build` + reinstall.
+- **Mobile OTA vs native.** Merging JS/asset changes publishes an EAS Update to the preview channel once CI passes; native changes (new modules, plugin/app.config changes, SDK bumps) require a fresh `eas build` + reinstall.
 - **Don't edit applied migrations.** Add a new one.
 
 ---
