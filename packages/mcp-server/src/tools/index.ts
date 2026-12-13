@@ -89,8 +89,8 @@ export function registerTools(
   /**
    * Check that the project and parent a write names belong to this user.
    *
-   * The foreign keys only check that the rows exist, and the service-role
-   * client is not subject to RLS. Without this a caller could file a task into
+   * The foreign keys only check that the rows exist, and RLS does not apply to
+   * them, on either transport. Without this a caller could file a task into
    * another account's project or under another account's task. Returns the
    * message to answer with, or null when both are fine.
    */
