@@ -17,11 +17,11 @@ import { InboxFilterToggle } from "./inbox-filter-toggle";
 import { ProjectForm } from "./project-form";
 import { ProjectIcon } from "./project-icon";
 import {
-  getMonday,
   makeTask,
   SAMPLE_PROJECTS,
   SAMPLE_TASKS,
 } from "./__stories__/mocks";
+import { startOfWeek } from "@/lib/week";
 
 /**
  * Pages — full-route compositions.
@@ -193,7 +193,11 @@ const COMPLETED_TASKS: Task[] = [
   }),
 ];
 
-const monday = new Date(getMonday());
+// The calendar's week starts on Sunday. The sample tasks count from Monday, so
+// offsets 0 to 4 are the working days.
+const weekStart = startOfWeek(new Date());
+const monday = new Date(weekStart);
+monday.setDate(monday.getDate() + 1);
 function weekDay(days: number): string {
   const d = new Date(monday);
   d.setDate(d.getDate() + days);
@@ -452,7 +456,7 @@ export const Calendar: Story = {
           Calendar
         </h1>
         <WeekView
-          weekStart={todayLocalISO(monday)}
+          weekStart={todayLocalISO(weekStart)}
           tasks={CALENDAR_TASKS}
           projects={SAMPLE_PROJECTS}
         />

@@ -162,24 +162,64 @@ export function summarizeTaskDates(
 }
 
 /**
- * A task with its dates resolved against today — the JSON shape the list and
- * search tools return. The raw `scheduled_date`/`deadline_date` columns are already on
- * the task, so only the derived reading is added.
+ * The task columns a client is given. A list of what to send rather than what
+ * to hide, so a column added to the table later stays out until someone adds it
+ * here. The rows come from `select("*")`, and the rest (the search index text,
+ * the calendar sync fields, the sort key, the owner) is bulk no client uses.
  */
-export function withResolvedDates(
-  task: Task,
-  todayISO: string
-): Task & {
+const TASK_RESULT_FIELDS = [
+  "id",
+  "title",
+  "description",
+  "status",
+  "priority",
+  "project_id",
+  "parent_task_id",
+  "scheduled_date",
+  "scheduled_time",
+  "deadline_date",
+  "deadline_time",
+  "duration_minutes",
+  "recurrence_rule",
+  "tags",
+  "created_at",
+  "completed_at",
+] as const satisfies readonly (keyof Task)[];
+
+export type TaskResult = Partial<
+  Pick<Task, (typeof TASK_RESULT_FIELDS)[number]>
+> & {
+  id: string;
+  title: string;
   dates: Pick<
     TaskDates,
     "scheduled_relative" | "deadline_relative" | "overdue" | "summary"
   >;
-} {
-  const { scheduled_relative, deadline_relative, overdue, summary } = summarizeTaskDates(
-    task,
-    todayISO
-  );
-  return { ...task, dates: { scheduled_relative, deadline_relative, overdue, summary } };
+};
+
+/**
+ * A task as the list and search tools return it: the columns above, plus its
+ * dates resolved against today. A field with no value is left out, since most
+ * tasks have most fields empty. `dates.summary` still says when a task has no
+ * date, so a missing `scheduled_date` is not ambiguous.
+ */
+export function toTaskResult(task: Task, todayISO: string): TaskResult {
+  const { scheduled_relative, deadline_relative, overdue, summary } =
+    summarizeTaskDates(task, todayISO);
+  const fields = Object.fromEntries(
+    TASK_RESULT_FIELDS.map((key) => [key, task[key]] as const).filter(
+      ([, value]) =>
+        value !== null &&
+        value !== undefined &&
+        !(Array.isArray(value) && value.length === 0)
+    )
+  ) as Partial<Task>;
+  return {
+    ...fields,
+    id: task.id,
+    title: task.title,
+    dates: { scheduled_relative, deadline_relative, overdue, summary },
+  };
 }
 
 /**

@@ -776,3 +776,45 @@ body {
     animation: none;
   }
 }
+
+/*
+ * Zen mode for the garden (components/garden/GardenZen.tsx).
+ *
+ * The garden fades in over the page. Its caption stays for five seconds and
+ * then fades, so nothing is left on screen but the garden and the close
+ * button.
+ */
+@keyframes dd-zen-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.dd-zen {
+  animation: dd-zen-in 320ms ease-out;
+}
+
+@keyframes dd-zen-caption {
+  from,
+  80% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.dd-zen-caption {
+  animation: dd-zen-caption 6.2s ease-in-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dd-zen {
+    animation: none;
+  }
+  /* Still shown for the same time, then gone in one step instead of fading. */
+  .dd-zen-caption {
+    animation-timing-function: step-end;
+    animation-duration: 5s;
+  }
+}

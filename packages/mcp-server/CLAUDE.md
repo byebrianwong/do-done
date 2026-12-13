@@ -18,6 +18,7 @@ transports live elsewhere (`apps/mcp` for stdio, `apps/web` for HTTP).
 - `src/dates.ts` — pure date rendering + agenda bucketing (tested)
 - `src/clock.ts` — resolves the user's calendar day from their timezone pref
 - `src/organize.ts` — the `organize_tasks` implementation
+- `src/projects.ts` — `toProjectResult`, the project fields clients are given
 
 Task status/priority enums in the tool schemas reuse `TaskStatus` /
 `TaskPriority` from `@do-done/shared` so they can't drift from the canonical
@@ -94,6 +95,75 @@ objects up front, so a server instance is permanently bound to one user. Hosted
 callers therefore build a **new server per authenticated request** rather than
 sharing a process-wide instance — cheap, and the only safe thing to do once the
 endpoint is multi-user.
+
+**Both transports hold a service-role client, which bypasses RLS.** The
+`user_id` filter in the API classes is the only thing separating two accounts
+here. A query that leaves it out works correctly in the apps, where RLS covers
+for it, and returns everyone's rows over MCP.
+
+This happened. `TasksApi.search`, `getById` and `update` had no filter, so
+`search_tasks` returned other accounts' tasks, and `update_task` and
+`complete_task` would write to any task whose id the caller had.
+
+- **`TasksApi.base()` applies the filter**, and every task read starts there.
+  Writes to one task by id go through `updateOne`, which applies it too.
+- **`create_task` and `update_task` check `project_id` and `parent_task_id`**
+  before writing (`referenceError`). A foreign key only checks that the row
+  exists, not whose it is.
+- **`place` and `adoptOrder` are not safe to expose as tools.** They call SQL
+  functions that take the user from the task they are handed. No tool calls
+  them with an id from a client today.
+- `packages/api-client/src/tasks-scope.test.ts` runs the API against two
+  accounts with no RLS. Add a new read or write to it.
+
+## What a task result contains
+
+`toTaskResult` (`src/dates.ts`) lists the columns to send. It is an allowlist,
+so a new column on `tasks` stays out until someone adds it. Results used to be
+the whole row, which sent the `fts` search index, the calendar sync fields, the
+sort key and the owner with every task.
+
+Empty fields are left out and the JSON is not indented, because most tasks have
+most fields empty. `dates.summary` still says "no date set", so a missing
+`scheduled_date` is not ambiguous.
+
+## Search
+
+Search text is parsed as `websearch`: words are ANDed, and quotes, `or` and
+`-word` work. It used to go to Postgres's raw `to_tsquery`, which rejects a
+plain space, so every search of two or more words returned a syntax error.
+
+**`search_tasks` returns two lists.** `tasks` holds the full-text matches: every
+word is in the title or description, as a whole word after stemming.
+`near_misses` holds tasks whose title is only close to the words: "Natura" or
+"nater" for "Natera". They are separate so that a client reading `tasks` never
+takes a similar title for a match. `count` counts `tasks` only, and
+`near_misses` is left out when it is empty.
+
+Both come from one database function, also called `search_tasks`
+(`supabase/migrations/20261212000001_search_tasks_fuzzy.sql`), through
+`TasksApi.search`. The apps use it too. The rules:
+
+- **The function takes the user id and filters on it.** This server's client
+  bypasses RLS, so that filter is what keeps accounts apart. Do not replace it
+  with `auth.uid()`, which is null for a service-role client. The function is
+  SECURITY INVOKER, so for a client signed in as the user, RLS applies as well.
+- **Every word has to be close to a word in the title.** A title word is close
+  when it starts with the query word. A query word of four letters or more may
+  also sit inside a title word, or be a misspelling of it (trigram similarity of
+  0.33 or more).
+- **Some misspellings are still missed.** A wrong letter in the middle of a word
+  of four letters or fewer is not found, and neither is a misspelled word that
+  appears only in a description.
+- **Quotes, `or` and `-word` turn near-misses off**, because they ask for an
+  exact match.
+- **Without the function, search is full-text only.** `TasksApi.search` falls
+  back when the database does not have it yet, so the code can deploy before the
+  migration. Any other error is reported.
+
+`packages/api-client/src/search-tasks-sql.test.ts` runs the migration in an
+in-process Postgres with two accounts. Change the function in a new migration,
+and point that test at it.
 
 ## Branding
 

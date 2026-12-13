@@ -11,7 +11,7 @@ import {
   renderAgenda,
   summarizeTaskDates,
   weekdayName,
-  withResolvedDates,
+  toTaskResult,
 } from "./dates.js";
 
 const TODAY = "2026-08-03"; // a Monday
@@ -149,18 +149,42 @@ describe("summarizeTaskDates", () => {
   });
 });
 
-describe("withResolvedDates", () => {
-  it("adds a derived block without disturbing the row", () => {
-    const row = task({ scheduled_date: "2026-08-04" });
-    const resolved = withResolvedDates(row, TODAY);
-    expect(resolved.id).toBe(row.id);
-    expect(resolved.scheduled_date).toBe("2026-08-04");
-    expect(resolved.dates).toEqual({
+describe("toTaskResult", () => {
+  it("adds the dates resolved against today", () => {
+    const result = toTaskResult(task({ scheduled_date: "2026-08-04" }), TODAY);
+    expect(result.scheduled_date).toBe("2026-08-04");
+    expect(result.dates).toEqual({
       scheduled_relative: "tomorrow",
       deadline_relative: null,
       overdue: false,
       summary: "scheduled for 2026-08-04 (Tuesday, tomorrow)",
     });
+  });
+
+  it("sends only the listed fields, whatever else the row carries", () => {
+    const row = {
+      ...task({ project_id: "p", tags: ["home"], calendar_event_id: "evt" }),
+      fts: "'clean':1 'room':3",
+      calendar_etag: "123",
+      some_future_column: "x",
+    } as Task;
+    expect(Object.keys(toTaskResult(row, TODAY)).sort()).toEqual([
+      "created_at",
+      "dates",
+      "id",
+      "priority",
+      "project_id",
+      "status",
+      "tags",
+      "title",
+    ]);
+  });
+
+  it("still says in words that a task has no date", () => {
+    const result = toTaskResult(task(), TODAY);
+    expect(result).not.toHaveProperty("scheduled_date");
+    expect(result.dates.summary).toBe(summarizeTaskDates(task(), TODAY).summary);
+    expect(result.dates.summary).toMatch(/no (scheduled )?date|unscheduled|undated/i);
   });
 });
 

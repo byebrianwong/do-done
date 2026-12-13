@@ -62,7 +62,7 @@ describe('replayVerdict', () => {
   });
 
   it('retries what the database says is temporary', () => {
-    for (const code of ['PGRST303', 'PGRST002', '57014', '53300', '40001', '08006']) {
+    for (const code of ['PGRST301', 'PGRST303', 'PGRST002', '57014', '53300', '40001', '08006']) {
       expect(replayVerdict('complete', { code })).toBe('retry');
     }
   });

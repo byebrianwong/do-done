@@ -187,6 +187,31 @@ interface StatusSyncContext {
   sweptThrough: string | null;
 }
 
+/**
+ * Read a search the way a person types one: words are ANDed, "quotes" make a
+ * phrase, `or` and `-word` work, and no input is a syntax error. Without a type
+ * the text goes to Postgres's `to_tsquery`, which rejects a plain space, so
+ * every search of two or more words failed.
+ */
+const WEB_SEARCH = { type: "websearch" } as const;
+
+const SEARCH_LIMIT = 20;
+
+/** One row of the `search_tasks` database function. */
+interface SearchHit {
+  task: Task;
+  near_miss: boolean;
+}
+
+/**
+ * Whether a call failed because the database does not have the function yet.
+ * PGRST202 is PostgREST not finding it; 42883 is Postgres not finding it, which
+ * happens when PostgREST's cached schema is older than the database.
+ */
+function isMissingFunction(error: { code?: string }): boolean {
+  return error.code === "PGRST202" || error.code === "42883";
+}
+
 export class TasksApi {
   constructor(
     private supabase: SupabaseClient,
@@ -202,10 +227,8 @@ export class TasksApi {
    * there are fifteen of them: a query that forgets it doesn't fail, it shows
    * the user a task they deleted.
    *
-   * So the filter isn't repeated fifteen times, it's the only way in. The RLS
-   * policy carries the same condition as a backstop — but only as a backstop,
-   * because the MCP server holds a service-role client and RLS does not apply
-   * to it at all.
+   * So the filter isn't repeated fifteen times, it's the only way in. The
+   * owner filter is in `base()` for the same reason.
    */
   private read<Q extends string = "*">(columns: Q = "*" as Q) {
     return this.base(columns).eq("is_list_item", false);
@@ -214,9 +237,31 @@ export class TasksApi {
   /**
    * Live rows, list items and tasks alike. Not for general use — the two
    * doors below are, and they are the only callers.
+   *
+   * Scoped to the user here, so no read can leave it out. The MCP server holds
+   * a service-role client, which RLS does not apply to, so this filter is the
+   * only thing keeping one account's tasks out of another's results. It used to
+   * be repeated in each read, and `search`, `getById` and the prior-row read in
+   * `update` did not have it.
    */
   private base<Q extends string = "*">(columns: Q = "*" as Q) {
-    return this.supabase.from("tasks").select(columns).is("deleted_at", null);
+    const query = this.supabase
+      .from("tasks")
+      .select(columns)
+      .is("deleted_at", null);
+    return this.userId ? query.eq("user_id", this.userId) : query;
+  }
+
+  /**
+   * Where a write to one task by id starts. Scoped to the user for the same
+   * reason as `base()`: an id alone would let a service-role caller edit
+   * another account's task. A task that is not theirs matches no row, which
+   * `.single()` reports the same way as an id that does not exist.
+   */
+  private updateOne(id: string, patch: Record<string, unknown>) {
+    let query = this.supabase.from("tasks").update(patch);
+    if (this.userId) query = query.eq("user_id", this.userId);
+    return query.eq("id", id);
   }
 
   /**
@@ -490,8 +535,7 @@ export class TasksApi {
     limit?: number;
   }): Promise<{ data: Task[]; error: Error | null }> {
     const open = () => {
-      let query = this.read().not("status", "in", "(done,cancelled,archived)");
-      if (this.userId) query = query.eq("user_id", this.userId);
+      const query = this.read().not("status", "in", "(done,cancelled,archived)");
       return query;
     };
     const through = opts.datedThrough;
@@ -517,10 +561,9 @@ export class TasksApi {
         .range(0, (opts.limit ?? OPEN_TASKS_LIMIT) - 1),
     ];
     if (opts.completedSince) {
-      let done = this.read()
+      const done = this.read()
         .eq("status", "done")
         .gte("completed_at", opts.completedSince);
-      if (this.userId) done = done.eq("user_id", this.userId);
       reads.push(
         done
           .order("sort_order", { ascending: true })
@@ -543,7 +586,6 @@ export class TasksApi {
   async list(filters?: TaskFilterInput): Promise<{ data: Task[]; error: Error | null }> {
     let query = this.read();
 
-    if (this.userId) query = query.eq("user_id", this.userId);
     if (filters?.status) query = query.eq("status", filters.status);
     if (filters?.project_id) query = query.eq("project_id", filters.project_id);
     if (filters?.priority) query = query.eq("priority", filters.priority);
@@ -553,7 +595,7 @@ export class TasksApi {
     if (filters?.scheduled_after) query = query.gte("scheduled_date", filters.scheduled_after);
     if (filters?.tags?.length) query = query.overlaps("tags", filters.tags);
     if (filters?.search_query) {
-      query = query.textSearch("fts", filters.search_query);
+      query = query.textSearch("fts", filters.search_query, WEB_SEARCH);
     }
 
     query = query
@@ -589,10 +631,9 @@ export class TasksApi {
   async suggestionHistory(opts?: {
     limit?: number;
   }): Promise<{ data: SuggestionRow[]; error: Error | null }> {
-    let query = this.read(
+    const query = this.read(
       "title, project_id, duration_minutes, priority, scheduled_date, created_at"
     );
-    if (this.userId) query = query.eq("user_id", this.userId);
 
     const { data, error } = await query
       .order("created_at", { ascending: false })
@@ -619,8 +660,7 @@ export class TasksApi {
    * MCP tool all count tags the one way.
    */
   async listTags(): Promise<{ data: TagSummary[]; error: Error | null }> {
-    let query = this.read("tags, status");
-    if (this.userId) query = query.eq("user_id", this.userId);
+    const query = this.read("tags, status");
 
     const { data, error } = await query;
     if (error) return { data: [], error: error as Error };
@@ -807,10 +847,7 @@ export class TasksApi {
       if (notice) autoSync = { ...applied, notice };
     }
 
-    const { data, error } = await this.supabase
-      .from("tasks")
-      .update(patch)
-      .eq("id", id)
+    const { data, error } = await this.updateOne(id, patch)
       .select()
       .single();
     if (error || !data) {
@@ -930,10 +967,9 @@ export class TasksApi {
 
   /** Live, open rows created from `id` when it was completed. */
   private async openOccurrencesOf(id: string): Promise<Task[]> {
-    let query = this.base()
+    const query = this.base()
       .eq("repeated_from", id)
       .not("status", "in", "(done,cancelled)");
-    if (this.userId) query = query.eq("user_id", this.userId);
     const { data, error } = await query;
     // A database without the column answers with an error: nothing to find.
     if (error) return [];
@@ -1070,8 +1106,7 @@ export class TasksApi {
       let parents: Array<[string, string]> = [[fromId, toId]];
       for (let level = 0; level < 2 && parents.length > 0; level++) {
         const map = new Map(parents);
-        let query = this.base().in("parent_task_id", [...map.keys()]);
-        if (this.userId) query = query.eq("user_id", this.userId);
+        const query = this.base().in("parent_task_id", [...map.keys()]);
         const { data, error } = await query;
         if (error) return;
         const children = (normalizeTasks((data as Task[] | null) ?? []))
@@ -1146,8 +1181,7 @@ export class TasksApi {
     for (let level = 0; level < 2 && frontier.length > 0; level++) {
       // base(): a delete has to reach the whole subtree whatever it is made
       // of, and restore's undo token is computed from these ids.
-      let query = this.base("id").in("parent_task_id", frontier);
-      if (this.userId) query = query.eq("user_id", this.userId);
+      const query = this.base("id").in("parent_task_id", frontier);
       const { data } = await query;
       frontier = ((data as { id: string }[] | null) ?? []).map((r) => r.id);
       ids.push(...frontier);
@@ -1304,10 +1338,10 @@ export class TasksApi {
   ): Promise<{ data: Task | null; error: Error | null }> {
     const status =
       restoreStatus && restoreStatus !== "done" ? restoreStatus : "not_started";
-    const { data, error } = await this.supabase
-      .from("tasks")
-      .update({ status, completed_at: null })
-      .eq("id", id)
+    const { data, error } = await this.updateOne(id, {
+      status,
+      completed_at: null,
+    })
       .select()
       .single();
     // Take back the next occurrence the completion created, if the task
@@ -1418,7 +1452,6 @@ export class TasksApi {
       .order("completed_at", { ascending: false })
       .limit(opts?.limit ?? 200);
     if (opts?.before) query = query.lt("completed_at", opts.before);
-    if (this.userId) query = query.eq("user_id", this.userId);
     const { data, error } = await query;
     return {
       data: normalizeTasks((data as Task[]) ?? []),
@@ -1427,11 +1460,10 @@ export class TasksApi {
   }
 
   async listSubtasks(parentId: string): Promise<{ data: Task[]; error: Error | null }> {
-    let query = this.read()
+    const query = this.read()
       .eq("parent_task_id", parentId)
       .order("sort_order", { ascending: true })
       .order("id", { ascending: true });
-    if (this.userId) query = query.eq("user_id", this.userId);
     const { data, error } = await query;
     return {
       data: normalizeTasks((data as Task[]) ?? []),
@@ -1456,11 +1488,10 @@ export class TasksApi {
   async listItems(
     listId: string
   ): Promise<{ data: Task[]; error: Error | null }> {
-    let query = this.readItems()
+    const query = this.readItems()
       .eq("project_id", listId)
       .order("sort_order", { ascending: true })
       .order("id", { ascending: true });
-    if (this.userId) query = query.eq("user_id", this.userId);
     const { data, error } = await query;
     return {
       data: normalizeTasks((data as Task[]) ?? []),
@@ -1484,11 +1515,10 @@ export class TasksApi {
     listIds: string[]
   ): Promise<{ data: Task[]; error: Error | null }> {
     if (listIds.length === 0) return { data: [], error: null };
-    let query = this.readItems()
+    const query = this.readItems()
       .in("project_id", listIds)
       .order("sort_order", { ascending: true })
       .order("id", { ascending: true });
-    if (this.userId) query = query.eq("user_id", this.userId);
     const { data, error } = await query;
     return {
       data: normalizeTasks((data as Task[]) ?? []),
@@ -1509,12 +1539,11 @@ export class TasksApi {
     data: Map<string, { open: number; got: number }>;
     error: Error | null;
   }> {
-    let query = this.readItems("project_id, status").not(
+    const query = this.readItems("project_id, status").not(
       "project_id",
       "is",
       null
     );
-    if (this.userId) query = query.eq("user_id", this.userId);
     const { data, error } = await query;
     if (error) return { data: new Map(), error: error as Error };
 
@@ -1558,10 +1587,9 @@ export class TasksApi {
     listIds: string[]
   ): Promise<{ data: string[]; error: Error | null }> {
     if (listIds.length === 0) return { data: [], error: null };
-    let find = this.readItems("id")
+    const find = this.readItems("id")
       .in("project_id", listIds)
       .in("status", ["done", "cancelled"]);
-    if (this.userId) find = find.eq("user_id", this.userId);
     const { data: rows, error: findError } = await find;
     if (findError) return { data: [], error: findError as Error };
 
@@ -1582,13 +1610,12 @@ export class TasksApi {
     // Tasks with no scheduled_date AND no deadline_date that aren't in a terminal
     // state — unscheduled work. Used as a drag source in the Upcoming view
     // so the user can pull undated work onto a real day.
-    let query = this.read()
+    const query = this.read()
       .is("scheduled_date", null)
       .is("deadline_date", null)
       .not("status", "in", "(done,cancelled,archived)")
       .order("sort_order", { ascending: true })
       .order("id", { ascending: true });
-    if (this.userId) query = query.eq("user_id", this.userId);
     const { data, error } = await query;
     return {
       data: normalizeTasks((data as Task[]) ?? []),
@@ -1600,13 +1627,12 @@ export class TasksApi {
     // Tasks whose scheduled_date OR deadline_date is strictly before today,
     // excluding done/cancelled. Mirrors isOverdue() in @do-done/shared.
     const today = todayLocalISO();
-    let query = this.read()
+    const query = this.read()
       .not("status", "in", "(done,cancelled,archived)")
       .or(`scheduled_date.lt.${today},deadline_date.lt.${today}`)
       .order("priority")
       .order("sort_order")
       .order("id");
-    if (this.userId) query = query.eq("user_id", this.userId);
     const { data, error } = await query;
     return {
       data: normalizeTasks((data as Task[]) ?? []),
@@ -1614,12 +1640,48 @@ export class TasksApi {
     };
   }
 
-  async search(query: string): Promise<{ data: Task[]; error: Error | null }> {
+  /**
+   * Tasks matching what the user typed, best first. Full-text matches come
+   * first, then tasks whose title is only close to the words ("Natura" for
+   * "Natera", "nater" for either).
+   *
+   * `nearMissIds` names the close ones, so a caller can tell a task that
+   * contains the words from one that merely looks like it.
+   *
+   * The `search_tasks` function does both halves. It filters on the user id it
+   * is given, because RLS does not apply to the MCP server's client. Without a
+   * user id, or on a database that does not have the function yet, this falls
+   * back to the full-text query alone and reports no near-misses.
+   */
+  async search(query: string): Promise<{
+    data: Task[];
+    nearMissIds: string[];
+    error: Error | null;
+  }> {
+    if (this.userId) {
+      const { data, error } = await this.supabase.rpc("search_tasks", {
+        p_user: this.userId,
+        p_query: query,
+        p_limit: SEARCH_LIMIT,
+      });
+      if (!error) {
+        const hits = (data as SearchHit[] | null) ?? [];
+        return {
+          data: normalizeTasks(hits.map((hit) => hit.task)),
+          nearMissIds: hits.filter((h) => h.near_miss).map((h) => h.task.id),
+          error: null,
+        };
+      }
+      if (!isMissingFunction(error)) {
+        return { data: [], nearMissIds: [], error: error as Error };
+      }
+    }
     const { data, error } = await this.read()
-      .textSearch("fts", query)
-      .limit(20);
+      .textSearch("fts", query, WEB_SEARCH)
+      .limit(SEARCH_LIMIT);
     return {
       data: normalizeTasks((data as Task[]) ?? []),
+      nearMissIds: [],
       error: error as Error | null,
     };
   }
@@ -1636,14 +1698,12 @@ export class TasksApi {
     // Crucially, inbox tasks with a scheduled_date set DO show up here —
     // scheduling a task no longer requires moving it out of inbox.
     const today = todayLocalISO();
-    let query = this.read()
+    const query = this.read()
       .not("status", "in", "(done,cancelled,archived)")
       .or(`scheduled_date.lte.${today},deadline_date.lte.${today}`)
       .order("priority")
       .order("sort_order")
       .order("id");
-
-    if (this.userId) query = query.eq("user_id", this.userId);
 
     const { data, error } = await query;
     return {
@@ -1672,7 +1732,7 @@ export class TasksApi {
     const start = addDaysLocalISO(-1);
     const endDate = addDaysLocalISO(days);
 
-    let query = this.read()
+    const query = this.read()
       .not("status", "in", "(done,cancelled,archived)")
       .or(
         `and(scheduled_date.gte.${start},scheduled_date.lte.${endDate}),and(deadline_date.gte.${start},deadline_date.lte.${endDate})`
@@ -1680,8 +1740,6 @@ export class TasksApi {
       .order("scheduled_date", { nullsFirst: false })
       .order("deadline_date", { nullsFirst: false })
       .order("priority");
-
-    if (this.userId) query = query.eq("user_id", this.userId);
 
     const { data, error } = await query;
     return {
@@ -1703,7 +1761,7 @@ export class TasksApi {
     startISO: string,
     endISO: string
   ): Promise<{ data: Task[]; error: Error | null }> {
-    let query = this.read()
+    const query = this.read()
       .not("status", "in", "(done,cancelled,archived)")
       .or(
         `and(scheduled_date.gte.${startISO},scheduled_date.lte.${endISO}),and(deadline_date.gte.${startISO},deadline_date.lte.${endISO})`
@@ -1711,8 +1769,6 @@ export class TasksApi {
       .order("scheduled_date", { nullsFirst: false })
       .order("deadline_date", { nullsFirst: false })
       .order("priority");
-
-    if (this.userId) query = query.eq("user_id", this.userId);
 
     const { data, error } = await query;
     return {
@@ -1729,14 +1785,12 @@ export class TasksApi {
   async getOverdue(
     todayISO: string
   ): Promise<{ data: Task[]; error: Error | null }> {
-    let query = this.read()
+    const query = this.read()
       .not("status", "in", "(done,cancelled,archived)")
       .or(`scheduled_date.lt.${todayISO},deadline_date.lt.${todayISO}`)
       .order("scheduled_date", { nullsFirst: false })
       .order("deadline_date", { nullsFirst: false })
       .order("priority");
-
-    if (this.userId) query = query.eq("user_id", this.userId);
 
     const { data, error } = await query;
     return {

@@ -1,6 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -14,6 +20,7 @@ import {
 } from "@do-done/shared";
 import { AttachmentsApi } from "@do-done/api-client";
 import { useBackdropDismiss } from "@/lib/backdrop-dismiss";
+import type { TaskSectionHandle } from "@/lib/task-section";
 
 // ─── Icons ─────────────────────────────────────────────────
 
@@ -494,10 +501,23 @@ interface PendingUpload {
   size: number;
 }
 
+/** What the task editor drives from outside the section. */
+export interface AttachmentsHandle extends TaskSectionHandle {
+  addFiles: (files: File[]) => void;
+}
+
 export interface AttachmentsSectionProps {
   taskId: string;
   /** Constructed by the caller, already bound to the signed-in user. */
   api: AttachmentsApi;
+  /**
+   * Draw nothing while there is nothing attached. The task editor sets this
+   * and opens the picker from its footer, through `ref`.
+   */
+  hideWhenEmpty?: boolean;
+  /** Files are being dragged over the editor, so show where they will go. */
+  dropActive?: boolean;
+  ref?: React.Ref<AttachmentsHandle>;
 }
 
 /**
@@ -508,12 +528,19 @@ export interface AttachmentsSectionProps {
  * to carry attachment rows, and a task with no attachments (the common case)
  * should cost the lists nothing.
  */
-export function AttachmentsSection({ taskId, api }: AttachmentsSectionProps) {
+export function AttachmentsSection({
+  taskId,
+  api,
+  hideWhenEmpty = false,
+  dropActive = false,
+  ref,
+}: AttachmentsSectionProps) {
   const [attachments, setAttachments] = useState<TaskAttachment[]>([]);
   const [urls, setUrls] = useState<Map<string, string>>(() => new Map());
   const [pending, setPending] = useState<PendingUpload[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [dragging, setDragging] = useState(false);
+  const [draggingHere, setDragging] = useState(false);
+  const dragging = draggingHere || dropActive;
   const [lightbox, setLightbox] = useState<{ src: string; alt: string } | null>(
     null
   );
@@ -586,6 +613,15 @@ export function AttachmentsSection({ taskId, api }: AttachmentsSectionProps) {
     [api, taskId]
   );
 
+  useImperativeHandle(
+    ref,
+    () => ({
+      add: () => inputRef.current?.click(),
+      addFiles: (files) => void addFiles(files),
+    }),
+    [addFiles]
+  );
+
   const handleRemove = useCallback(
     async (attachment: TaskAttachment) => {
       // Optimistic: the row goes now, and comes back if the delete failed.
@@ -610,9 +646,12 @@ export function AttachmentsSection({ taskId, api }: AttachmentsSectionProps) {
   // button. The well comes back the moment there's something to put in it,
   // and appears mid-drag either way so there's still a target to aim at.
   const empty = count === 0;
+  const hidden = hideWhenEmpty && empty && !dragging && !error;
 
   return (
-    <div>
+    // Hidden rather than left out, because the file input has to stay mounted
+    // for the editor's File button to open it.
+    <div className={hidden ? "hidden" : undefined}>
       {empty ? null : (
         <div className="mb-2 flex items-baseline gap-2.5">
           <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">
@@ -639,6 +678,9 @@ export function AttachmentsSection({ taskId, api }: AttachmentsSectionProps) {
           e.preventDefault();
           dragDepth.current = 0;
           setDragging(false);
+          // The editor takes drops anywhere on its card and forwards them to
+          // `addFiles`, so a drop it can reach is added by it.
+          if (hideWhenEmpty) return;
           void addFiles(Array.from(e.dataTransfer.files));
         }}
         className={`rounded-lg transition-colors ${

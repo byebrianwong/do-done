@@ -3,7 +3,8 @@ import type { SupabaseClient } from "@do-done/api-client";
 import { TasksApi, ProjectsApi } from "@do-done/api-client";
 import type { Task } from "@do-done/shared";
 import { createClock } from "../clock.js";
-import { addDaysISO, withResolvedDates } from "../dates.js";
+import { addDaysISO, toTaskResult } from "../dates.js";
+import { toProjectResult } from "../projects.js";
 
 const UPCOMING_DAYS = 7;
 
@@ -32,7 +33,7 @@ export function registerResources(
       today: todayISO,
       timezone,
       count: data.length,
-      tasks: data.map((task) => withResolvedDates(task, todayISO)),
+      tasks: data.map((task) => toTaskResult(task, todayISO)),
     };
   };
 
@@ -50,7 +51,7 @@ export function registerResources(
         {
           uri: uri.href,
           mimeType: "application/json",
-          text: JSON.stringify(body, null, 2),
+          text: JSON.stringify(body),
         },
       ],
     };
@@ -75,7 +76,7 @@ export function registerResources(
         {
           uri: uri.href,
           mimeType: "application/json",
-          text: JSON.stringify(body, null, 2),
+          text: JSON.stringify(body),
         },
       ],
     };
@@ -96,7 +97,7 @@ export function registerResources(
         {
           uri: uri.href,
           mimeType: "application/json",
-          text: JSON.stringify(body, null, 2),
+          text: JSON.stringify(body),
         },
       ],
     };
@@ -110,9 +111,7 @@ export function registerResources(
           uri: uri.href,
           mimeType: "application/json",
           text: JSON.stringify(
-            error ? { error: error.message } : data,
-            null,
-            2
+            error ? { error: error.message } : data.map(toProjectResult)
           ),
         },
       ],

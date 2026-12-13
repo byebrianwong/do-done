@@ -809,15 +809,15 @@ class DemoTasksApiImpl {
 
   async search(query: string) {
     const q = query.toLowerCase();
-    return ok(
-      this.tasks
-        .filter(
-          (t) =>
-            t.title.toLowerCase().includes(q) ||
-            (t.description ?? "").toLowerCase().includes(q)
-        )
-        .slice(0, 20)
-    );
+    const hits = this.tasks
+      .filter(
+        (t) =>
+          t.title.toLowerCase().includes(q) ||
+          (t.description ?? "").toLowerCase().includes(q)
+      )
+      .slice(0, 20);
+    // Near-misses come from a database function the sandbox does not have.
+    return { ...ok(hits), nearMissIds: [] };
   }
 
   async getInbox() {

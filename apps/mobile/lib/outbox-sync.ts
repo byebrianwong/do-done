@@ -6,7 +6,8 @@
  * a write but never sends one; the app does that the next time it runs.
  *
  * The queue is sent:
- * - once it has loaded at launch,
+ * - once it has loaded at launch, and again when an expired token has been
+ *   refreshed (the root layout restarts this on `live`),
  * - when NetInfo reports the phone going from offline to online,
  * - on every return to the foreground,
  * - a while after a write is queued while the phone still looks online (a
@@ -87,9 +88,9 @@ async function flushOnce(): Promise<void> {
   const nextEntry = () => outboxStore.entries().find((e) => e.userId === userId);
   if (!nextEntry()) return;
 
-  // An expired token that could not be refreshed leaves no session, and
-  // supabase-js then sends the request as nobody. The database would answer
-  // "no such row", which reads as a refusal and would drop the write.
+  // `userId` is known even when the token has expired, so ask for the token
+  // separately. Without one every write would fail with PGRST301
+  // (`signed-in-fetch.ts`), so leave the queue alone and try later.
   const { data } = await supabase.auth.getSession();
   if (data.session?.user?.id !== userId) {
     failures += 1;

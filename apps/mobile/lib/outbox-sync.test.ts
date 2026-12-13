@@ -240,6 +240,24 @@ describe('startOutboxSync', () => {
     stop();
   });
 
+  // The root layout tears this down and starts it again when an expired token
+  // has been refreshed.
+  it('sends at once when started again with a good token', async () => {
+    session = null;
+    await outboxStore.add('u1', completeOp('a'));
+    const stop = startOutboxSync();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.complete).not.toHaveBeenCalled();
+
+    session = { user: { id: 'u1' } };
+    stop();
+    const stopAgain = startOutboxSync();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.complete).toHaveBeenCalledTimes(1);
+    expect(outboxStore.entries()).toEqual([]);
+    stopAgain();
+  });
+
   it('stops once torn down', async () => {
     api.complete.mockResolvedValue({ data: null, error: { code: '' } });
     await outboxStore.add('u1', completeOp('a'));
