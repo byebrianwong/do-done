@@ -64,7 +64,7 @@ export const scenarios = {
     },
     /** Complete the third row with a swipe, then press Undo before it goes. */
     async gesture({ row }, phone) {
-      // A busy emulator can drop a swipe, so there are three tries. One that is
+      // A busy emulator can drop a swipe, so there are four tries. One that is
       // broken fails all of them. Without the check on the row, a swipe that did
       // nothing would look like one undone.
       const done = async () => {
@@ -75,8 +75,11 @@ export const scenarios = {
       };
       for (let attempt = 1; ; attempt++) {
         await phone.swipe([8, 45.5], [85, 45.5]);
-        if (await done()) break;
-        if (attempt === 3) throw new Error("The swipe did not complete the task.");
+        if (await done()) {
+          console.log(`The swipe took ${attempt} of 4 tries.`);
+          break;
+        }
+        if (attempt === 4) throw new Error("The swipe did not complete the task.");
       }
       // The toast appears once the write has landed, and stays nine seconds.
       await setTimeout(1_500);

@@ -1,8 +1,9 @@
 name: CI
 
 # The gate for main: types, lint, unit tests, the database tests, the browser
-# tests and the mobile bundle. `CI passed`, at the bottom, is the one check to
-# require in branch protection. It fails if any other job did.
+# tests, the mobile bundle and the Android app on an emulator. `CI passed`, at
+# the bottom, is the one check to require in branch protection. It fails if any
+# other job did.
 #
 # There are no path filters. A skipped job is how a change to packages/shared
 # would reach the phone untested.
@@ -234,7 +235,7 @@ jobs:
     # Runs even when a job above failed. A skipped required check counts as
     # passing on GitHub, so this has to run and fail.
     if: always()
-    needs: [test, database, web, mobile]
+    needs: [test, database, web, mobile, android]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
