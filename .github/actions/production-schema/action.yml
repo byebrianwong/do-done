@@ -30,4 +30,4 @@ runs:
       env:
         EXPO_PUBLIC_SUPABASE_URL: ${{ inputs.url }}
         EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ inputs.anon-key }}
-      run: node tools/release/schema.mjs
+      run: node tools/release/schema.mjs --also tasks.no_such_column

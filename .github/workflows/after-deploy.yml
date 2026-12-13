@@ -63,18 +63,12 @@ jobs:
     name: Report a failure
     needs: [schema, site]
     # `!cancelled()` because both jobs above are skipped when the deploy failed.
-    if: >-
-      !cancelled()
-      && github.event_name == 'deployment_status'
-      && github.event.deployment.environment == 'Production'
-      && (contains(needs.*.result, 'failure')
-      || contains(fromJSON('["failure", "error"]'), github.event.deployment_status.state))
+    if: failure()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
       actions: read
-      issues: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -84,4 +78,4 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           DEPLOY_FAILED: ${{ github.event.deployment_status.state != 'success' && 'Vercel could not deploy this commit to production.' || '' }}
-        run: node tools/release/report.mjs "$DEPLOY_FAILED"
+        run: node tools/release/report.mjs --dry-run
