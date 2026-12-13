@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { useRowMotion } from "@/lib/row-motion-context";
 
 const DEFAULT_TZ = "America/New_York";
 
@@ -47,11 +47,10 @@ async function postTimezone(tz: string): Promise<boolean> {
 }
 
 export function TimezoneSection({ timezone }: { timezone: string }) {
-  const router = useRouter();
+  const { refresh } = useRowMotion();
   const [selected, setSelected] = useState(timezone);
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const [, startTransition] = useTransition();
 
   const detected = useMemo(detectTimeZone, []);
   const zones = useMemo(() => {
@@ -66,7 +65,7 @@ export function TimezoneSection({ timezone }: { timezone: string }) {
     const ok = await postTimezone(tz);
     setSaving(false);
     setNote(ok ? msg : "Couldn't save timezone — please try again.");
-    startTransition(() => router.refresh());
+    refresh();
   }
 
   // Default to the detected timezone when the saved value is still the system

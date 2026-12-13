@@ -1,13 +1,13 @@
 "use client";
 
-import { useCallback, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useCallback, useState } from "react";
 import { TASK_DELETE_EXIT_MS, type Task } from "@do-done/shared";
 import { getClientTasksApi } from "@/lib/supabase/tasks-client";
 import {
   announceDeleteCancelled,
   announceDeleting,
 } from "@/lib/task-delete-events";
+import { useRowMotion } from "@/lib/row-motion-context";
 import { prefersReducedMotion } from "@/lib/use-row-exit";
 import { useUndoToast } from "@/components/undo-toast";
 
@@ -41,9 +41,9 @@ function sleep(ms: number) {
  * path in `task-item.tsx`, deliberately — the two exits are the same shape.
  */
 export function useDeleteTasks(): { deleteTasks: DeleteTasks; pending: boolean } {
-  const router = useRouter();
+  const motion = useRowMotion();
   const toast = useUndoToast();
-  const [pending, startTransition] = useTransition();
+  const [pending, setPending] = useState(false);
 
   const deleteTasks = useCallback<DeleteTasks>(
     async (tasks) => {
@@ -51,6 +51,7 @@ export function useDeleteTasks(): { deleteTasks: DeleteTasks; pending: boolean }
       if (ids.length === 0) return;
 
       // Paint first. The row starts leaving on this frame; the write follows.
+      setPending(true);
       announceDeleting(ids);
       const startedAt = Date.now();
 
@@ -70,6 +71,7 @@ export function useDeleteTasks(): { deleteTasks: DeleteTasks; pending: boolean }
       if (failed.length === ids.length) {
         // Nothing landed, so nothing is leaving. Say so rather than letting the
         // rows spring back with no explanation.
+        setPending(false);
         announceDeleteCancelled(ids);
         toast.show({
           message:
@@ -113,7 +115,7 @@ export function useDeleteTasks(): { deleteTasks: DeleteTasks; pending: boolean }
           // Any row still collapsing gets to stand back up; one already
           // unmounted by the refresh simply never hears this.
           announceDeleteCancelled(deletedRowIds);
-          startTransition(() => router.refresh());
+          motion.refresh();
         },
       });
 
@@ -124,9 +126,9 @@ export function useDeleteTasks(): { deleteTasks: DeleteTasks; pending: boolean }
         const remaining = TASK_DELETE_EXIT_MS - (Date.now() - startedAt);
         if (remaining > 0) await sleep(remaining);
       }
-      startTransition(() => router.refresh());
+      motion.refresh(() => setPending(false));
     },
-    [router, toast]
+    [motion, toast]
   );
 
   return { deleteTasks, pending };

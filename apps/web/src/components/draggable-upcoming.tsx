@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   DndContext,
   useSensor,
@@ -53,6 +52,7 @@ import { SortableTaskRow } from "./sortable-task-row";
 import { TaskDragOverlay } from "./task-drag-overlay";
 import { InlineTaskComposer } from "./inline-task-composer";
 import { CalendarEventList } from "./calendar-event-item";
+import { useRowMotion } from "@/lib/row-motion-context";
 
 /** One day column of the Upcoming view (or the Overdue/No-date sentinels). */
 export interface UpcomingDateGroup {
@@ -280,8 +280,7 @@ export function DraggableUpcoming({
   collapsed = [],
   onToggleCollapse,
 }: DraggableUpcomingProps) {
-  const router = useRouter();
-  const [, startTransition] = useTransition();
+  const { refresh } = useRowMotion();
 
   const initial = useMemo(() => {
     const m = new Map<string, string[]>();
@@ -520,7 +519,7 @@ export function DraggableUpcoming({
       revert();
       return;
     }
-    startTransition(() => router.refresh());
+    refresh();
   }
 
   // Move every overdue task to a chosen day in one write, then let the refresh
@@ -554,7 +553,7 @@ export function DraggableUpcoming({
       next.set(OVERDUE_KEY, []);
       return next;
     });
-    startTransition(() => router.refresh());
+    refresh();
   }
 
   // Drop the Overdue group once it's been emptied by a "reschedule all" — but

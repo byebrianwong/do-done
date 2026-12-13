@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useRouter } from "next/navigation";
 import { todayLocalISO } from "@do-done/shared";
 import { getClientTasksApi } from "@/lib/supabase/tasks-client";
 import { useUndoToast } from "@/components/undo-toast";
+import { useRowMotion } from "@/lib/row-motion-context";
 
 /**
  * The two pieces of housekeeping that no write can trigger.
@@ -31,7 +31,7 @@ import { useUndoToast } from "@/components/undo-toast";
  * sweep doesn't fire again on every client-side navigation.
  */
 export function StatusSyncRunner() {
-  const router = useRouter();
+  const { refresh } = useRowMotion();
   // Held in a ref, not named in the effect's deps. `UndoToastContext`'s value
   // is a fresh object on every provider render, and the provider re-renders
   // whenever *any* toast goes up — including this one's. Depending on it would
@@ -63,7 +63,7 @@ export function StatusSyncRunner() {
         if (cancelled) return;
         lastRunDay.current = today;
         // Only pay for a refresh when something actually moved.
-        if (updated > 0) router.refresh();
+        if (updated > 0) refresh();
         // An automatic move has to announce itself. The user didn't ask for
         // this write, and a status quietly different from the one they left it
         // at is indistinguishable from the app losing their edit.
@@ -93,7 +93,7 @@ export function StatusSyncRunner() {
       document.removeEventListener("visibilitychange", onFocus);
       clearInterval(tick);
     };
-  }, [router]);
+  }, [refresh]);
 
   return null;
 }

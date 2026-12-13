@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { PRIORITY_CONFIG } from "@do-done/shared";
 import type { Project, Task } from "@do-done/shared";
 import { getClientTasksApi } from "@/lib/supabase/tasks-client";
@@ -11,6 +10,8 @@ import { useOpenTask } from "@/lib/open-task";
 import { taskPath } from "@/lib/task-link";
 import { useBackdropDismiss } from "@/lib/backdrop-dismiss";
 import { ProjectIcon } from "@/components/project-icon";
+import { useRouter } from "next/navigation";
+import { useRowMotion } from "@/lib/row-motion-context";
 
 // Window event other components (e.g. the mobile top-bar search button) can
 // dispatch to open the palette without a physical keyboard.
@@ -107,6 +108,7 @@ function NavIcon({ path }: { path: string }) {
 
 export function CommandPalette({ projects }: { projects: Project[] }) {
   const router = useRouter();
+  const { refresh } = useRowMotion();
   // Null in Storybook, where the palette renders on its own; there a task hit
   // navigates to the task page instead of opening the editor over the view.
   const openTask = useOpenTask();
@@ -251,7 +253,7 @@ export function CommandPalette({ projects }: { projects: Project[] }) {
         subtitle: "Push tasks + pull changes",
         onRun: async () => {
           await fetch("/api/calendar/sync", { method: "POST" });
-          router.refresh();
+          refresh();
         },
         icon: (
           <NavIcon path="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
@@ -268,7 +270,7 @@ export function CommandPalette({ projects }: { projects: Project[] }) {
         ),
       },
     ],
-    [router]
+    [router, refresh]
   );
 
   // Build the visible command list, filtered by query

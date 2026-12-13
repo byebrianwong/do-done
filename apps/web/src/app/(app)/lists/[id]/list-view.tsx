@@ -7,9 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
-  useTransition,
 } from "react";
-import { useRouter } from "next/navigation";
 import type {
   Aisle,
   AisleMemory,
@@ -54,6 +52,7 @@ import { getClientAisleTermsApi } from "@/lib/supabase/aisle-terms-client";
 import { getClientPantryApi } from "@/lib/supabase/pantry-client";
 import { useOpenTask } from "@/lib/open-task";
 import { ComposerActionGlyph } from "@/components/composer-action-glyph";
+import { useRowMotion } from "@/lib/row-motion-context";
 
 /** Which list "All shopping" adds to next. See `defaultAllShoppingTarget`. */
 const ALL_SHOPPING_TARGET_KEY = "dodone.all-shopping.target";
@@ -133,8 +132,7 @@ export function ListView({
   const chosenTarget = combined
     ? defaultAllShoppingTarget({ lists: shopLists, lastId: lastTarget })
     : list.id;
-  const router = useRouter();
-  const [, startTransition] = useTransition();
+  const { refresh } = useRowMotion();
   /**
    * The app-wide editor. An item is a task, so clicking its words opens the
    * same editor every other row in the app opens — which is where notes, a
@@ -365,7 +363,7 @@ export function ListView({
       prev.some((t) => t.id === data.id) ? prev : [...prev, data]
     );
     setAddedCount((n) => n + 1);
-    startTransition(() => router.refresh());
+    refresh();
   }
 
   /**
@@ -393,7 +391,7 @@ export function ListView({
       prev.some((t) => t.id === data.id) ? prev : [...prev, data]
     );
     setAddedCount((n) => n + 1);
-    startTransition(() => router.refresh());
+    refresh();
   }
 
   /**
@@ -428,7 +426,7 @@ export function ListView({
     // Ticking writes to the pantry, so the drawer has to reload. Awaited, or
     // the reload races the write that caused it and the entry appears late.
     if (nextDone && shopping) await reloadPantry();
-    startTransition(() => router.refresh());
+    refresh();
   }
 
   /**
@@ -457,7 +455,7 @@ export function ListView({
     if (aisle) await terms.learn(item.title, aisle);
     else await terms.forget(item.title);
     await reloadMemory();
-    startTransition(() => router.refresh());
+    refresh();
   }
 
   /**
@@ -482,7 +480,7 @@ export function ListView({
     );
     const api = await getClientTasksApi();
     await api.update(item.id, { tags });
-    startTransition(() => router.refresh());
+    refresh();
   }
 
   async function clearGot() {
@@ -493,7 +491,7 @@ export function ListView({
     // covers all of them.
     if (combined) await api.clearGotIn(shopLists.map((l) => l.id));
     else await api.clearGot(list.id);
-    startTransition(() => router.refresh());
+    refresh();
   }
 
   /** The list a row came from, said only where rows come from more than one. */

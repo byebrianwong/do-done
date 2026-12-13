@@ -43,6 +43,22 @@ const eslintConfig = defineConfig([
     rules: { "react-hooks/rules-of-hooks": "off" },
   },
   {
+    files: ["src/components/**/*.{ts,tsx}", "src/app/(app)/**/*.tsx", "src/lib/use-*.{ts,tsx}"],
+    // The sign-in card is outside the app shell, where there is no provider.
+    ignores: ["**/*.test.tsx", "**/*.stories.tsx", "src/components/auth-card.tsx"],
+    rules: {
+      "no-restricted-properties": [
+        "error",
+        {
+          object: "router",
+          property: "refresh",
+          message:
+            "Use useRowMotion().refresh. A plain router.refresh() can stay off the screen until something else changes. See row-motion-context.tsx.",
+        },
+      ],
+    },
+  },
+  {
     files: ["src/components/**/*.{ts,tsx}"],
     ignores: ["**/*.test.tsx", "**/*.stories.tsx"],
     rules: {

@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useReducer,
   useRef,
   useTransition,
 } from "react";
@@ -36,6 +37,20 @@ const RowMotionContext = createContext<RowMotion | null>(null);
 const REFRESH_STUCK_MS = 10_000;
 
 /**
+ * How often to nudge React while a refresh is pending.
+ *
+ * React 19 in Next 16.2 can miss the signal that a suspended transition is
+ * ready. The refreshed list has arrived, but React leaves it waiting until
+ * some other state changes. In a browser test about a third of completions and
+ * undos stayed off the screen that way, at every server delay tried, and
+ * 16.2.12 still did it. Any state update makes React try again.
+ *
+ * Longer than most refreshes take, so most never get one. To check whether it
+ * is still needed, remove it and repeat the "undo" tests in e2e/tasks.spec.ts.
+ */
+const NUDGE_MS = 250;
+
+/**
  * Owns the refresh that follows an edit, so the row watcher knows when to stop.
  *
  * The watcher has to keep running until the refreshed list has committed. The
@@ -46,6 +61,7 @@ const REFRESH_STUCK_MS = 10_000;
 export function RowMotionProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const [, nudge] = useReducer((n: number) => n + 1, 0);
   const waiting = useRef<(() => void)[]>([]);
   // One refresh at a time. Two that overlap while a history traversal is
   // settling make Next fall back to a full page load, back onto the URL the
@@ -95,6 +111,13 @@ export function RowMotionProvider({ children }: { children: React.ReactNode }) {
     waiting.current = [];
     for (const fn of settled) fn();
   }, [isPending, start]);
+
+  // Re-renders only this provider: `children` and `value` keep their identity.
+  useEffect(() => {
+    if (!isPending) return;
+    const timer = setInterval(nudge, NUDGE_MS);
+    return () => clearInterval(timer);
+  }, [isPending]);
 
   const value = useMemo<RowMotion>(
     () => ({ begin: beginRowMotion, refresh, dim: dimTaskRows }),

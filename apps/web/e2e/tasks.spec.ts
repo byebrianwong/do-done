@@ -64,25 +64,11 @@ test("delete a task, undo it, and get the same task back", async ({ signedIn: pa
   await row(page, "Old receipt").click({ button: "right" });
   await page.getByRole("menuitem", { name: /^Delete/ }).click();
   await expect.poll(exists).toBe(false);
+  // The refreshed list used to arrive and stay off the screen until something
+  // else changed, so both of these could wait forever. See NUDGE_MS.
+  await expect(row(page, "Old receipt")).toHaveCount(0);
   await page.getByRole("button", { name: /^Undo/ }).click();
   await expect.poll(exists).toBe(true);
-  await page.reload();
-  await expect(row(page, "Old receipt")).toBeVisible();
-});
-
-// KNOWN BUG, cause not found. Undo restores the task in the database, but the
-// list often does not show it until the page is reloaded. It fails most runs
-// when the deleted task was the only one in the list. Moving the delete onto
-// RowMotionProvider's refresh queue did not fix it. Remove `.fixme` to work on it.
-test.fixme("an undone delete comes back on screen without a reload", async ({
-  signedIn: page,
-  account,
-}) => {
-  await account.tasks.create({ title: "Old receipt" });
-  await page.reload();
-  await row(page, "Old receipt").click({ button: "right" });
-  await page.getByRole("menuitem", { name: /^Delete/ }).click();
-  await page.getByRole("button", { name: /^Undo/ }).click();
   await expect(row(page, "Old receipt")).toBeVisible();
 });
 
