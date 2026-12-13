@@ -282,6 +282,8 @@ export class AttachmentsApi {
       .from(ATTACHMENTS_BUCKET)
       .download(attachment.storage_path);
     if (error || !data) return { data: null, error: error as Error };
-    return { data: await data.text(), error: null };
+    // Not `data.text()`: React Native's Blob has no such method, so on the phone
+    // it threw and the preview said "Loading…" forever.
+    return { data: await new Response(data).text(), error: null };
   }
 }
