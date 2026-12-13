@@ -96,12 +96,19 @@ callers therefore build a **new server per authenticated request** rather than
 sharing a process-wide instance — cheap, and the only safe thing to do once the
 endpoint is multi-user.
 
-**Both transports hold a service-role client, which bypasses RLS.** The
-`user_id` filter in the API classes is the only thing separating two accounts
-here. A query that leaves it out works correctly in the apps, where RLS covers
-for it, and returns everyone's rows over MCP.
+**The two transports hold different clients.**
 
-This happened. `TasksApi.search`, `getById` and `update` had no filter, so
+| Transport | Client | What separates two accounts |
+| --- | --- | --- |
+| Hosted (`apps/web`) | `createUserScopedSupabase(userId)` | Row-level security, and the `user_id` filters |
+| stdio (`apps/mcp`) | the service role, on the user's own machine | Only the `user_id` filters |
+
+So every query still needs its `user_id` filter. Without one it works in the apps
+and on the hosted endpoint, where row-level security covers for it, and returns
+everyone's rows over stdio.
+
+Both transports used the service role until December 2026, and a missing filter
+did leak. `TasksApi.search`, `getById` and `update` had no filter, so
 `search_tasks` returned other accounts' tasks, and `update_task` and
 `complete_task` would write to any task whose id the caller had.
 
@@ -109,12 +116,24 @@ This happened. `TasksApi.search`, `getById` and `update` had no filter, so
   Writes to one task by id go through `updateOne`, which applies it too.
 - **`create_task` and `update_task` check `project_id` and `parent_task_id`**
   before writing (`referenceError`). A foreign key only checks that the row
-  exists, not whose it is.
+  exists, not whose it is, and it skips row-level security, so the hosted
+  endpoint needs this check too.
 - **`place` and `adoptOrder` are not safe to expose as tools.** They call SQL
-  functions that take the user from the task they are handed. No tool calls
-  them with an id from a client today.
+  functions that take the user from the task they are handed. Row-level security
+  stops that on the hosted endpoint, but not over stdio. No tool calls them with
+  an id from a client today.
+- **A SQL function a tool calls must work as `authenticated`.** Grant it EXECUTE,
+  and make it SECURITY INVOKER, or row-level security does not apply inside it.
 - `packages/api-client/src/tasks-scope.test.ts` runs the API against two
   accounts with no RLS. Add a new read or write to it.
+- `apps/web/integration/mcp-rls.test.ts` (`pnpm --filter web test:mcp`) runs every
+  tool and resource through the hosted route against a real Supabase, and checks
+  that a missing filter leaks nothing. Its tool list fails when a tool is added
+  without being covered.
+
+Ticking a shopping item off over the hosted endpoint now records it in the
+pantry. `record_pantry_buy` uses `auth.uid()`, which is null for the service role,
+so it never worked before. It still does not over stdio.
 
 ## What a task result contains
 

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createClient } from '@supabase/supabase-js';
+import { createAccountStore } from './account-store';
 import {
   failFastGetSession,
   guardedFetch,
@@ -83,18 +84,60 @@ describe('guardedFetch', () => {
     });
     await refused(REFRESH);
     expect(onRefreshUnreachable).toHaveBeenCalledTimes(1);
+
+    // A gateway error is not. auth-js keeps the session and retries.
+    const gateway = guardedFetch(async () => new Response('', { status: 503 }), {
+      publicKey: KEY,
+      isSignedIn: () => true,
+      onRefreshUnreachable,
+    });
+    expect((await gateway(REFRESH)).status).toBe(503);
+    expect(onRefreshUnreachable).toHaveBeenCalledTimes(2);
+    await gateway(`${BASE}/rest/v1/tasks`, signedIn);
+    expect(onRefreshUnreachable).toHaveBeenCalledTimes(2);
   });
 });
 
 describe('failFastGetSession', () => {
+  /** A store whose token is expired, and which a failed refresh turns offline. */
+  async function expiredAccount() {
+    const store = createAccountStore();
+    store.connect({
+      readStored: async () =>
+        JSON.stringify({
+          access_token: 'a',
+          refresh_token: 'r',
+          expires_at: 1,
+          user: { id: 'user-a' },
+        }),
+      onAuthEvent: () => {},
+    });
+    await store.ready();
+    return store;
+  }
+
   it('does not ask auth-js while offline', async () => {
-    const real = vi.fn(async () => ({ data: { session: null }, error: null }));
-    let offline = true;
-    const getSession = failFastGetSession(real, () => offline);
+    const store = await expiredAccount();
+    const real = vi.fn(async () => ({ data: { session: 'from auth-js' }, error: null }));
+    const getSession = failFastGetSession(real, store);
+    expect((await getSession()).data.session).toBe('from auth-js');
+
+    store.refreshUnreachable();
     expect((await getSession()).data.session).toBeNull();
-    expect(real).not.toHaveBeenCalled();
-    offline = false;
-    await getSession();
-    expect(real).toHaveBeenCalled();
+    expect(real).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers a caller that was already waiting', async () => {
+    const store = await expiredAccount();
+    const getSession = failFastGetSession(() => new Promise<never>(() => {}), store);
+    const waiting = getSession();
+    store.refreshUnreachable();
+    expect((await waiting).data.session).toBeNull();
+  });
+
+  it('passes on what auth-js throws', async () => {
+    const store = await expiredAccount();
+    const getSession = failFastGetSession(() => Promise.reject(new Error('lock')), store);
+    await expect(getSession()).rejects.toThrow('lock');
   });
 });

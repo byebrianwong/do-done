@@ -97,6 +97,7 @@ async function loadPersist() {
   });
   return {
     ...persist,
+    accountStore,
     onlineManager,
     async emit(event: AuthChangeEvent, next: Session | null) {
       emit(event, next);
@@ -211,6 +212,30 @@ describe('starting offline with an expired token', () => {
     await emit('SIGNED_OUT', null);
     expect(h.queryClient.clear).toHaveBeenCalled();
     expect(h.store.has(OWNER_KEY)).toBe(false);
+    expect(onlineManager.isOnline()).toBe(true);
+  });
+});
+
+describe('a token that runs out while the app is open', () => {
+  it('pauses the queries and keeps the lists until it is refreshed', async () => {
+    h.store.set(OWNER_KEY, 'user-a');
+    h.store.set(CACHE_KEY, 'anything');
+    signInAs('user-a', 60);
+    const { accountStore, emit, onlineManager } = await loadPersist();
+    await accountStore.ready();
+    await emit('INITIAL_SESSION', session('user-a', 1));
+    expect(onlineManager.isOnline()).toBe(true);
+
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 10_000);
+    accountStore.refreshUnreachable();
+    clock.mockRestore();
+    await settle();
+    expect(accountStore.current().status).toBe('offline');
+    expect(onlineManager.isOnline()).toBe(false);
+    expect(h.queryClient.clear).not.toHaveBeenCalled();
+    expect(h.store.has(CACHE_KEY)).toBe(true);
+
+    await emit('TOKEN_REFRESHED', session('user-a'));
     expect(onlineManager.isOnline()).toBe(true);
   });
 });

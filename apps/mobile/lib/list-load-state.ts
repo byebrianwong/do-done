@@ -32,7 +32,7 @@ export interface ListQueryStatus {
   isError: boolean;
   /**
    * The query is waiting for a token that could not be refreshed, because the
-   * phone was offline at launch (`account.ts`). Nothing is on its way.
+   * phone has no network (`account.ts`). Nothing is on its way.
    */
   isStuck?: boolean;
 }

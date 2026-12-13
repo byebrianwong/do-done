@@ -15,8 +15,9 @@ interface AuthContextValue {
   loading: boolean;
   /**
    * The token is good, so a request can be answered. False while signed out,
-   * and on a start with an expired token until it has been refreshed. With no
-   * network that can be the whole time the app is open.
+   * and while an expired token waits to be refreshed. It can turn false while
+   * the app is open, when the token runs out with no network, so an effect
+   * that clears something must not do it because of this. Use `session`.
    */
   live: boolean;
 }

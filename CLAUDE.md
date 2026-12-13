@@ -1327,6 +1327,8 @@ Copy `.env.example` to `.env.local` and fill in:
 - POWERSYNC_URL
 - GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET
 - DO_DONE_USER_ID (for the MCP server)
+- SUPABASE_JWT_SIGNING_KEY (for the hosted MCP endpoint, see *The hosted endpoint
+  queries as the user*)
 
 Mobile reads `EXPO_PUBLIC_SUPABASE_URL` / `EXPO_PUBLIC_SUPABASE_ANON_KEY` from
 `apps/mobile/.env` — the same project under the names `lib/supabase.ts` reads.
@@ -1352,6 +1354,48 @@ that treats "dated" as "has a deadline" reports a full week as empty. Tools answ
 date questions through `get_agenda`, emit every date with its relative reading,
 and resolve "today" through the user's timezone rather than the process clock
 (which is UTC when hosted). See `packages/mcp-server/CLAUDE.md` → Dates.
+
+### The hosted endpoint queries as the user
+
+**`/api/mcp` reads and writes Supabase as the signed-in user, so row-level
+security applies.** It used to pass the service-role client, which skips those
+policies, and one query without a `user_id` filter returned another account's
+task.
+
+After the route has checked the caller's OAuth token, `createUserScopedSupabase`
+(`apps/web/src/lib/supabase/user-scoped.ts`) builds a client that sends the
+publishable key plus a five-minute token naming that user. The route signs the
+token itself with `SUPABASE_JWT_SIGNING_KEY`, because the caller has no Supabase
+session.
+
+- **The `user_id` filters in the API classes stay.** They are a second check, and
+  the only one on the stdio server, which still uses the service role on the
+  user's own machine.
+- **The service role is still used where there is no user**: the OAuth store, the
+  calendar worker and the Google webhook.
+- **A missing or malformed key answers 500.** It does not fall back to the service
+  role. A fallback would keep the endpoint working with row-level security off,
+  and nothing would show it.
+- **The signing key can impersonate any user.** Treat it like the service-role
+  key: Vercel Production and a local `.env.local` only, never logged, never
+  committed.
+- **Supabase has to trust the key.** Generate one with `supabase gen signing-key
+  --algorithm ES256`, import it as a standby key (Dashboard → Settings → JWT
+  Keys), then click *Rotate keys*. A standby key is not trusted: its tokens are
+  refused until it has been rotated in. After the rotation Auth signs user
+  sessions with it too, and the old key stays trusted until someone revokes it.
+- **Do not revoke the imported key while this endpoint uses it**, including after
+  a later rotation moves it to *Previously used*. Put the new key in Vercel first.
+- **If it leaks**, rotate to another key, put a new imported key in Vercel, and
+  revoke the leaked one. Revoking ends every session that key signed.
+
+Check a key before deploying it:
+`node --no-warnings --env-file=apps/web/.env.local tools/check-mcp-signing-key.mjs`.
+
+`pnpm --filter web test:mcp` runs the route against a throwaway local Supabase
+built from `supabase/migrations`. It needs Docker and the Supabase CLI, and it is
+the test that shows the policies hold when a filter is missing. It is not part of
+`pnpm test`, and CI does not run it.
 
 ### OAuth
 
@@ -1984,9 +2028,23 @@ and delete the saved lists. Now it opens on them.
   asks auth-js for a token before each one, and auth-js answers one caller at a time
   after up to 25 seconds of retrying. Adding one task is several requests, so
   quick-add spun for over two minutes. `failFastGetSession` answers "no token"
-  from the first refresh that gets no answer until one succeeds. auth-js goes on
+  from the first refresh that gets no answer until one succeeds, including to
+  callers that were already waiting. auth-js goes on
   refreshing on its own timer, so after the network is back it can take up to about
   30 seconds before requests go out again.
+- **An app left open offline goes `offline` too, once its token has run out.**
+  auth-js sends no event for a refresh that failed on the network, so the sign is a
+  refresh request that gets no answer (`accountAfterUnreachableRefresh`). It counts
+  only when the token has really expired. auth-js starts refreshing 90 seconds
+  before that, and the server accepts the token until then. A 502, 503 or 504
+  counts as no answer, as it does in auth-js. The next failed refresh comes within
+  about 40 seconds of the expiry. A request made in those last 90 seconds can still
+  wait until then.
+- **So `live` can turn false while the app is open, and an effect must not clear
+  anything because of it.** The garden and the completion streak are cleared by
+  effects that depend on `userId` alone.
+- **Going offline releases the pull-to-refresh spinner** (`settledOrOffline`). A
+  paused refetch does not settle until the token is refreshed.
 - **No data request goes out as an anonymous visitor while someone is signed in.**
   With no token supabase-js sends the public key instead. The database then answers
   a read with an empty list and no error, which would replace the saved rows, and a
@@ -2006,6 +2064,12 @@ and delete the saved lists. Now it opens on them.
 Seen on the iOS simulator against a local stand-in for Supabase: the offline start,
 the token refresh when the server came back, a refused refresh token, a change of
 account and an offline sign-out. Not seen on Android.
+
+The token running out while the app is open was seen on the iOS simulator too, on a
+network that accepts connections and never answers. The account went offline 4 to 7
+seconds after the expiry. The tasks and the garden stayed, a pull-to-refresh started
+just before let go, and quick-add failed at once. Five seconds after the network came
+back the lists were read again and the task could be added. Not seen on Android.
 
 ## Rows that arrive (mobile)
 
