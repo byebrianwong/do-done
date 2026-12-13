@@ -90,6 +90,9 @@ try {
 
   adb(serial, "install", "-r", apk);
   adb(serial, "shell", "cmd", "alarm", "set-timezone", timezone);
+  // A slow emulator's home screen can stop responding, and the dialog saying so
+  // covers the app. This hides our own crash dialogs too. The log has those.
+  adb(serial, "shell", "settings", "put", "global", "hide_error_dialogs", "1");
   adb(serial, "logcat", "-G", "16M");
   adb(serial, "logcat", "-c");
 
@@ -118,13 +121,15 @@ try {
     }
   }
 
-  // A crash or an uncaught JS error fails the run even when every flow passed.
+  // A crash, a freeze or an uncaught JS error fails the run even when every
+  // flow passed.
   const log = adb(serial, "logcat", "-d");
   writeFileSync(join(results, "logcat.txt"), log);
   const errors = log.split("\n").filter(
     (line) =>
       / E ReactNativeJS?: /.test(line) ||
       (/ E AndroidRuntime: /.test(line) && line.includes(APP_ID)) ||
+      line.includes(`ANR in ${APP_ID}`) ||
       (/ F (DEBUG|libc) +: /.test(line) && line.includes("dodone")),
   );
   if (errors.length) failures.push(`The app logged errors:\n${errors.slice(0, 20).join("\n")}`);

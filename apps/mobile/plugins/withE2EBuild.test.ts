@@ -3,6 +3,7 @@
  * anyone installs, and nothing about an ordinary build would show that it had.
  */
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ExpoConfig } from 'expo/config';
 
@@ -33,7 +34,7 @@ describe('the emulator test build', () => {
   });
 
   it('is not turned on by any EAS profile', () => {
-    const eas = readFileSync(new URL('../eas.json', import.meta.url), 'utf8');
+    const eas = readFileSync(resolve(__dirname, '../eas.json'), 'utf8');
     expect(eas).not.toContain('DODONE_E2E');
   });
 });
