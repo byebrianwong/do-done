@@ -108,12 +108,13 @@ export function useQuickAddComposer(
 
   // Scored off the *parsed* title, so a `#project` or `~30m` the user has
   // already typed isn't fed back in as evidence for the answer it just gave.
+  const parsedTitle = parsed?.title;
   const scored = useMemo<FacetSuggestions>(
     () =>
-      parsed?.title
-        ? suggestFacets(parsed.title, suggestionIndex, { projectIds })
+      parsedTitle
+        ? suggestFacets(parsedTitle, suggestionIndex, { projectIds })
         : NO_SUGGESTIONS,
-    [parsed?.title, suggestionIndex, projectIds]
+    [parsedTitle, suggestionIndex, projectIds]
   );
 
   // Only ever offered into an *empty* chip. A facet that already has a value

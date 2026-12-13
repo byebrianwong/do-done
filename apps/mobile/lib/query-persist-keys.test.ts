@@ -51,7 +51,7 @@ const MAP_HOLDING_KEYS: Record<string, readonly unknown[]> = {
 /** What marks a query's data as holding a Map or a Set, by its source. */
 const MAP_SHAPED = /\bMap<|\bSet<|new Map\b|new Set\b|AisleMemory|SuggestionIndex|buildSuggestionIndex/;
 
-function useQueryBlocks(source: string): string[] {
+function queryHookBlocks(source: string): string[] {
   const blocks: string[] = [];
   let at = source.indexOf('useQuery({');
   while (at !== -1) {
@@ -81,7 +81,7 @@ describe('the snapshot key filter', () => {
     for (const file of readdirSync(dir)) {
       if (!/\.tsx?$/.test(file) || file.includes('.test.')) continue;
       const source = readFileSync(join(dir, file), 'utf8');
-      for (const block of useQueryBlocks(source)) {
+      for (const block of queryHookBlocks(source)) {
         if (!MAP_SHAPED.test(block)) continue;
         const key = /queryKey:\s*([^,\n]+),/.exec(block)?.[1]?.trim();
         found.push(`${file}: ${key ?? '(no queryKey)'}`);

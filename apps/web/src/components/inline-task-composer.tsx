@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { afterPress } from "@/lib/after-press";
 import { useQuickAddComposer } from "@/lib/use-quick-add-composer";
 import { useQuickAddContext } from "@/lib/quick-add-context";
 import { useIsCompact } from "@/lib/task-row-behavior";
@@ -110,9 +111,12 @@ export function InlineTaskComposer({
   function handleBlur(e: React.FocusEvent<HTMLFormElement>) {
     // Stay open while focus is anywhere inside the composer (input, a chip, an
     // open popover). Leaving an empty composer with no chips set collapses it.
-    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+    const form = e.currentTarget;
+    if (form.contains(e.relatedTarget as Node | null)) return;
     if (!composer.input.trim() && !composer.anyChipSet) {
-      collapse(false);
+      afterPress(() => {
+        if (!form.contains(document.activeElement)) collapse(false);
+      });
     }
   }
 

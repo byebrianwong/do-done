@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import {
   DndContext,
   useSensor,
@@ -24,6 +23,7 @@ import { getClientTasksApi } from "@/lib/supabase/tasks-client";
 import { commitPlacement, placeLocally } from "@/lib/task-order";
 import { SortableTaskRow } from "./sortable-task-row";
 import { TaskDragOverlay } from "./task-drag-overlay";
+import { useRowMotion } from "@/lib/row-motion-context";
 
 export interface SortableTaskListProps {
   tasks: Task[];
@@ -39,8 +39,7 @@ export function SortableTaskList({
   tasks,
   projects,
 }: SortableTaskListProps) {
-  const router = useRouter();
-  const [, startTransition] = useTransition();
+  const { refresh } = useRowMotion();
   const [items, setItems] = useState(tasks);
   // Id of the row currently being dragged — drives the lifted DragOverlay clone.
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -90,7 +89,7 @@ export function SortableTaskList({
       setItems(items);
       return;
     }
-    startTransition(() => router.refresh());
+    refresh();
   }
 
   return (

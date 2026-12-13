@@ -13,6 +13,7 @@ import { getClientProjectsApi } from "@/lib/supabase/projects-client";
 import { demoHref, isDemoPath } from "@/lib/demo/mode";
 import { ProjectIconPicker } from "@/components/project-icon-picker";
 import { useBackdropDismiss } from "@/lib/backdrop-dismiss";
+import { useRowMotion } from "@/lib/row-motion-context";
 
 interface ProjectFormProps {
   project?: Project; // present = edit mode, absent = create mode
@@ -35,12 +36,13 @@ export function ProjectForm({ project, onClose, kind }: ProjectFormProps) {
   const isList = effectiveKind === "list";
   const noun = isList ? "list" : "project";
   const router = useRouter();
+  const [, startTransition] = useTransition();
+  const { refresh } = useRowMotion();
   // Where a delete lands. Derived from the path for the same reason
   // `SidebarNav` and `taskPath()` do it: a bare "/lists" would send a demo
   // visitor to the login wall the demo exists to avoid.
   const pathname = usePathname();
   const demo = isDemoPath(pathname ?? "");
-  const [, startTransition] = useTransition();
   const [name, setName] = useState(project?.name ?? "");
   const [color, setColor] = useState(
     project?.color ?? DEFAULT_PROJECT_COLORS[0]
@@ -91,7 +93,7 @@ export function ProjectForm({ project, onClose, kind }: ProjectFormProps) {
       return;
     }
     onClose();
-    startTransition(() => router.refresh());
+    refresh();
   }
 
   async function handleDelete() {

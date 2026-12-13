@@ -1,7 +1,11 @@
 name: CI
 
-# Typechecks every package and runs every vitest suite. No other workflow does
-# either, so without this one a failing test does not show on a pull request.
+# The gate for main: types, lint, unit tests, the database tests, the browser
+# tests and the mobile bundle. `CI passed`, at the bottom, is the one check to
+# require in branch protection. It fails if any other job did.
+#
+# There are no path filters. A skipped job is how a change to packages/shared
+# would reach the phone untested.
 
 on:
   push:
@@ -17,6 +21,10 @@ concurrency:
 
 permissions:
   contents: read
+
+env:
+  # Pinned, so a CLI release cannot change the database the tests run against.
+  SUPABASE_CLI: 3.1.0
 
 jobs:
   test:
@@ -40,19 +48,108 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # The apps resolve @do-done/* from their built dist. turbo builds the
-      # packages itself for the typecheck and test steps, but the mobile
-      # typecheck does not go through turbo.
-      - name: Build workspace packages
-        run: pnpm build --filter "./packages/*"
-
       - name: Typecheck
         run: pnpm typecheck
 
-      # apps/mobile has no `typecheck` script, so the step above skips it.
-      - name: Typecheck mobile
-        working-directory: apps/mobile
-        run: npx tsc --noEmit
+      - name: Lint
+        run: pnpm lint
 
       - name: Test
         run: pnpm test
+
+  database:
+    name: Database tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: supabase/setup-cli@v1
+        with:
+          version: ${{ env.SUPABASE_CLI }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter "./packages/*" build
+      # Applies every migration, in order, to an empty database.
+      - name: Start Supabase
+        run: pnpm db:start > /dev/null
+      - name: Test
+        run: pnpm test:db
+      # Starts its own database, on other ports, with a signing key it makes.
+      - name: Test the hosted MCP endpoint
+        run: pnpm --filter web test:mcp
+
+  web:
+    name: Web build and E2E
+    # Not ubuntu-latest, which is 26.04 now. Playwright 1.59.1 has no browser
+    # for it. Move this when Playwright is upgraded.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: supabase/setup-cli@v1
+        with:
+          version: ${{ env.SUPABASE_CLI }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter "./packages/*" build
+      - name: Install the browser
+        run: pnpm --filter web exec playwright install --with-deps chromium
+      - name: Start Supabase
+        run: pnpm db:start > /dev/null
+      # Builds the app for production first. See apps/web/e2e/serve.mjs.
+      - name: Test
+        run: pnpm --filter web e2e
+      - name: Upload traces and screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            apps/web/playwright-report
+            apps/web/test-results
+
+  mobile:
+    name: Mobile bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter "./packages/*" build
+      # The same bundling an over-the-air update does, so an import that does
+      # not resolve fails here and not after the merge.
+      - name: Bundle for both platforms
+        working-directory: apps/mobile
+        env:
+          EXPO_PUBLIC_SUPABASE_URL: http://localhost:55321
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: not-used-while-bundling
+        run: npx expo export --platform android --platform ios
+
+  passed:
+    name: CI passed
+    # Runs even when a job above failed. A skipped required check counts as
+    # passing on GitHub, so this has to run and fail.
+    if: always()
+    needs: [test, database, web, mobile]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Every job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do [ "$result" = success ] || exit 1; done
