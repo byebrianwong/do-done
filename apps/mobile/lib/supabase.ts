@@ -64,7 +64,7 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
 // not go through it, so it still refreshes on its own timer.
 supabase.auth.getSession = failFastGetSession(
   supabase.auth.getSession.bind(supabase.auth),
-  () => accountStore.current().status === "offline"
+  accountStore
 );
 
 // Who is signed in comes from the stored session, so it is known at launch
