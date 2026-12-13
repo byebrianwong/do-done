@@ -170,6 +170,26 @@ function completionFields(
 }
 
 /**
+ * The queued creates, each with its row as the rest of the queue leaves it.
+ *
+ * A task can be added and ticked off before either write is sent. Drawn from
+ * its create alone it would come back as open.
+ */
+export function createsAsTheyStand(entries: readonly OutboxEntry[]): OutboxEntry[] {
+  const out: OutboxEntry[] = [];
+  for (const entry of entries) {
+    if (entry.op.kind !== 'create') continue;
+    let task = entry.op.task;
+    for (const later of entries) {
+      if (later.op.kind !== 'complete' || later.op.taskId !== task.id) continue;
+      task = { ...task, ...completionFields(later.op, later.queuedAt) };
+    }
+    out.push(task === entry.op.task ? entry : { ...entry, op: { ...entry.op, task } });
+  }
+  return out;
+}
+
+/**
  * The list as it will be once the queue has replayed.
  *
  * A refetch that lands before the replay would otherwise put back what the
@@ -201,7 +221,7 @@ export function overlayOutbox(
   let out = rows;
   const present = new Set(rows.map((t) => t.id));
   const added: Task[] = [];
-  for (const entry of mine) {
+  for (const entry of createsAsTheyStand(mine)) {
     if (entry.op.kind !== 'create') continue;
     const task = entry.op.task;
     if (present.has(task.id) || !scopeIncludes(scope, task)) continue;
@@ -301,5 +321,6 @@ export function rejectedMessage(entry: OutboxEntry, title: string | null): strin
 }
 
 /** Said when quick-add saves a task to the queue instead of sending it. */
+// Short enough for the toast's two lines beside the add button.
 export const QUEUED_CREATE_MESSAGE =
-  "Saved on this phone. DoDone will send it once you're back online.";
+  "Saved on this phone. It will sync when you're online.";

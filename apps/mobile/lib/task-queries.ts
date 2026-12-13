@@ -42,7 +42,7 @@ import { scheduleGardenRefresh } from './garden';
 import { notifyAutoSync } from './auto-sync-notice';
 import { noteLocalWrite } from './local-write';
 import { markArriving, reinsertTask } from './row-arrival';
-import { overlayOutbox, replayVerdict, type OutboxScope } from './outbox';
+import { createsAsTheyStand, overlayOutbox, replayVerdict, type OutboxScope } from './outbox';
 import { outboxStore } from './outbox-store';
 import { isOffline } from './connectivity';
 import { currentConnectivity } from './connectivity-watch';
@@ -183,13 +183,13 @@ function outboxScopeFor(key: readonly unknown[]): OutboxScope | null {
  *
  * Called when a create is queued, so the new row is in the list under the
  * quick-add sheet as it closes, and once at launch for anything the widget
- * queued. Completions are left out on purpose: `toggleComplete` patches its
- * own row, after the completion animation, and patching it here would pull the
- * row out mid-animation.
+ * queued. Only rows a list is missing are added, and a row already there is left
+ * alone: `toggleComplete` patches its own row, after the completion animation,
+ * and patching it here would pull the row out mid-animation.
  */
 export async function drawQueuedCreates(): Promise<void> {
   const userId = await getUserId();
-  const creates = outboxStore.entries().filter((e) => e.op.kind === 'create');
+  const creates = createsAsTheyStand(outboxStore.entries());
   if (creates.length === 0) return;
   for (const [key, data] of queryClient.getQueriesData<Task[]>({
     queryKey: taskKeys.lists(),

@@ -369,8 +369,16 @@ online. Every other write still fails offline, as it always did.
   offline with an expired token*). The account comes from the stored session, so a
   write can be queued. The root layout restarts the sync when `live` turns true,
   so the queue goes out as soon as the token is refreshed.
+- **A queued create is drawn with its later writes applied** (`createsAsTheyStand`).
+  Every entry that joins the queue redraws the queued creates. Drawn from the
+  create alone, a task added and then ticked off offline came back as open.
 
-Not yet seen on a device. Typecheck, the node tests and a full Metro bundle pass.
+Seen on the iOS simulator against a local Supabase with the real schema: adding,
+ticking, undoing and relaunching with no network; a connected network that
+drops every request; an offline start with an expired token; and a create that landed
+but lost its reply, which did not add the task twice. The queue went out in order,
+with the times of the taps. NetInfo's state was simulated there. Not seen on
+Android, and the widget's quick-add has not been tried.
 
 ### A quick-add that cannot reach the server says so (mobile)
 
@@ -1908,6 +1916,10 @@ Three pieces, all under `apps/mobile`:
   24h and must stay in step** — otherwise a restored list for a tab the user has not
   opened is garbage-collected before it is ever observed, and the next write-out
   persists the cache without it.
+- **A list whose last refetch failed stays in the snapshot** (`hasRowsToKeep`), until
+  its rows are 24h old. Offline every refetch fails, and ticking a task off causes
+  one. Only successful queries used to be saved, so the next offline launch said
+  "Couldn't load your tasks".
 - **A persisted query's data must survive `JSON.stringify`.** The snapshot is
   written as JSON, which has no representation for a Map or a Set — both come
   back as `{}`. That is not stale data, it is data of the wrong *type*, and
@@ -2068,7 +2080,7 @@ account and an offline sign-out. Not seen on Android.
 The token running out while the app is open was seen on the iOS simulator too, on a
 network that accepts connections and never answers. The account went offline 4 to 7
 seconds after the expiry. The tasks and the garden stayed, a pull-to-refresh started
-just before let go, and quick-add failed at once. Five seconds after the network came
+just before let go, and quick-add failed at once (it is queued now). Five seconds after the network came
 back the lists were read again and the task could be added. Not seen on Android.
 
 ## Rows that arrive (mobile)

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { Task } from '@do-done/shared';
 import {
   addEntry,
+  entryTaskId,
   newClientId,
   overlayOutbox,
   provisionalTask,
@@ -131,6 +132,16 @@ describe('overlayOutbox', () => {
     const out = overlayOutbox(rows, { kind: 'inbox' }, [first, second], USER);
     expect(out.map((t) => t.title)).toEqual(['second', 'first', 'server']);
     expect(overlayOutbox(out, { kind: 'inbox' }, [first, second], USER)).toBe(out);
+  });
+
+  it('shows a task added and ticked off offline only where finished tasks go', () => {
+    const create = entry(createOp('new'));
+    const id = entryTaskId(create);
+    const queue = [create, entry({ kind: 'complete', taskId: id, complete: true })];
+    expect(overlayOutbox([], { kind: 'inbox' }, queue, USER)).toEqual([]);
+    expect(overlayOutbox([], { kind: 'completed' }, queue, USER)).toMatchObject([
+      { id, status: 'done' },
+    ]);
   });
 
   it('drops a completed task from Inbox and Today, and marks it done elsewhere', () => {

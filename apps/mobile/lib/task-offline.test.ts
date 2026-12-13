@@ -152,4 +152,34 @@ describe('drawQueuedCreates', () => {
     expect(ids(taskKeys.project('p1'))).toEqual([TASK_ID, 'p1-task']);
     expect(ids(taskKeys.project('p2'))).toEqual(['p2-task']);
   });
+
+  it('does not bring back a task that was added and then ticked off offline', async () => {
+    connectivity = { isConnected: false, isInternetReachable: false };
+    seed(taskKeys.inbox(), { id: 'old', status: 'inbox' });
+    seed(taskKeys.everything(), { id: 'old', status: 'inbox' });
+    const input = { id: TASK_ID, title: 'Buy milk' };
+    await outboxStore.add('u1', { kind: 'create', input, task: provisionalTask(input, 'u1') });
+    await drawQueuedCreates();
+    await toggleComplete(TASK_ID, true);
+
+    // Anything queued next draws the creates again.
+    await drawQueuedCreates();
+
+    expect(ids(taskKeys.inbox())).toEqual(['old']);
+    const row = (queryClient.getQueryData<Task[]>(taskKeys.everything()) ?? []).find(
+      (t) => t.id === TASK_ID
+    );
+    // The list that holds finished tasks may have it, but never as open.
+    expect(row?.status ?? 'done').toBe('done');
+  });
+
+  it('leaves a row alone while its completion is still animating', async () => {
+    const input = { id: TASK_ID, title: 'Buy milk' };
+    const task = provisionalTask(input, 'u1');
+    seed(taskKeys.inbox(), task);
+    await outboxStore.add('u1', { kind: 'create', input, task });
+    await outboxStore.add('u1', { kind: 'complete', taskId: TASK_ID, complete: true });
+    await drawQueuedCreates();
+    expect(ids(taskKeys.inbox())).toEqual([TASK_ID]);
+  });
 });

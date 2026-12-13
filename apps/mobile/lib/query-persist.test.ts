@@ -290,7 +290,23 @@ describe('persistOptions', () => {
     expect(should(query(['tasks', 'list', 'today'], 'success'))).toBe(true);
     expect(should(query(['projects', 'withCounts'], 'success'))).toBe(true);
     expect(should(query(['tasks', 'search', 'milk'], 'success'))).toBe(false);
-    expect(should(query(['tasks', 'list', 'today'], 'error'))).toBe(false);
+  });
+
+  // Offline every refetch fails, and ticking a task off causes one. Dropping the
+  // list then left the next offline launch with nothing to open on.
+  it('keeps the rows of a list whose last refetch failed, for a day', async () => {
+    const { persistOptions, CACHE_MAX_AGE_MS } = await loadPersist();
+    const should = persistOptions.dehydrateOptions.shouldDehydrateQuery;
+    const failed = (data: unknown, age: number) =>
+      ({
+        queryKey: ['tasks', 'list', 'today'],
+        state: { status: 'error', data, dataUpdatedAt: Date.now() - age },
+      }) as never;
+
+    expect(should(failed([{ id: 'a' }], 60_000))).toBe(true);
+    expect(should(failed([{ id: 'a' }], CACHE_MAX_AGE_MS + 1))).toBe(false);
+    // Never loaded, so there is nothing to show.
+    expect(should(failed(undefined, 0))).toBe(false);
   });
 
   it('keeps the Map-holding queries out by key, whatever their data', async () => {
