@@ -88,9 +88,13 @@ export function phone(serial) {
     async tap(at) {
       await shell(`input tap ${pixels(at, await size())}`);
     },
+    /**
+     * 250ms. The app picks a row up after a 300ms hold, and on a busy emulator
+     * the start of a slower swipe can pass for one.
+     */
     async swipe(from, to) {
       const screen = await size();
-      await shell(`input swipe ${pixels(from, screen)} ${pixels(to, screen)} 300`);
+      await shell(`input swipe ${pixels(from, screen)} ${pixels(to, screen)} 250`);
     },
   };
 }

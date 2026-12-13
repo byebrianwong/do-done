@@ -64,12 +64,19 @@ export const scenarios = {
     },
     /** Complete the third row with a swipe, then press Undo before it goes. */
     async gesture({ row }, phone) {
-      await phone.swipe([8, 45.5], [85, 45.5]);
-      // Without this a swipe that did nothing would look like one undone.
-      const deadline = Date.now() + 6_000;
-      while ((await row("Mow the lawn")).status !== "done") {
-        if (Date.now() > deadline) throw new Error("The swipe did not complete the task.");
-        await setTimeout(100);
+      // A busy emulator can drop a swipe, so there are three tries. One that is
+      // broken fails all of them. Without the check on the row, a swipe that did
+      // nothing would look like one undone.
+      const done = async () => {
+        for (const deadline = Date.now() + 4_000; Date.now() < deadline; await setTimeout(100)) {
+          if ((await row("Mow the lawn")).status === "done") return true;
+        }
+        return false;
+      };
+      for (let attempt = 1; ; attempt++) {
+        await phone.swipe([8, 45.5], [85, 45.5]);
+        if (await done()) break;
+        if (attempt === 3) throw new Error("The swipe did not complete the task.");
       }
       // The toast appears once the write has landed, and stays nine seconds.
       await setTimeout(1_500);

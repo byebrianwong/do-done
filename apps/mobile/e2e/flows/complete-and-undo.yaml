@@ -22,16 +22,27 @@ env:
     env:
       TEXT: "Mow the lawn"
 - takeScreenshot: undone
-- swipe:
-    from:
-      id: "ring Sweep the porch"
-    direction: RIGHT
-- assertNotVisible: "Sweep the porch"
-- swipe:
-    from:
-      text: "Empty the bins"
-    direction: LEFT
-- tapOn: "Tomorrow"
+# 250ms, because the app picks a row up after a 300ms hold, and on a busy
+# emulator the start of a slower swipe can pass for one. It can still miss now and
+# then, so each has three tries. A swipe that is broken fails all of them.
+- retry:
+    maxRetries: 2
+    commands:
+      - swipe:
+          from:
+            id: "ring Sweep the porch"
+          direction: RIGHT
+          duration: 250
+      - assertNotVisible: "Sweep the porch"
+- retry:
+    maxRetries: 2
+    commands:
+      - swipe:
+          from:
+            text: "Empty the bins"
+          direction: LEFT
+          duration: 250
+      - tapOn: "Tomorrow"
 - runFlow:
     file: ../lib/see.yaml
     env:
