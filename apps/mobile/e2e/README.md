@@ -69,3 +69,7 @@ The runner refuses to start if one is missing.
   lands, so the screen can look right after a write that never arrived.
 - **Match text in full.** Maestro reads a selector as a regular expression that
   has to match the whole text, so `"Oat milk"` does not match `"Open Oat milk"`.
+- **Avoid steps on a screen that keeps moving.** Maestro reads the whole screen
+  around each action, and a read takes seconds while something moves. Today's
+  garden always moves, so most flows go to another tab first. For a step with a
+  time limit, such as pressing Undo, write a `gesture` in `lib/scenarios.mjs`.

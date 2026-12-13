@@ -22,7 +22,6 @@ env:
     from:
       id: "ring Sweep the porch"
     direction: RIGHT
-- assertVisible: "Completed “Sweep the porch”"
 - assertNotVisible: "Sweep the porch"
 - swipe:
     from:
