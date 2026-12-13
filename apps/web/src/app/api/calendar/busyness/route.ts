@@ -3,7 +3,6 @@ import { createServerSupabase } from "@/lib/supabase/server";
 import {
   BusynessApi,
   buildDaysInRange,
-  groupTasksByDate,
   type BusyItem,
   type DayBusyness,
 } from "@do-done/api-client";

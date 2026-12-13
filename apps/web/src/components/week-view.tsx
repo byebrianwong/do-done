@@ -94,7 +94,7 @@ export function WeekView({
 
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  const todayKey = todayLocalISO(today);
+  const todayKey = todayLocalISO();
 
   // The day currently under a dragged task. While it's set, the columns from
   // today up to it are tinted as a runway — the same "how far out am I putting

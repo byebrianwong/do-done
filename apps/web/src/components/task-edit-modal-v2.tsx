@@ -2601,6 +2601,7 @@ function SlashCommandInput({
       <div className="flex items-center gap-2">
         <input
           ref={titleRef}
+          aria-label="Task title"
           type="text"
           value={value}
           onChange={(e) => onChange(e.target.value)}
@@ -3134,6 +3135,10 @@ function TaskEditModalBody({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [confirmingDelete, deleting]);
 
+  // Above the early return: a hook after it would change the hook count when
+  // `open` flips, and React throws on that.
+  const backdrop = useBackdropDismiss<HTMLDivElement>(handleClose);
+
   if (!open) return null;
 
   const onPickDate = (date: string) => {
@@ -3183,8 +3188,6 @@ function TaskEditModalBody({
         setField("tags", [...current.tags, classified.tag]);
     }
   };
-
-  const backdrop = useBackdropDismiss<HTMLDivElement>(handleClose);
 
   return (
     <>

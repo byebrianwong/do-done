@@ -12,6 +12,11 @@ export const REFRESH_TOKEN_TTL_SECONDS = 60 * 60 * 24 * 30;
 /** How long the user has to complete the consent screen. */
 export const AUTH_REQUEST_TTL_SECONDS = 60 * 10;
 
+/** When an authorization request created now stops being valid. */
+export function authRequestExpiry(): Date {
+  return new Date(Date.now() + AUTH_REQUEST_TTL_SECONDS * 1000);
+}
+
 /** How long an issued authorization code stays redeemable (RFC 6749 says ≤10 min). */
 export const AUTH_CODE_TTL_SECONDS = 60 * 5;
 

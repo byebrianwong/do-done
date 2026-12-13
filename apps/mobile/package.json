@@ -8,7 +8,9 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "eas-build-post-install": "cd ../.. && pnpm --filter \"./packages/*\" build",
-    "test": "vitest run"
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 14"
   },
   "dependencies": {
     "@do-done/api-client": "workspace:*",
@@ -65,8 +67,10 @@
     "@types/node": "^20.19.39",
     "@types/react": "~19.1.0",
     "@types/three": "0.166.0",
-    "react-test-renderer": "19.1.0",
+    "eslint": "^9.39.4",
+    "eslint-plugin-react-hooks": "^7.0.1",
     "typescript": "~5.9.2",
+    "typescript-eslint": "^8.58.1",
     "vitest": "^4.1.5"
   },
   "private": true

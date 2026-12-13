@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { AUTH_REQUEST_TTL_SECONDS, MCP_SCOPE } from "@/lib/oauth/config";
+import { authRequestExpiry, MCP_SCOPE } from "@/lib/oauth/config";
 import { redirectUriMatches } from "@/lib/oauth/crypto";
 import { createAuthorizationRequest, getClient } from "@/lib/oauth/store";
 import { createServerSupabase } from "@/lib/supabase/server";
@@ -133,7 +133,7 @@ export default async function AuthorizePage({
     scope: scope ?? MCP_SCOPE,
     resource,
     state,
-    expiresAt: new Date(Date.now() + AUTH_REQUEST_TTL_SECONDS * 1000),
+    expiresAt: authRequestExpiry(),
   });
 
   // client_name is attacker-controlled (registration is open), so it is shown
