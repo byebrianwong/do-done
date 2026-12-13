@@ -950,6 +950,8 @@ function makeOpStub(rowsByTable: Record<string, unknown[]> = {}) {
   const removedPaths: string[][] = [];
 
   const supabase = {
+    // No database functions, so search runs as the full-text query.
+    rpc: async () => ({ data: null, error: { code: "PGRST202" } }),
     from(table: string) {
       const entry = {
         table,

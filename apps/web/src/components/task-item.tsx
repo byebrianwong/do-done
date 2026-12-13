@@ -294,7 +294,7 @@ function InlinePriorityEditor({
 }
 
 /**
- * The "~1hr" estimate chip, but clickable: opens a popover to change the
+ * The "1h" estimate chip, but clickable: opens a popover to change the
  * estimate inline. Only rendered when the task already has a duration.
  */
 function InlineEstimateEditor({
@@ -324,7 +324,7 @@ function InlineEstimateEditor({
         title="Time estimate — click to change"
         className="rounded-full bg-neutral-100 px-2 py-0.5 text-[10px] font-medium text-neutral-600 transition-colors hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-400 dark:hover:bg-neutral-700"
       >
-        ~{formatDuration(durationMinutes)}
+        {formatDuration(durationMinutes)}
       </button>
       {open ? (
         <PickerPopover

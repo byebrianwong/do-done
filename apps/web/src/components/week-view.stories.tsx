@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { WeekView } from "./week-view";
-import { makeTask, SAMPLE_PROJECTS, getMonday } from "./__stories__/mocks";
+import { makeTask, SAMPLE_PROJECTS } from "./__stories__/mocks";
+import { startOfWeek } from "@/lib/week";
 import { todayLocalISO, type Task } from "@do-done/shared";
 
 const meta: Meta<typeof WeekView> = {
@@ -22,7 +23,11 @@ const meta: Meta<typeof WeekView> = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-const monday = new Date(getMonday());
+// The calendar's week starts on Sunday. The sample tasks count from Monday, so
+// offsets 0 to 4 are the working days.
+const weekStart = startOfWeek(new Date());
+const monday = new Date(weekStart);
+monday.setDate(monday.getDate() + 1);
 
 function dayOffset(days: number): string {
   const d = new Date(monday);
@@ -99,7 +104,7 @@ const busyWeek: Task[] = [
 
 export const BusyWeek: Story = {
   args: {
-    weekStart: todayLocalISO(monday),
+    weekStart: todayLocalISO(weekStart),
     tasks: busyWeek,
     projects: SAMPLE_PROJECTS,
   },
@@ -107,7 +112,7 @@ export const BusyWeek: Story = {
 
 export const Empty: Story = {
   args: {
-    weekStart: todayLocalISO(monday),
+    weekStart: todayLocalISO(weekStart),
     tasks: [],
     projects: SAMPLE_PROJECTS,
   },
@@ -118,7 +123,7 @@ export const Empty: Story = {
 // layout and text wrapping.
 export const AllDayHeavy: Story = {
   args: {
-    weekStart: todayLocalISO(monday),
+    weekStart: todayLocalISO(weekStart),
     tasks: [
       makeTask({
         title: "Finish quarterly planning doc and circulate for review",
@@ -168,7 +173,7 @@ export const AllDayHeavy: Story = {
 export const AllDayBandAlignment: Story = {
   name: "All-day band (uneven chips, aligned hour grids)",
   args: {
-    weekStart: todayLocalISO(monday),
+    weekStart: todayLocalISO(weekStart),
     tasks: [
       ...["Renew passport", "Email inbox", "Pay rent", "Call dentist", "Book flights", "Weekly review"].map(
         (title, i) =>
@@ -214,7 +219,7 @@ export const AllDayBandAlignment: Story = {
 // both stay draggable: the link only follows on a click, never on a drop.
 export const UrlInTitle: Story = {
   args: {
-    weekStart: todayLocalISO(monday),
+    weekStart: todayLocalISO(weekStart),
     tasks: [
       makeTask({
         title: "https://example.com/billing",
@@ -236,7 +241,7 @@ export const UrlInTitle: Story = {
 
 export const SparseTasks: Story = {
   args: {
-    weekStart: todayLocalISO(monday),
+    weekStart: todayLocalISO(weekStart),
     tasks: [
       makeTask({
         title: "Doctor appointment",
@@ -260,7 +265,7 @@ export const SparseTasks: Story = {
 export const CompletedTasks: Story = {
   name: "Completed (rendered with reduced opacity)",
   args: {
-    weekStart: todayLocalISO(monday),
+    weekStart: todayLocalISO(weekStart),
     tasks: [
       makeTask({
         title: "Morning workout",

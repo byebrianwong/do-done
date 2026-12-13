@@ -306,18 +306,29 @@ export function registerTools(
 
   server.tool(
     "search_tasks",
-    `Full-text search across the user's task titles and descriptions. ${DATE_MODEL} ` +
-      "Every word must match, as a whole word (plurals and verb endings are ignored), so search one or two " +
-      "distinctive words rather than a whole sentence. \"Quotes\" match a phrase and `or` matches either side. " +
+    `Search the user's tasks by words in the title or description. ${DATE_MODEL} ` +
+      "`tasks` holds the tasks that contain every word (plurals and verb endings are ignored). " +
+      "`near_misses` holds tasks that do not contain the words but have a similar title: a misspelling " +
+      "(\"Natura\" for \"Natera\") or part of a word (\"nater\"). A near-miss is a guess. Check its title " +
+      "before treating it as the task the user means, and ask before changing one. " +
+      "`near_misses` is left out when there are none. " +
+      "Search one or two distinctive words rather than a whole sentence, because every word has to match. " +
+      "\"Quotes\" match a phrase, `or` matches either side and `-word` excludes a word; a query using any of " +
+      "those returns no near-misses. " +
       "Results carry a `dates` block resolved against the user's real today. " +
       EMPTY_FIELDS,
     { query: z.string().min(1) },
     async ({ query }) => {
-      const [{ data, error }, { todayISO, timezone }] = await Promise.all([
+      const [{ data, nearMissIds, error }, { todayISO, timezone }] = await Promise.all([
         tasks.search(query),
         clock.now(),
       ]);
       if (error) return { content: [{ type: "text" as const, text: `Error: ${error.message}` }] };
+      // Two lists rather than a flag on each task, so a client that only reads
+      // `tasks` never takes a similar title for a match.
+      const near = new Set(nearMissIds);
+      const matches = data.filter((task) => !near.has(task.id));
+      const nearMisses = data.filter((task) => near.has(task.id));
       return {
         content: [
           {
@@ -327,8 +338,11 @@ export function registerTools(
                   {
                     today: todayISO,
                     timezone,
-                    count: data.length,
-                    tasks: data.map((task) => toTaskResult(task, todayISO)),
+                    count: matches.length,
+                    tasks: matches.map((task) => toTaskResult(task, todayISO)),
+                    ...(nearMisses.length > 0 && {
+                      near_misses: nearMisses.map((task) => toTaskResult(task, todayISO)),
+                    }),
                   }
                 )
               : "No tasks found matching your query.",

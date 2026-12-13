@@ -46,6 +46,8 @@ import {
   hashString,
   locationReminderLabel,
   TASK_DELETE_EXIT_MS,
+  TASK_SIZES,
+  taskSizeIndex,
   hexToRgb,
   shiftHue,
   type Project,
@@ -191,7 +193,6 @@ const PRIORITY_STRIPE_COLORS: Record<TaskPriority, string> = {
  */
 const NO_PROJECT_COLOR = "#6366f1";
 
-export const ESTIMATE_BUCKETS = [30, 60, 120, 240, 480, 960];
 
 /** `formatRelativeDay` returns lowercase prose; the headline wants a sentence. */
 function capitalizeFirst(s: string): string {
@@ -204,16 +205,6 @@ export function estimateLabel(minutes: number | null): string {
   if (minutes < 60) return `${minutes}m`;
   const hours = minutes / 60;
   return `${Number.isInteger(hours) ? hours : hours.toFixed(1)}h`;
-}
-
-export function estimateBarIndex(minutes: number | null): number {
-  if (!minutes) return -1;
-  if (minutes <= 30) return 0;
-  if (minutes <= 60) return 1;
-  if (minutes <= 120) return 2;
-  if (minutes <= 240) return 3;
-  if (minutes <= 480) return 4;
-  return 5;
 }
 
 function ymd(d: Date): string {
@@ -306,18 +297,8 @@ export const PRIORITY_PICKER_OPTIONS: { value: TaskPriority; code: string; label
   { value: "p4", code: "P4", label: "Low" },
 ];
 
-export const ESTIMATE_PICKER_OPTIONS: {
-  minutes: number;
-  code: string;
-  label: string;
-}[] = [
-  { minutes: 30, code: "XS", label: "30 min or less" },
-  { minutes: 60, code: "S", label: "~1 hr" },
-  { minutes: 120, code: "M", label: "~2 hr" },
-  { minutes: 240, code: "ML", label: "~4 hr" },
-  { minutes: 480, code: "L", label: "~8 hr" },
-  { minutes: 960, code: "XL", label: "16 hrs or more" },
-];
+/** The shared size list, so the codes match what `#s` or `#xl` sets when typed. */
+export const ESTIMATE_PICKER_OPTIONS = TASK_SIZES;
 
 // ─── Project identity: the cover ───────────────────────────
 //
@@ -3399,8 +3380,8 @@ function Inner({
               : []),
           ]}
           selectedKey={(() => {
-            const idx = estimateBarIndex(current.duration_minutes);
-            return idx >= 0 ? String(ESTIMATE_BUCKETS[idx]) : "";
+            const size = TASK_SIZES[taskSizeIndex(current.duration_minutes)];
+            return size ? String(size.minutes) : "";
           })()}
           onSelect={(key) => {
             setField(

@@ -12,6 +12,7 @@ export * from "./status-sync.js";
 export * from "./notifications.js";
 export * from "./task-reminders.js";
 export * from "./title-shortcuts.js";
+export * from "./task-size.js";
 export * from "./project-match.js";
 export * from "./project-icons.js";
 export * from "./phosphor.js";

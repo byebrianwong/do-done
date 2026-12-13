@@ -133,8 +133,37 @@ Search text is parsed as `websearch`: words are ANDed, and quotes, `or` and
 `-word` work. It used to go to Postgres's raw `to_tsquery`, which rejects a
 plain space, so every search of two or more words returned a syntax error.
 
-Matching is by whole word, after stemming. "Nater" does not find "Natera", and
-neither does a misspelling.
+**`search_tasks` returns two lists.** `tasks` holds the full-text matches: every
+word is in the title or description, as a whole word after stemming.
+`near_misses` holds tasks whose title is only close to the words: "Natura" or
+"nater" for "Natera". They are separate so that a client reading `tasks` never
+takes a similar title for a match. `count` counts `tasks` only, and
+`near_misses` is left out when it is empty.
+
+Both come from one database function, also called `search_tasks`
+(`supabase/migrations/20261212000001_search_tasks_fuzzy.sql`), through
+`TasksApi.search`. The apps use it too. The rules:
+
+- **The function takes the user id and filters on it.** This server's client
+  bypasses RLS, so that filter is what keeps accounts apart. Do not replace it
+  with `auth.uid()`, which is null for a service-role client. The function is
+  SECURITY INVOKER, so for a client signed in as the user, RLS applies as well.
+- **Every word has to be close to a word in the title.** A title word is close
+  when it starts with the query word. A query word of four letters or more may
+  also sit inside a title word, or be a misspelling of it (trigram similarity of
+  0.33 or more).
+- **Some misspellings are still missed.** A wrong letter in the middle of a word
+  of four letters or fewer is not found, and neither is a misspelled word that
+  appears only in a description.
+- **Quotes, `or` and `-word` turn near-misses off**, because they ask for an
+  exact match.
+- **Without the function, search is full-text only.** `TasksApi.search` falls
+  back when the database does not have it yet, so the code can deploy before the
+  migration. Any other error is reported.
+
+`packages/api-client/src/search-tasks-sql.test.ts` runs the migration in an
+in-process Postgres with two accounts. Change the function in a new migration,
+and point that test at it.
 
 ## Branding
 
