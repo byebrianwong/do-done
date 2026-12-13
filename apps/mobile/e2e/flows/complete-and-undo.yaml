@@ -1,8 +1,7 @@
 # Swiping right completes a task, Undo brings the row back, and the buttons
 # behind a left swipe work.
 #
-# On the Tasks tab, because the garden on Today slows every step down and Undo
-# is only there for nine seconds.
+# On the Tasks tab, because the garden on Today slows every step down.
 appId: com.beamer408.dodone
 env:
   FLOW: complete-and-undo
@@ -14,16 +13,9 @@ env:
 - extendedWaitUntil:
     visible: "Mow the lawn"
     timeout: 20000
-- swipe:
-    from:
-      id: "ring Mow the lawn"
-    direction: RIGHT
-    waitToSettleTimeoutMs: 100
-# Undo, by position. Its countdown never stops moving, and finding a button by
-# its text waits for a still screen, which outlasts the toast.
-- tapOn:
-    point: "60%,87%"
-    waitToSettleTimeoutMs: 100
+# Swipes "Mow the lawn" to done and presses Undo. Undo is there for nine seconds,
+# and Maestro can take longer than that to reach it.
+- runScript: ../lib/gesture.js
 - assertVisible: "Mow the lawn"
 - takeScreenshot: undone
 - swipe:

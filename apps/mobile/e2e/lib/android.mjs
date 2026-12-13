@@ -1,8 +1,9 @@
 // Finding the Android SDK and the one emulator the tests may use.
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
 export const mobileRoot = resolve(fileURLToPath(import.meta.url), "../../..");
 
@@ -56,4 +57,24 @@ export function adb(serial, ...args) {
     encoding: "utf8",
     maxBuffer: 256 * 1024 * 1024,
   });
+}
+
+/**
+ * Touches sent straight to the emulator, for a step Maestro is too slow for. It
+ * reads the whole screen around each action, which takes seconds while anything
+ * is moving. Positions are percentages of the screen.
+ */
+export function phone(serial) {
+  const shell = (command) => promisify(execFile)(adbPath, ["-s", serial, "shell", command]);
+  const size = async () => (await shell("wm size")).stdout.match(/(\d+)x(\d+)/).slice(1).map(Number);
+  const pixels = ([x, y], [width, height]) => `${Math.round((width * x) / 100)} ${Math.round((height * y) / 100)}`;
+  return {
+    async tap(at) {
+      await shell(`input tap ${pixels(at, await size())}`);
+    },
+    async swipe(from, to) {
+      const screen = await size();
+      await shell(`input swipe ${pixels(from, screen)} ${pixels(to, screen)} 300`);
+    },
+  };
 }

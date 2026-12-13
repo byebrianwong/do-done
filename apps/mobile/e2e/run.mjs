@@ -13,7 +13,7 @@ import { createServer } from "node:http";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { createAccount } from "./lib/accounts.mjs";
-import { adb, mobileRoot, pickEmulator } from "./lib/android.mjs";
+import { adb, mobileRoot, phone, pickEmulator } from "./lib/android.mjs";
 import { APP_ID, WEB_APP_PORT } from "./lib/constants.mjs";
 import { scenarios } from "./lib/scenarios.mjs";
 
@@ -45,12 +45,28 @@ const timezone = offset === 0 ? "Etc/GMT" : `Etc/GMT${offset > 0 ? "-" : "+"}${M
 const day = (offsetDays) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(Date.now() + offsetDays * 86_400_000);
 
-// Answers as the DoDone web app, which the phone asks for calendar events.
-const webApp = createServer((request, response) => {
+// Answers as the DoDone web app, which the phone asks for calendar events. The
+// flows ask it too, for a scenario's `gesture` (see ../lib/gesture.js).
+const webApp = createServer(async (request, response) => {
   const { pathname } = new URL(request.url, "http://localhost");
-  const known = pathname === "/api/calendar/events";
-  response.writeHead(known ? 200 : 404, { "content-type": "application/json" });
-  response.end(JSON.stringify(known ? { events: [calendarEvent()] } : { error: "not found" }));
+  let status = 404;
+  let body = { error: "not found" };
+  if (pathname === "/api/calendar/events") {
+    status = 200;
+    body = { events: [calendarEvent()] };
+  } else if (pathname.startsWith("/gesture/")) {
+    const name = pathname.slice("/gesture/".length);
+    try {
+      await scenarios[name].gesture(accounts.get(name), phone(serial));
+      status = 200;
+      body = {};
+    } catch (error) {
+      status = 500;
+      body = { error: error.message };
+    }
+  }
+  response.writeHead(status, { "content-type": "application/json" });
+  response.end(JSON.stringify(body));
 });
 function calendarEvent() {
   const zone = `${offset < 0 ? "-" : "+"}${String(Math.abs(offset)).padStart(2, "0")}:00`;

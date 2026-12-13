@@ -1,11 +1,15 @@
 // What each flow in ../flows starts from, and what it must leave in the
 // database. The key is the flow's file name.
 //
+// `gesture` is for a step Maestro is too slow for. The flow asks for it with
+// `runScript: ../lib/gesture.js`.
+//
 // `check` matters as much as the flow. Lists update before the write lands, so
 // a screen can look right after a write that never reached the server.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout } from "node:timers/promises";
 import { ok } from "./accounts.mjs";
 import { mobileRoot } from "./android.mjs";
 
@@ -57,6 +61,19 @@ export const scenarios = {
       for (const title of ["Mow the lawn", "Sweep the porch", "Empty the bins"]) {
         await ok(tasks.create({ title, status: "next", scheduled_date: day(0) }));
       }
+    },
+    /** Complete the third row with a swipe, then press Undo before it goes. */
+    async gesture({ row }, phone) {
+      await phone.swipe([8, 45.5], [85, 45.5]);
+      // Without this a swipe that did nothing would look like one undone.
+      const deadline = Date.now() + 6_000;
+      while ((await row("Mow the lawn")).status !== "done") {
+        if (Date.now() > deadline) throw new Error("The swipe did not complete the task.");
+        await setTimeout(100);
+      }
+      // The toast appears once the write has landed, and stays nine seconds.
+      await setTimeout(1_500);
+      await phone.tap([60, 87]);
     },
     async check({ row }, day) {
       assert.equal((await row("Mow the lawn")).status, "next", "undo reopens the task");
