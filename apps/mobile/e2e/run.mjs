@@ -148,10 +148,17 @@ async function runFlows() {
   await waitForBoot(serial);
   const log = adb(serial, "logcat", "-d");
   writeFileSync(join(results, "logcat.txt"), log);
-  const errors = log.split("\n").filter(
+  const lines = log.split("\n");
+  // A crash report is many lines with the app's name on one of them. They share
+  // a process id, the third column.
+  const pid = (line) => line.split(/\s+/)[2];
+  const crashed = new Set(
+    lines.filter((line) => / E AndroidRuntime: /.test(line) && line.includes(APP_ID)).map(pid),
+  );
+  const errors = lines.filter(
     (line) =>
       / E ReactNativeJS?: /.test(line) ||
-      (/ E AndroidRuntime: /.test(line) && line.includes(APP_ID)) ||
+      (/ E AndroidRuntime: /.test(line) && crashed.has(pid(line))) ||
       line.includes(`ANR in ${APP_ID}`) ||
       (/ F (DEBUG|libc) +: /.test(line) && line.includes("dodone")),
   );
