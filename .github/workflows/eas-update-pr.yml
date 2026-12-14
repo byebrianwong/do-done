@@ -43,7 +43,7 @@ jobs:
       PR_TITLE: ${{ github.event.pull_request.title }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # The PR's own head, not the merge commit: the preview should be
           # exactly what was pushed.
@@ -65,10 +65,10 @@ jobs:
             echo "::notice::This branch predates the PR preview screen, so no preview was published. Merge main into it to get one."
           fi
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         if: steps.guard.outputs.ok == 'true'
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: steps.guard.outputs.ok == 'true'
         with:
           node-version: 20
@@ -110,7 +110,7 @@ jobs:
 
       - name: Comment with how to load it
         if: steps.guard.outputs.ok == 'true'
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const fs = require('fs');
@@ -187,11 +187,11 @@ jobs:
     steps:
       # eas-cli reads the project id from app.config.ts, which needs the
       # checkout and the installed `expo` package to evaluate.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 20
           cache: pnpm
