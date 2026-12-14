@@ -1328,6 +1328,26 @@ is caught before either can be applied. **When you add a migration, number it pa
 every version already in the ledger** — check `supabase migration list --linked`,
 not just the files on your branch.
 
+## Releases
+
+`docs/releases.md` has the whole of it: what each check can and cannot see, and what to do
+when one fails.
+
+- **Phones get a merge only after `CI passed` succeeds on that commit.** `ci.yml` calls
+  `eas-update.yml` as a job that needs it. Do not give `eas-update.yml` a `push` trigger
+  again.
+- **Apply a migration that adds something before merging the code that uses it.** Before an
+  update, and after every production deploy, `tools/release/schema.mjs` asks production for
+  every table, column and function the migrations create. The list comes from a database
+  built from `supabase/migrations`, so a new migration needs no change there. It cannot see
+  a changed function body, trigger, policy or index.
+- **The live site does not wait for CI.** Vercel deploys `main` by itself. The setting that
+  would change that is written down in `docs/releases.md`, and turning it on is Brian's
+  decision.
+- **A failure on `main` opens or updates an issue**, "A release from main failed".
+- **The repo is public, so its workflow logs are too.** Never print a key or a row of data,
+  and never give a workflow the service key.
+
 ## Environment variables
 
 Copy `.env.example` to `.env.local` and fill in:
@@ -5094,7 +5114,7 @@ The JS can only call native libraries that were compiled into the native app.
 `runtimeVersion: { policy: "appVersion" }` in `app.config.ts` names that contract. `eas update`
 publishes a JS bundle stamped with that version to a channel (`development` / `preview` /
 `production`), and an installed app accepts only bundles whose version matches its own. Merging
-to main publishes to `preview`.
+to main publishes to `preview` once CI has passed on the merge (see *Releases*).
 
 **Practical rule:** if you changed only `.ts`/`.tsx`, never rebuild — it ships over OTA. If you
 added a native module or changed `app.config.ts`, rebuild, and bump the version if it is going

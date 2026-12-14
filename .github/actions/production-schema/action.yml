@@ -1,0 +1,33 @@
+name: Production schema
+description: Fail if production's database lacks a table, column or function this checkout's migrations create.
+
+# Run actions/checkout first. Needs no install: the script has no dependencies.
+
+inputs:
+  url:
+    required: true
+    description: Production's Supabase URL.
+  anon-key:
+    required: true
+    description: The public key that ships in the app. Never the service key.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+    - uses: supabase/setup-cli@v1
+      with:
+        # Keep in step with SUPABASE_CLI in ci.yml.
+        version: 3.1.0
+    # Only Postgres, not the whole stack. Applies every migration.
+    - name: Build the database from the migrations
+      shell: bash
+      run: supabase db start
+    - name: Compare production with it
+      shell: bash
+      env:
+        EXPO_PUBLIC_SUPABASE_URL: ${{ inputs.url }}
+        EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ inputs.anon-key }}
+      run: node tools/release/schema.mjs
