@@ -5,7 +5,9 @@ catch what the node tests cannot: a title with no height, a button behind the
 keyboard, a gesture that does nothing, a native crash.
 
 [Maestro](https://maestro.mobile.dev) drives the app. CI runs them in the
-`Android app` job of `.github/workflows/ci.yml`.
+`Android app` job of `.github/workflows/ci.yml`, on `main` after a merge. They
+do not run on pull requests, because they take 9 to 12 minutes. To run them on a
+branch, use Actions → CI → Run workflow and pick the branch.
 
 | File | What it is |
 | --- | --- |

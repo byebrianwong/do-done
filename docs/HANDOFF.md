@@ -141,7 +141,7 @@ Apple and Google cache them. Checklist: [`docs/autofill-setup.md`](autofill-setu
    **[verified]** — lowers `deriveMood`'s hungry trigger from `hunger < 30` to
    `<= 10`, plus boundary tests. Ship, tune, or delete it.
 4. **Mobile E2E covers Android only**, and a handful of flows. They run in the
-   `Android app` job of `ci.yml`. See `apps/mobile/e2e/README.md`.
+   `Android app` job of `ci.yml`, after a merge and not on pull requests. See `apps/mobile/e2e/README.md`.
 5. **~70 stale remote branches** **[verified]**, nearly all merged. Harmless, but
    `git ls-remote` output is unreadable. A prune would be kind.
 
@@ -321,7 +321,8 @@ applied with `supabase migration repair --status applied …` rather than re-run
 | Workflow | Trigger | Notes |
 |---|---|---|
 | `chromatic.yml` | push + PR to `main` | Visual regression. Needs `CHROMATIC_PROJECT_TOKEN`. Baseline approvals happen in the Chromatic UI and can sit unapproved for a long time. |
-| `eas-update.yml` | push to `main`, paths `apps/mobile/**` | OTA update publish. |
+| `eas-update.yml` | called by `ci.yml` after `CI passed` and the Android app job on `main`, or by hand | OTA update publish. See `docs/releases.md`. |
+| `after-deploy.yml` | a Vercel production deploy | Checks production's schema and the live site. |
 
 ---
 

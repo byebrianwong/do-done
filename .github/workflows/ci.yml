@@ -1,9 +1,15 @@
 name: CI
 
 # The gate for main: types, lint, unit tests, the database tests, the browser
-# tests, the mobile bundle and the Android app on an emulator. `CI passed`, at
-# the bottom, is the one check to require in branch protection. It fails if any
-# other job did.
+# tests and the mobile bundle. `CI passed` is the one check to require in branch
+# protection. It fails if any of those did.
+#
+# The Android app job is not one of them. It takes 9 to 12 minutes, so it runs on
+# main after a merge, and on any branch when started by hand, but not on a pull
+# request.
+#
+# On main, `CI passed` and the Android app job then start the over-the-air
+# update, and a failure anywhere opens an issue.
 #
 # There are no path filters. A skipped job is how a change to packages/shared
 # would reach the phone untested.
@@ -13,11 +19,15 @@ on:
     branches: [main]
   # No branch filter, so a pull request stacked on another one is tested too.
   pull_request:
+  # Actions, CI, Run workflow, then pick the branch. Runs everything here, the
+  # Android app included, and publishes nothing.
+  workflow_dispatch:
 
 concurrency:
   # A new push to a pull request cancels the run it replaces. Runs on main have
-  # a group each, so every commit on main gets a result.
-  group: ci-${{ github.event.pull_request.number || github.sha }}
+  # a group each, so every commit on main gets a result. The event is in the name
+  # so that a run started by hand cannot cancel the run of the same commit.
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 permissions:
@@ -25,6 +35,7 @@ permissions:
 
 env:
   # Pinned, so a CLI release cannot change the database the tests run against.
+  # Keep .github/actions/production-schema/action.yml in step.
   SUPABASE_CLI: 3.1.0
 
 jobs:
@@ -57,6 +68,9 @@ jobs:
 
       - name: Test
         run: pnpm test
+
+      - name: Test the release scripts
+        run: pnpm test:tools
 
   database:
     name: Database tests
@@ -140,7 +154,15 @@ jobs:
         run: npx expo export --platform android --platform ios
 
   android:
+    # tools/release/plan-update.mjs looks this check up by name.
     name: Android app
+    if: github.event_name != 'pull_request'
+    # One at a time on a branch. While one runs, GitHub keeps only the newest
+    # commit waiting and cancels the job of any older one. The newest contains
+    # everything the older ones had.
+    concurrency:
+      group: android-app-${{ github.ref }}
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     # A change to native code rebuilds the base APK, which takes most of this.
     timeout-minutes: 60
@@ -235,7 +257,7 @@ jobs:
     # Runs even when a job above failed. A skipped required check counts as
     # passing on GitHub, so this has to run and fail.
     if: always()
-    needs: [test, database, web, mobile, android]
+    needs: [test, database, web, mobile]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -245,3 +267,34 @@ jobs:
         run: |
           echo "$RESULTS"
           for result in $RESULTS; do [ "$result" = success ] || exit 1; done
+
+  release:
+    name: Update phones
+    needs: [passed, android]
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+      checks: read
+      deployments: read
+    uses: ./.github/workflows/eas-update.yml
+    secrets: inherit
+
+  report:
+    name: Report a failure on main
+    needs: [passed, android, release]
+    if: failure() && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Open or update the issue
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/release/report.mjs
