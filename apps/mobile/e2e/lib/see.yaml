@@ -1,0 +1,15 @@
+# Waits until TEXT is on screen with room to read it.
+#
+# Use this, not `assertVisible`, for anything a person has to read. Maestro calls
+# a title visible when a layout bug has squashed it to nothing, which is the bug
+# these tests are most needed for. So this asks for the height of one line too:
+# 53 pixels for a title and 42 for the smaller text under it, on the Pixel 7
+# these tests use.
+appId: com.beamer408.dodone
+---
+- extendedWaitUntil:
+    visible:
+      text: ${TEXT}
+      height: 50
+      tolerance: 22
+    timeout: 20000

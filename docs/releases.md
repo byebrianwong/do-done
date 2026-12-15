@@ -4,12 +4,28 @@ A merge to `main` goes to two places, and each has its own rule.
 
 | Where | What sends it | What it waits for |
 | --- | --- | --- |
-| Phones (the `preview` channel) | `eas-update.yml`, called by `ci.yml` | `CI passed` on the same commit, then the production schema check |
+| Phones (the `preview` channel) | `eas-update.yml`, called by `ci.yml` | `CI passed` and `Android app` on the same commit, then the production schema check |
 | The live site, dodone.byebrianwong.com | Vercel, by itself | Nothing. See [Making the live site wait for CI](#making-the-live-site-wait-for-ci) |
 
 Migrations are still applied by hand, with `supabase db push --linked`. Apply a
 migration that adds something before merging the code that uses it. Nothing here
 applies one. The schema check only notices that it was not done.
+
+## The Android app job
+
+It runs the real app on an emulator and takes 9 to 12 minutes, or about 24 when native code
+changed. So it runs on `main` after a merge, and not on pull requests.
+
+- **It never holds up a merge.** It is not part of `CI passed`.
+- **A mobile bug it catches is already on `main`.** It holds the update back, so phones using
+  the `preview` channel do not get it.
+- **An update reaches phones about 15 minutes after a merge**, or about 25 when another
+  Android run is already going.
+- **One runs at a time.** If several merges land while one is running, only the newest waits.
+  The others show `Android app` as cancelled, and the newest one's run publishes their changes
+  too. That is not a failure and opens no issue.
+- **To run it on a branch before merging**, use Actions → CI → Run workflow and pick the
+  branch. Do that for a risky mobile change. It publishes nothing.
 
 ## The checks
 
@@ -51,6 +67,7 @@ closes it automatically.
 | What failed | What it means | What to do |
 | --- | --- | --- |
 | A CI job, or `CI passed` | Phones did not get this commit. The live site did. | Fix it in a new pull request. Its run also publishes the phone changes that were held back. |
+| `Android app` | The same. The app broke on the emulator, or the emulator did. | Read the job's log, and the screenshots in its `android-e2e` artifact. "Re-run failed jobs" if the emulator was at fault, or fix it in a new pull request. |
 | `Production schema before the update` | Phones did not get this commit, because production lacks what it names. | `supabase db push --linked`, then "Re-run failed jobs" on that run. |
 | `Production schema` | The live site is running code that needs something production lacks. | `supabase db push --linked`, then "Re-run failed jobs". |
 | `Live site` | A page or the API route answered wrongly three times. | Open the page. If it is broken, use Instant Rollback in Vercel, then fix it. |
@@ -66,17 +83,17 @@ If the schema check says production "answered 401", the key in the
 
 ## What decides whether phones get an update
 
-`tools/release/plan-update.mjs`, after `CI passed`:
+`tools/release/plan-update.mjs`, after `CI passed` and `Android app`:
 
 - **Nothing is published when `apps/mobile`, `packages` and `eas-update.yml` are the same as
   in the last update.** It compares with the last commit that was published, not with the
   previous commit. If CI fails on a phone change and the fix only touches the web app, the
   fix's run still has to publish that phone change.
-- **A commit is skipped when a newer one on `main` has already passed CI.** The newer run
+- **A commit is skipped when a newer one on `main` has already passed both.** The newer run
   publishes. Two merges close together can finish CI in either order, and publishing the
   older one last would move phones backwards.
 - **Started by hand** (Actions → EAS Update → Run workflow), it always publishes, as long as
-  `CI passed` has succeeded on that commit.
+  `CI passed` and `Android app` have succeeded on that commit.
 
 The record of what phones have is the list of GitHub deployments to the `mobile-preview`
 environment. Each successful publish adds one.

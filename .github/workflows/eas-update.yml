@@ -5,14 +5,14 @@ name: EAS Update
 # Native changes (new native modules, app.config plugins, SDK/app-version bumps)
 # still need a fresh `eas build` + reinstall — OTA can't change native code.
 #
-# ci.yml calls this for every push to main, after `CI passed` succeeds on that
-# commit. It is called from there rather than started by the push so that it
+# ci.yml calls this for every push to main, after `CI passed` and the Android
+# app job succeed on that commit. It is called from there rather than started by the push so that it
 # cannot begin before CI ends, and so that it publishes the commit CI tested.
 
 on:
   workflow_call:
-  # Allow manual publishes from the Actions tab too. `CI passed` must already
-  # have succeeded on the commit.
+  # Allow manual publishes from the Actions tab too. `CI passed` and the Android
+  # app job must already have succeeded on the commit.
   workflow_dispatch:
 
 permissions:

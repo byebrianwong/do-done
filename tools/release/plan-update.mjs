@@ -6,18 +6,24 @@ import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { githubApi } from "./github.mjs";
 
-/** The last job in ci.yml. */
-const GATE = "CI passed";
+/** The jobs in ci.yml that have to succeed on a commit before phones get it. */
+const GATES = ["CI passed", "Android app"];
 /** The `environment` of the publish job. GitHub records a deployment for each. */
 const ENVIRONMENT = "mobile-preview";
 /** What ends up in the bundle. A commit that touches none of it has nothing to publish. */
 const PATHS = ["apps/mobile", "packages", ".github/workflows/eas-update.yml"];
 
-async function gatePassed(api, sha) {
-  const result = await api(`/commits/${sha}/check-runs?check_name=${encodeURIComponent(GATE)}`);
-  return (result?.check_runs ?? []).some(
-    (run) => run.app.slug === "github-actions" && run.conclusion === "success",
-  );
+/** The gates that have not succeeded on this commit. Empty means it can go out. */
+async function gatesLeft(api, sha) {
+  const left = [];
+  for (const gate of GATES) {
+    const result = await api(`/commits/${sha}/check-runs?check_name=${encodeURIComponent(gate)}`);
+    const passed = (result?.check_runs ?? []).some(
+      (run) => run.app.slug === "github-actions" && run.conclusion === "success",
+    );
+    if (!passed) left.push(gate);
+  }
+  return left;
 }
 
 async function lastPublished(api) {
@@ -35,17 +41,20 @@ async function lastPublished(api) {
  */
 export async function planUpdate({ api, sha, manual, changed }) {
   if (manual) {
-    if (!(await gatePassed(api, sha))) {
-      throw new Error(`"${GATE}" has not succeeded on ${sha}. Wait for CI, or fix it, then run this again.`);
+    const left = await gatesLeft(api, sha);
+    if (left.length > 0) {
+      throw new Error(`${left.join(" and ")} has not succeeded on ${sha}. Wait for CI, or fix it, then run this again.`);
     }
     return { publish: true, reason: "Started by hand." };
   }
 
   // Two merges close together can finish CI in either order. Publishing the
-  // older one last would move phones backwards.
+  // older one last would move phones backwards. A newer commit that the Android
+  // job has not passed yet does not count: it may be cancelled or fail, and then
+  // neither would reach phones.
   const { commits } = await api(`/compare/${sha}...main`);
   for (const newer of commits) {
-    if (await gatePassed(api, newer.sha)) {
+    if ((await gatesLeft(api, newer.sha)).length === 0) {
       return { publish: false, reason: `${newer.sha} is newer and has passed CI, so its run publishes.` };
     }
   }

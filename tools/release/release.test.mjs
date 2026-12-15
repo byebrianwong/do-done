@@ -98,13 +98,17 @@ test("site: bot protection is reported as that, not as a broken page", async () 
   assert.match(first.error, /bot protection/);
 });
 
-/** GitHub, with these commits having passed CI and these updates published. */
-function github({ passed = [], newer = [], deployments = [] }) {
+/**
+ * GitHub, with these commits having passed every gate, these having passed
+ * `CI passed` but not the Android job, and these updates published.
+ */
+function github({ passed = [], noAndroid = [], newer = [], deployments = [] }) {
   return async (path) => {
     if (path.startsWith("/compare/")) return { commits: newer.map((sha) => ({ sha })) };
     if (path.startsWith("/deployments?")) return deployments.map(([sha], id) => ({ id, sha }));
     if (path.startsWith("/deployments/")) return [{ state: deployments[path.split("/")[2]][1] }];
-    const ok = passed.includes(path.split("/")[2]);
+    const sha = path.split("/")[2];
+    const ok = passed.includes(sha) || (noAndroid.includes(sha) && path.includes("CI%20passed"));
     return { check_runs: [{ app: { slug: "github-actions" }, conclusion: ok ? "success" : "failure" }] };
   };
 }
@@ -123,13 +127,15 @@ test("update: publishes when nothing is on record", async () => {
   assert.equal(await plan({}, { changed: () => false }), true);
 });
 
-test("update: leaves it to a newer commit only once that one has passed CI", async () => {
+test("update: leaves it to a newer commit only once that one has passed every gate", async () => {
   assert.equal(await plan({ newer: ["next"] }), true);
+  assert.equal(await plan({ newer: ["next"], noAndroid: ["next"] }), true);
   assert.equal(await plan({ newer: ["next"], passed: ["next"] }), false);
 });
 
 test("update: a run started by hand needs CI too, and ignores the path filter", async () => {
-  await assert.rejects(plan({}, { manual: true }), /CI passed/);
+  await assert.rejects(plan({}, { manual: true }), /CI passed and Android app/);
+  await assert.rejects(plan({ noAndroid: ["now"] }, { manual: true }), /^Error: Android app has not/);
   assert.equal(await plan({ passed: ["now"] }, { manual: true, changed: () => false }), true);
 });
 

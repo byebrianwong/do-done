@@ -1,0 +1,27 @@
+# A row shows its title with a subline and without one. Both have broken: a
+# `flex: 1` on the title's style gave it no height, and the row still drew.
+appId: com.beamer408.dodone
+env:
+  FLOW: task-rows
+---
+- runFlow: ../lib/login.yaml
+- tapOn:
+    text: "Tasks"
+    waitToSettleTimeoutMs: 300
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Water the plants"
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Pay the rent"
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Today · Home"
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Book a hotel"
+- takeScreenshot: task-rows
