@@ -1,0 +1,35 @@
+# Today, Upcoming and the timeline open, with a task and a calendar event each.
+appId: com.beamer408.dodone
+env:
+  FLOW: agenda
+---
+- runFlow: ../lib/login.yaml
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Call the bank"
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Return the library books"
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Team lunch"
+- takeScreenshot: today
+- tapOn:
+    text: "Switch to Upcoming"
+    waitToSettleTimeoutMs: 300
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Renew the passport"
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Call the bank"
+- takeScreenshot: upcoming
+- tapOn: "Show as timeline"
+- assertVisible: "Show as list"
+- assertVisible: "Team lunch.*"
+- takeScreenshot: timeline

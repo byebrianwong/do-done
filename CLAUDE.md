@@ -323,7 +323,66 @@ Metro bundle pass.
   under the system setting, the route's dim clears at once, and the meter jumps to
   each reading.
 
+### Writes made offline are queued (mobile)
+
+**Adding a task from quick-add and ticking a task off both work with no
+network.** The write is saved on the phone and sent once the phone is back
+online. Every other write still fails offline, as it always did.
+
+| Piece | Where |
+| --- | --- |
+| The rules: what is retried, what a refetch shows, the stand-in row | `apps/mobile/lib/outbox.ts` (pure) |
+| The stored queue | `apps/mobile/lib/outbox-store.ts` (safe in the widget root) |
+| Sending it | `apps/mobile/lib/outbox-sync.ts` |
+| Keeping direct writes behind it | `apps/mobile/lib/guard-tasks-api.ts` |
+
+- **The queue replays through `TasksApi`**, so status-sync, the pantry and a
+  repeating task's next occurrence still happen. They happen when the write is
+  sent. Until then the row on screen is the phone's guess.
+- **Only a code from the database counts as a refusal** (`replayVerdict`). A
+  failed fetch has an empty code, and a gateway error page has none. Both are
+  retried for as long as it takes. A retry limit would drop the user's write
+  after a few minutes on a Wi-Fi network with no internet. A refused write is
+  dropped with a toast that names the task.
+- **Signing out does not clear the queue.** Each entry names its account, and only
+  that account sends it or sees it. So unsent writes stay on the phone after a
+  sign-out, until that account signs in again.
+- **Nothing is sent without a good token.** A pass asks `getSession()` first and
+  leaves the queue alone when there is none. If the token expires partway through,
+  `guardedFetch` answers PGRST301, which counts as temporary, not as a refusal.
+- **A direct write never overtakes a queued one.** `toggleComplete` joins the
+  queue when the task has something in it. `getTasksApi()` and the editor return
+  a guarded API whose `update`, `delete` and `bulkUpdate` send the task's queued
+  writes first. A new `new TasksApi(...)` on mobile needs `guardTasksApi` too.
+- **Quick-add makes the task's id on the phone** (`CreateTaskInput.id`). Sending
+  the same create twice hits the primary key, and `TasksApi.create` hands back the
+  row that exists.
+- **A late completion keeps the time of the tap** (`TasksApi.complete(id,
+  completedAt)`). The streak, the garden and the Completed list go by that day.
+- **A list query must pass its rows through `withOutbox`**, or a refetch that
+  lands before the replay puts back a task ticked off offline.
+- **Not queued:** a quick-add carrying a recording or a place, and "open in the
+  full editor". They need a row the server already has, so they show the offline
+  error.
+- **A queued row looks like any other.** Nothing marks it as unsent.
+- **It works after an offline start with an expired token too** (see *Starting
+  offline with an expired token*). The account comes from the stored session, so a
+  write can be queued. The root layout restarts the sync when `live` turns true,
+  so the queue goes out as soon as the token is refreshed.
+- **A queued create is drawn with its later writes applied** (`createsAsTheyStand`).
+  Every entry that joins the queue redraws the queued creates. Drawn from the
+  create alone, a task added and then ticked off offline came back as open.
+
+Seen on the iOS simulator against a local Supabase with the real schema: adding,
+ticking, undoing and relaunching with no network; a connected network that
+drops every request; an offline start with an expired token; and a create that landed
+but lost its reply, which did not add the task twice. The queue went out in order,
+with the times of the taps. NetInfo's state was simulated there. Not seen on
+Android, and the widget's quick-add has not been tried.
+
 ### A quick-add that cannot reach the server says so (mobile)
+
+This covers a create that could not be queued (see above).
 
 **A create either finishes or shows a red line under the title.** It used to
 be able to spin forever. Two pieces, and they cover different failures:
@@ -350,8 +409,6 @@ be able to spin forever. Two pieces, and they cover different failures:
   listener on mount and reads the last value. The failure message reads it
   again when the request fails, since the connection can drop during a 20s
   wait.
-- **A retry after a timeout can add the task twice** if the insert reached
-  the server and only the reply was lost. The message cannot tell those apart.
 - **NetInfo needs a fresh `eas build`.** Until one is installed, only the
   timeout half works. Neither half has been seen on a device.
 
@@ -1192,14 +1249,17 @@ supabase/            — SQL migrations, RLS policies, edge functions
 pnpm install              # Install all deps
 pnpm build                # Build all packages
 pnpm dev                  # Start all dev servers
-pnpm typecheck            # Type-check all packages (NOTE: skips apps/mobile)
+pnpm typecheck            # Type-check all packages
+pnpm lint                 # ESLint for web and mobile
+pnpm test                 # Unit tests
+pnpm db:start             # Local Supabase from supabase/migrations (needs Docker)
+pnpm test:db              # Database tests, against that
+pnpm --filter web e2e     # Browser tests, against that
 pnpm --filter web dev     # Start web app only
 pnpm --filter mobile start  # Start Expo dev server (then `a`=android, `i`=ios)
+node e2e/run.mjs          # In apps/mobile: Android emulator tests. See e2e/README.md
 pnpm --filter @do-done/mcp build  # Build MCP server
 ```
-
-`pnpm typecheck` does not cover `apps/mobile` — it has no `typecheck` script. Run
-`npx tsc --noEmit` there yourself.
 
 ### Running the app to look at it
 
@@ -1269,6 +1329,26 @@ is caught before either can be applied. **When you add a migration, number it pa
 every version already in the ledger** — check `supabase migration list --linked`,
 not just the files on your branch.
 
+## Releases
+
+`docs/releases.md` has the whole of it: what each check can and cannot see, and what to do
+when one fails.
+
+- **Phones get a merge only after `CI passed` and `Android app` succeed on that commit.**
+  `ci.yml` calls `eas-update.yml` as a job that needs both. Do not give `eas-update.yml` a `push` trigger
+  again.
+- **Apply a migration that adds something before merging the code that uses it.** Before an
+  update, and after every production deploy, `tools/release/schema.mjs` asks production for
+  every table, column and function the migrations create. The list comes from a database
+  built from `supabase/migrations`, so a new migration needs no change there. It cannot see
+  a changed function body, trigger, policy or index.
+- **The live site does not wait for CI.** Vercel deploys `main` by itself. The setting that
+  would change that is written down in `docs/releases.md`, and turning it on is Brian's
+  decision.
+- **A failure on `main` opens or updates an issue**, "A release from main failed".
+- **The repo is public, so its workflow logs are too.** Never print a key or a row of data,
+  and never give a workflow the service key.
+
 ## Environment variables
 
 Copy `.env.example` to `.env.local` and fill in:
@@ -1278,6 +1358,8 @@ Copy `.env.example` to `.env.local` and fill in:
 - POWERSYNC_URL
 - GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET
 - DO_DONE_USER_ID (for the MCP server)
+- SUPABASE_JWT_SIGNING_KEY (for the hosted MCP endpoint, see *The hosted endpoint
+  queries as the user*)
 
 Mobile reads `EXPO_PUBLIC_SUPABASE_URL` / `EXPO_PUBLIC_SUPABASE_ANON_KEY` from
 `apps/mobile/.env` — the same project under the names `lib/supabase.ts` reads.
@@ -1303,6 +1385,49 @@ that treats "dated" as "has a deadline" reports a full week as empty. Tools answ
 date questions through `get_agenda`, emit every date with its relative reading,
 and resolve "today" through the user's timezone rather than the process clock
 (which is UTC when hosted). See `packages/mcp-server/CLAUDE.md` → Dates.
+
+### The hosted endpoint queries as the user
+
+**`/api/mcp` reads and writes Supabase as the signed-in user, so row-level
+security applies.** It used to pass the service-role client, which skips those
+policies, and one query without a `user_id` filter returned another account's
+task.
+
+After the route has checked the caller's OAuth token, `createUserScopedSupabase`
+(`apps/web/src/lib/supabase/user-scoped.ts`) builds a client that sends the
+publishable key plus a five-minute token naming that user. The route signs the
+token itself with `SUPABASE_JWT_SIGNING_KEY`, because the caller has no Supabase
+session.
+
+- **The `user_id` filters in the API classes stay.** They are a second check, and
+  the only one on the stdio server, which still uses the service role on the
+  user's own machine.
+- **The service role is still used where there is no user**: the OAuth store, the
+  calendar worker and the Google webhook.
+- **A missing or malformed key answers 500.** It does not fall back to the service
+  role. A fallback would keep the endpoint working with row-level security off,
+  and nothing would show it.
+- **The signing key can impersonate any user.** Treat it like the service-role
+  key: Vercel Production and a local `.env.local` only, never logged, never
+  committed.
+- **Supabase has to trust the key.** Generate one with `supabase gen signing-key
+  --algorithm ES256`, import it as a standby key (Dashboard → Settings → JWT
+  Keys), then click *Rotate keys*. A standby key is not trusted: its tokens are
+  refused until it has been rotated in. After the rotation Auth signs user
+  sessions with it too, and the old key stays trusted until someone revokes it.
+- **Do not revoke the imported key while this endpoint uses it**, including after
+  a later rotation moves it to *Previously used*. Put the new key in Vercel first.
+- **If it leaks**, rotate to another key, put a new imported key in Vercel, and
+  revoke the leaked one. Revoking ends every session that key signed.
+
+Check a key before deploying it:
+`node --no-warnings --env-file=apps/web/.env.local tools/check-mcp-signing-key.mjs`.
+
+`pnpm --filter web test:mcp` runs the route against a throwaway local Supabase
+built from `supabase/migrations`. It needs Docker and the Supabase CLI, and it is
+the test that shows the policies hold when a filter is missing. It is not part of
+`pnpm test`, and CI runs it in the
+`Database tests` job.
 
 ### OAuth
 
@@ -1815,6 +1940,10 @@ Three pieces, all under `apps/mobile`:
   24h and must stay in step** — otherwise a restored list for a tab the user has not
   opened is garbage-collected before it is ever observed, and the next write-out
   persists the cache without it.
+- **A list whose last refetch failed stays in the snapshot** (`hasRowsToKeep`), until
+  its rows are 24h old. Offline every refetch fails, and ticking a task off causes
+  one. Only successful queries used to be saved, so the next offline launch said
+  "Couldn't load your tasks".
 - **A persisted query's data must survive `JSON.stringify`.** The snapshot is
   written as JSON, which has no representation for a Map or a Set — both come
   back as `{}`. That is not stale data, it is data of the wrong *type*, and
@@ -1902,6 +2031,81 @@ nothing and stay subscribed.
 *inside* `restoreClient`, not in the auth listener. Restore and the auth event
 resolve independently, so clearing after the fact is a race the previous user's rows
 can win.
+
+### Starting offline with an expired token
+
+**The stored session says who is signed in, not `supabase.auth.getSession()`.**
+An access token lasts an hour. Starting the app with no network after that, auth-js
+tries to refresh the token, gives up after about 25 seconds, and answers null: the
+same answer it gives for someone signed out. The app used to show the login screen
+and delete the saved lists. Now it opens on them.
+
+| Piece | Where |
+| --- | --- |
+| The rules: what each auth event means for who is signed in | `lib/account.ts` (pure) |
+| The live value, `ready()` and `useAccount()` | `lib/account-store.ts` |
+| Signing out, with or without a network | `lib/sign-out.ts` |
+| What a request does without a token | `lib/signed-in-fetch.ts` |
+
+- **The stored session is what tells the two nulls apart.** auth-js deletes it on
+  a sign-out or a refused refresh token, and sends `SIGNED_OUT`. It keeps it when
+  only the network failed. So the account is read from storage at launch, and after
+  that only `SIGNED_OUT` signs the person out.
+- **To ask who is signed in, read `accountStore`.** Call `getSession()` only for a
+  token to send. `accountStore.ready()` never waits for the network.
+- **`useAuth()` has `live` beside `session`.** `session` is null only when signed
+  out, so effects that clear something test that. `live` says the token is good, so
+  effects that read or write the server wait for it, and run when it arrives.
+- **Queries are paused until the token is refreshed** (`onlineManager`, set in
+  `query-persist.ts`). Paused, a list shows its saved rows and no progress bar. A
+  list with nothing saved shows its error and retry (`isStuck` in
+  `list-load-state.ts`).
+- **Other requests fail at once while the token cannot be refreshed.** supabase-js
+  asks auth-js for a token before each one, and auth-js answers one caller at a time
+  after up to 25 seconds of retrying. Adding one task is several requests, so
+  quick-add spun for over two minutes. `failFastGetSession` answers "no token"
+  from the first refresh that gets no answer until one succeeds, including to
+  callers that were already waiting. auth-js goes on
+  refreshing on its own timer, so after the network is back it can take up to about
+  30 seconds before requests go out again.
+- **An app left open offline goes `offline` too, once its token has run out.**
+  auth-js sends no event for a refresh that failed on the network, so the sign is a
+  refresh request that gets no answer (`accountAfterUnreachableRefresh`). It counts
+  only when the token has really expired. auth-js starts refreshing 90 seconds
+  before that, and the server accepts the token until then. A 502, 503 or 504
+  counts as no answer, as it does in auth-js. The next failed refresh comes within
+  about 40 seconds of the expiry. A request made in those last 90 seconds can still
+  wait until then.
+- **So `live` can turn false while the app is open, and an effect must not clear
+  anything because of it.** The garden and the completion streak are cleared by
+  effects that depend on `userId` alone.
+- **Going offline releases the pull-to-refresh spinner** (`settledOrOffline`). A
+  paused refetch does not settle until the token is refreshed.
+- **No data request goes out as an anonymous visitor while someone is signed in.**
+  With no token supabase-js sends the public key instead. The database then answers
+  a read with an empty list and no error, which would replace the saved rows, and a
+  write with "no such row". `guardedFetch` answers such a request itself with the
+  database's own expired-token error, PGRST301.
+- **Signing out works offline.** auth-js tells the server first and keeps the
+  session when that fails. `signOut()` deletes it anyway. The refresh token stays
+  valid on the server, but this phone no longer has it.
+- **Changing accounts deletes the saved lists before the owner marker changes.**
+  The account is known before the restore runs, so a marker changed first would let
+  the previous account's rows through.
+- **The saved lists still expire after 24 hours** (`CACHE_MAX_AGE_MS`). Offline for
+  longer than that, the app opens signed in with nothing to show.
+- **A home-screen widget the launcher redraws in this state still shows the sign-in
+  prompt.** The app's own refresh leaves the widgets as they were.
+
+Seen on the iOS simulator against a local stand-in for Supabase: the offline start,
+the token refresh when the server came back, a refused refresh token, a change of
+account and an offline sign-out. Not seen on Android.
+
+The token running out while the app is open was seen on the iOS simulator too, on a
+network that accepts connections and never answers. The account went offline 4 to 7
+seconds after the expiry. The tasks and the garden stayed, a pull-to-refresh started
+just before let go, and quick-add failed at once (it is queued now). Five seconds after the network came
+back the lists were read again and the task could be added. Not seen on Android.
 
 ## Rows that arrive (mobile)
 
@@ -2710,8 +2914,9 @@ the virtual pet.
   took about a second. `createFramePacer` (`lib/garden-frames.ts`, node-tested)
   records a frame only once the last one is drawn.
   - Every draw goes through it. The phone passes `autoDraw: false`, so
-    `setState`, `resize`, `rotateBy`, `setZen` and `setBottomInset` change the
-    scene without drawing it. A new call that draws must do the same.
+    `setState`, `resize`, `rotateBy`, `zoomBy`, `resetZoom`, `resetView`,
+    `setZen` and `setBottomInset` change the scene without drawing it. A new
+    call that draws must do the same.
   - It draws nothing while the app is away. On iOS expo-gl stops running its
     queue the moment the app resigns active.
   - expo-gl has no call that says a frame is drawn, and `fenceSync` is not
@@ -2732,11 +2937,40 @@ the virtual pet.
   the app runs.
 - **Web loads three.js in its own chunk** with a dynamic import inside
   `GardenCanvas`, and never on the server.
+- **The garden zooms** (`packages/garden-3d/src/zoom.ts`). See *Zooming* below.
 - **Not yet seen on a real phone.** The strip and the full garden were seen on
   the iOS simulator, where GL is software and too slow to judge speed. Dragging
   turns the garden there, at a frame every second or two. The Android half of the
   frame pacing has only run in node tests. `docs/garden-verification.md` is the
   checklist.
+
+### Zooming
+
+**You can zoom in on any part of the garden, down to a few flowers.** Zooming
+out stops at the whole garden. The Today strip and the widget don't zoom.
+
+| Where | How |
+| --- | --- |
+| Web panel | Trackpad pinch, Ctrl + scroll, or the + and − buttons, which show on hover and while zoomed |
+| Web zen mode | The same, and a plain scroll. The buttons are always there |
+| Phone, full garden | Pinch. Moving both fingers moves the view |
+
+- **The spot under the pointer or between the fingers stays still.** That is
+  also how you reach the garden's edge: zoom in over it. The + and − buttons
+  zoom on the middle of the view.
+- **A zoom is a share of the distance that fits the garden, plus an offset**,
+  applied on top of it. So a new plant, a resize or zen mode keeps the zoom.
+- **The offset may only use the room that zooming in has made** (`clampZoom`).
+  At full size that is none, so zooming all the way out always ends centred.
+- **A plain scroll over the web panel scrolls the panel.** The panel is a
+  scrolling column, so zooming there would trap the page's scroll.
+- **Leaving zen mode on web shows the whole garden again.** Double-click resets
+  the angle and the zoom.
+- **The closest distance is 4 units** (`CLOSEST`). The cherry tree grows to
+  about 3, and much closer would put the camera inside it.
+- **What was checked:** web in a browser, with made-up touch and Safari pinch
+  events. The phone's pinch on the iOS simulator. Safari itself, a real phone
+  and Android have not been tried.
 
 ### Zen mode
 
@@ -3729,6 +3963,11 @@ edit goes through: the right-click menu (`onApply`) and the inline chips.
   way. Rows match by task id, not by DOM node, so a row React remounts in
   another group still glides.
 
+- **Every refresh goes through `useRowMotion().refresh`**, never
+  `router.refresh()`, and lint enforces it. React in Next 16.2 can finish a
+  refresh and then not draw it until some other state changes. About a third of
+  completions and undos stayed off the screen that way. The provider nudges
+  React every 250ms while a refresh is pending (`NUDGE_MS`).
 - **`RowMotionProvider` owns the refresh**, mounted in `(app)/layout.tsx` and
   `DemoShell`. The watcher must run until the refreshed list is in the DOM, and
   the component that made the edit is often the row that leaves, which never
@@ -4766,8 +5005,40 @@ apart at the moment of choosing, which is the only place the question is live.
 Vitest everywhere (`pnpm test` → `turbo run test`). Web component tests run in jsdom from
 `apps/web/vitest.config.ts`; the packages run plain node tests.
 
-`.github/workflows/ci.yml` runs `pnpm typecheck`, the mobile typecheck and `pnpm test` on
-every pull request and on every push to main.
+`.github/workflows/ci.yml` runs everything below on every push to main, and everything except
+the Android app on every pull request. `CI passed`, the check main requires, fails if any of
+the jobs that run on a pull request did.
+
+| Layer | Command | What only it can catch |
+| --- | --- | --- |
+| Types, lint, unit tests | `pnpm typecheck`, `pnpm lint`, `pnpm test` | Logic, and patterns the lint rules name |
+| Database | `pnpm db:start`, `pnpm test:db`; and `pnpm --filter web test:mcp`, which starts its own | Policies, triggers, constraints, bad queries, a migration that does not apply |
+| Browser | `pnpm db:start`, `pnpm --filter web e2e` | The production web build, the auth proxy, the API routes the phone calls |
+| Mobile bundle | `npx expo export` in `apps/mobile` | An import that would break an over-the-air update |
+| Android app | `pnpm db:start`, then `node e2e/build-apk.mjs && node e2e/run.mjs` in `apps/mobile` | A title with no height, a control behind the keyboard, a gesture that does nothing, a native crash |
+
+**A bug fix adds the check that would have caught it**, in the cheapest layer that can. If a
+pattern match would have, add a rule to `no-restricted-syntax` in that app's
+`eslint.config.mjs`, with a message that says what went wrong. Show the test failing without
+the fix.
+
+- **The database and browser suites never touch production.** `tools/testing/local-supabase.mjs`
+  reads the local stack's address from the CLI and refuses any other host. Never run
+  `supabase config push`: `supabase/config.toml` holds test settings.
+- **They extend themselves.** An API method no test calls fails `test:db`. A new page, a new
+  table, or a new API route the phone calls is found on disk or in the catalog and tested.
+- **Any browser test fails if the page throws, logs an error, or has a database call
+  rejected**, whatever it was checking. Lists update before a write lands, so a rejected write
+  looks fine on screen.
+- **A known bug is a `test.fixme` with a comment**, so it stays visible.
+- **The lint warning limits (`--max-warnings`) only go down.**
+- **To work on a browser test**, run `node e2e/serve.mjs` in `apps/web` once, then use
+  `E2E_REUSE=1 pnpm --filter web e2e`. Rebuild after changing app code.
+- **The Android app job is the only one that draws a mobile screen.** It runs a release build
+  on an emulator, signed in to the local stack. It takes 9 to 12 minutes, so it runs on `main`
+  after a merge and not on pull requests. Do not add it to `CI passed`. For a risky mobile
+  change, start it on the branch first: Actions → CI → Run workflow. `apps/mobile/e2e/README.md` says how to run it
+  and how to add a flow. It covers a handful of flows, so most screens are still undrawn.
 
 **Keep every workspace package on one vitest version.** No package here depends on
 `@testing-library/jest-dom` directly, so its `/vitest` entry resolves `vitest` through its
@@ -4804,9 +5075,9 @@ Modules that reach for native code (`./supabase`, `./widgets`, `./query-client`,
 `./location-queries`, `./wear`) are `vi.mock`ed per test file, so each test names the seam it
 stands in for rather than relying on a global setup.
 
-**The gap this leaves is real.** Component and screen bugs cannot fail here. A missing task
-title shipped to main and over OTA because nothing in CI can render a row — see *Running
-mobile on the iOS simulator* below.
+**Component and screen bugs cannot fail in that suite.** A missing task title once shipped to
+main and over OTA because nothing in CI could render a row. The emulator flows in
+`apps/mobile/e2e` are where a check for one goes.
 
 The pre-existing workaround for the old React breakage is the `vi.mock` of
 `./task-edit-modal-v2` in `task-item.test.tsx` and `draggable-upcoming.test.tsx`. Those
@@ -4842,7 +5113,7 @@ baselines are accepted.
 
 ## Running mobile on the iOS simulator
 
-This is the only way to see the mobile UI — CI cannot render it. Two traps, both of which
+This is how to see the iOS UI. CI draws the Android app only. Two traps, both of which
 cost a cycle the first time:
 
 - **`npx expo run:ios` does not work on this Mac.** It fails with `CommandError: No code signing certificates are available`, even with no `--device` flag, because its device probe
@@ -4871,8 +5142,8 @@ and `android/` are gitignored.
 issue a push token. It is harmless and does not happen on a device.
 
 iOS shows nothing about the Android-only surfaces: the home-screen widget, the launcher
-shortcuts, `QuickAddActivity`, and geofencing. Those have no verification path — there is no
-Android SDK, JDK, or emulator on this machine.
+shortcuts, `QuickAddActivity`, and geofencing. The emulator tests in `apps/mobile/e2e` do not
+cover those either, but `build-apk.mjs` there gives you an APK to try them with by hand.
 
 ## Mobile native builds (EAS)
 
@@ -4912,7 +5183,7 @@ The JS can only call native libraries that were compiled into the native app.
 `runtimeVersion: { policy: "appVersion" }` in `app.config.ts` names that contract. `eas update`
 publishes a JS bundle stamped with that version to a channel (`development` / `preview` /
 `production`), and an installed app accepts only bundles whose version matches its own. Merging
-to main publishes to `preview`.
+to main publishes to `preview` once CI has passed on the merge (see *Releases*).
 
 **Practical rule:** if you changed only `.ts`/`.tsx`, never rebuild — it ships over OTA. If you
 added a native module or changed `app.config.ts`, rebuild, and bump the version if it is going

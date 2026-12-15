@@ -24,12 +24,16 @@ is the order to check it in once a build with expo-gl is installed.
 3. Watch it for a few seconds: flowers sway, butterflies move (from day 7).
 4. Tap it. The full garden opens. Drag sideways: it should turn smoothly. On
    the simulator it turns, at about one frame every two seconds.
-5. Finish a task, then go back to Today. Within a couple of seconds the day
+5. Pinch on one flower near the edge. It should grow and stay between your
+   fingers. Move both fingers: the garden follows. Lift one finger first: the
+   garden must not jump. Pinch back out: it ends on the whole garden, centred.
+   The caption panel must not slide away during any of this.
+6. Finish a task, then go back to Today. Within a couple of seconds the day
    count includes today if it didn't before.
-6. Turn on Reduce Motion. The garden still draws, and stays still. Force-quit
+7. Turn on Reduce Motion. The garden still draws, and stays still. Force-quit
    and reopen the app a few times: the strip must never stay blank or solid
    magenta.
-7. Leave Today open for five minutes, then finish a task. The tick and the rest
+8. Leave Today open for five minutes, then finish a task. The tick and the rest
    of the screen must respond at once. On Android, also scroll Today while the
    garden moves: the wait for each frame can block JS for a moment there
    (`glDrawn` in `lib/garden-gl.ts`), and that has not been tried on a device.

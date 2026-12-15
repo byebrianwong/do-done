@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   DndContext,
   useSensor,
@@ -60,6 +59,7 @@ import {
 import { SortableTaskRow } from "./sortable-task-row";
 import { TaskDragOverlay } from "./task-drag-overlay";
 import { InlineTaskComposer } from "./inline-task-composer";
+import { useRowMotion } from "@/lib/row-motion-context";
 
 export interface DraggableTaskGroupsProps {
   tasks: Task[];
@@ -99,8 +99,7 @@ export function DraggableTaskGroups({
   hideHeaderForSingle = true,
   quickAdd = true,
 }: DraggableTaskGroupsProps) {
-  const router = useRouter();
-  const [, startTransition] = useTransition();
+  const { refresh } = useRowMotion();
 
   // Local optimistic copy; groups are re-derived from it every render so a
   // drag's field/order change is reflected immediately without refetching.
@@ -375,7 +374,7 @@ export function DraggableTaskGroups({
       return;
     }
     if (convert && onConfigChange) onConfigChange(withSort(config, "manual"));
-    startTransition(() => router.refresh());
+    refresh();
   }
 
   return (

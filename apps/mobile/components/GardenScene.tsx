@@ -7,12 +7,13 @@ import {
   StyleSheet,
   View,
   type AppStateStatus,
+  type NativeTouchEvent,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
 import type { GardenState } from '@do-done/shared';
 import * as THREE from 'three';
-import { createGardenView, type GardenView } from '@do-done/garden-3d';
+import { createGardenView, pinchStep, type GardenView, type ViewPoint } from '@do-done/garden-3d';
 import { createFramePacer, type FramePacer } from '@/lib/garden-frames';
 import { glDrawn, loadGLView, type GardenGL, type GLViewLike } from '@/lib/garden-gl';
 import { reduceMotionNow, useReduceMotion } from '@/lib/reduce-motion';
@@ -33,11 +34,12 @@ export interface GardenSceneHandle {
  * server, so the module loads with the screen instead.
  *
  * The animation loop runs only while `active` and not under Reduce Motion.
- * With `interactive`, a horizontal drag turns the garden.
+ * With `interactive`, a horizontal drag turns the garden and two fingers zoom
+ * and move it.
  *
  * Every draw goes through the pacer (`lib/garden-frames.ts`), which records a
- * frame only once the last one has been drawn. A new state, a drag or zen mode
- * changes the scene at once and asks the pacer for a frame.
+ * frame only once the last one has been drawn. A new state, a drag, a pinch or
+ * zen mode changes the scene at once and asks the pacer for a frame.
  */
 export const GardenScene = forwardRef<GardenSceneHandle, {
   state: GardenState;
@@ -186,14 +188,35 @@ export const GardenScene = forwardRef<GardenSceneHandle, {
     []
   );
 
-  const last = useRef({ x: 0, y: 0 });
+  // The last drag position, or null when the next move should only record it.
+  const last = useRef<ViewPoint | null>(null);
+  const fingers = useRef<[ViewPoint, ViewPoint] | null>(null);
   const pan = useRef(
     PanResponder.create({
-      // Claim only horizontal drags, so a vertical swipe still scrolls.
-      onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy),
-      onPanResponderGrant: () => (last.current = { x: 0, y: 0 }),
-      onPanResponderMove: (_e, g) => {
-        viewRef.current?.rotateBy(g.dx - last.current.x, (g.dy - last.current.y) * 0.5);
+      // Claim two fingers, and one that moves sideways. A vertical swipe still scrolls.
+      onMoveShouldSetPanResponder: (e, g) =>
+        e.nativeEvent.touches.length === 2 || (Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy)),
+      onPanResponderGrant: () => {
+        last.current = { x: 0, y: 0 };
+        fingers.current = null;
+      },
+      onPanResponderMove: (e, g) => {
+        const { touches } = e.nativeEvent;
+        if (touches.length >= 2) {
+          const now = fingerPair(touches);
+          if (fingers.current) {
+            const { factor, from, at } = pinchStep(fingers.current, now);
+            viewRef.current?.zoomBy(factor, { from, at });
+            pacerRef.current?.invalidate();
+          }
+          fingers.current = now;
+          last.current = null;
+          return;
+        }
+        fingers.current = null;
+        // The first move after a pinch only records where the finger is.
+        // Otherwise lifting one finger would turn the garden by a jump.
+        if (last.current) viewRef.current?.rotateBy(g.dx - last.current.x, (g.dy - last.current.y) * 0.5);
         last.current = { x: g.dx, y: g.dy };
         pacerRef.current?.invalidate();
       },
@@ -214,6 +237,21 @@ export const GardenScene = forwardRef<GardenSceneHandle, {
 /** In the background, or on iOS behind the app switcher or Control Center. */
 function isAway(status: AppStateStatus): boolean {
   return status === 'background' || status === 'inactive';
+}
+
+/**
+ * Two touches in the GL surface's own pixels, always in the same order. The
+ * system can list them either way round.
+ *
+ * locationX is measured from the view that was touched. That is the GL view or
+ * the Pressable over it, and both fill the scene.
+ */
+function fingerPair(touches: NativeTouchEvent[]): [ViewPoint, ViewPoint] {
+  const ratio = PixelRatio.get();
+  const [a, b] = [...touches]
+    .sort((p, q) => Number(p.identifier) - Number(q.identifier))
+    .map((t) => ({ x: t.locationX * ratio, y: t.locationY * ratio }));
+  return [a, b];
 }
 
 /** Whether this build can draw the garden at all. */

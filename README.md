@@ -79,13 +79,13 @@ packages/
 supabase/
   migrations/    Timestamped SQL — tables, RLS policies, indexes
 docs/            Design records + HANDOFF.md (current state)
-.github/workflows/  chromatic.yml · eas-update.yml (mobile OTA) · mobile-e2e.yml
+.github/workflows/  ci.yml · chromatic.yml · eas-update.yml (mobile OTA) · after-deploy.yml
 ```
 
 ### What each package exports (quick reference)
 
 - **`@do-done/shared`** — `TaskSchema`, `ProjectSchema`, `LocationSchema`, `UserPreferencesSchema`, … plus enums (`TaskStatus`, `TaskPriority`); constants (`PRIORITY_CONFIG`, `STATUS_CONFIG`, `FOCUS_SCORES`); utils (`todayLocalISO()`, `isOverdue()`, `formatTimeOfDay()`, `resolveQuickSchedule()`); and the sort/group/filter `display` engine shared by web + mobile.
-- **`@do-done/api-client`** — `createAnonClient()` (apps, RLS-scoped) / `createServiceClient()` (MCP, service role + explicit userId); `TasksApi` (`list`, `getById`, `create`, `update`, `complete`, `getInbox`, `getToday`, `getUpcoming`, `search`), `ProjectsApi`, `LocationsApi`, `GardenApi`, `UserPrefsApi`; the `useAutoSaveTask()` React hook.
+- **`@do-done/api-client`** — `createAnonClient()` (apps, RLS-scoped) / `createServiceClient()` (local stdio MCP, service role + explicit userId); `TasksApi` (`list`, `getById`, `create`, `update`, `complete`, `getInbox`, `getToday`, `getUpcoming`, `search`), `ProjectsApi`, `LocationsApi`, `GardenApi`, `UserPrefsApi`; the `useAutoSaveTask()` React hook.
 - **`@do-done/task-engine`** — `parseTaskInput()` (free text → structured task: `p1`, `#size`, `/today`, `/Project`, NLP dates), `generateFocusList()`, `generateWeeklySummary()`, `scheduleTasks()`, `detectRecurrence()`.
 - **`@do-done/ui`** — `colors`, `spacing`, `typography`, `radius` design tokens (`as const`).
 
@@ -117,7 +117,7 @@ pnpm lint
 > Calendar**: its redirect URI is registered as
 > `http://localhost:3000/api/calendar/callback`, and any other port is rejected.
 
-**Environment variables** (`.env.example` → `.env.local`): `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `POWERSYNC_URL`, `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` (Calendar OAuth), and `DO_DONE_USER_ID` for the MCP server.
+**Environment variables** (`.env.example` → `.env.local`): `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `POWERSYNC_URL`, `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` (Calendar OAuth), `DO_DONE_USER_ID` for the MCP server, and `SUPABASE_JWT_SIGNING_KEY` for the hosted MCP endpoint (secret: it signs the tokens that make its queries run under row-level security).
 
 ---
 
@@ -162,7 +162,7 @@ The web app is **auth-gated**, so the live preview is a login wall — you usual
 - **Storybook** (`pnpm --filter web storybook`, port 6006) — components render with mocked Supabase. ~18 stories cover the main surfaces (TaskItem, TaskEditModalV2, TaskForm, WeekView, TodayView, SidebarNav, ScheduleButton, the pet panel, …). Add a story for new components.
 - **Vitest** unit/component tests across packages and apps (`pnpm test`, or `pnpm --filter <pkg> test`).
 - **Chromatic** runs on every push/PR for visual regressions. `main` is gated by a **"UI Tests" check** — pending visual diffs block merge until baselines are accepted in the Chromatic UI.
-- **Mobile** — component tests in `components/__tests__/`; Maestro E2E flows run in CI (`mobile-e2e.yml`). Native modules (widgets, geofencing, voice) only run in a custom EAS dev client, not Expo Go.
+- **Mobile** — logic tests in `apps/mobile`, and Maestro flows against the Android app on an emulator (`apps/mobile/e2e`, run by `ci.yml`). Native modules (widgets, geofencing, voice) only run in a custom EAS dev client, not Expo Go.
 
 ---
 
@@ -183,7 +183,7 @@ A few `tasks` concepts worth knowing before you touch scheduling:
 - **Dates are local, not UTC.** "Today" depends on the user's timezone — always go through `todayLocalISO()` / `addDaysLocalISO()` and the timezone helpers in `@do-done/shared`. Several past bugs were UTC drift.
 - **`.js` import suffix** is required on relative imports even in TypeScript (ES modules).
 - **MCP is stdio.** `console.log` corrupts the protocol — log to `console.error`. Rebuild (`pnpm --filter @do-done/mcp build`) and restart the client after changing MCP source.
-- **Mobile OTA vs native.** Merging JS/asset changes auto-publishes an EAS Update to the preview channel; native changes (new modules, plugin/app.config changes, SDK bumps) require a fresh `eas build` + reinstall.
+- **Mobile OTA vs native.** Merging JS/asset changes publishes an EAS Update to the preview channel once CI passes; native changes (new modules, plugin/app.config changes, SDK bumps) require a fresh `eas build` + reinstall.
 - **Don't edit applied migrations.** Add a new one.
 
 ---

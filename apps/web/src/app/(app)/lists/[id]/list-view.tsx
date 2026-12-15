@@ -7,9 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
-  useTransition,
 } from "react";
-import { useRouter } from "next/navigation";
 import type {
   Aisle,
   AisleMemory,
@@ -54,6 +52,7 @@ import { getClientAisleTermsApi } from "@/lib/supabase/aisle-terms-client";
 import { getClientPantryApi } from "@/lib/supabase/pantry-client";
 import { useOpenTask } from "@/lib/open-task";
 import { ComposerActionGlyph } from "@/components/composer-action-glyph";
+import { useRowMotion } from "@/lib/row-motion-context";
 
 /** Which list "All shopping" adds to next. See `defaultAllShoppingTarget`. */
 const ALL_SHOPPING_TARGET_KEY = "dodone.all-shopping.target";
@@ -133,8 +132,7 @@ export function ListView({
   const chosenTarget = combined
     ? defaultAllShoppingTarget({ lists: shopLists, lastId: lastTarget })
     : list.id;
-  const router = useRouter();
-  const [, startTransition] = useTransition();
+  const { refresh } = useRowMotion();
   /**
    * The app-wide editor. An item is a task, so clicking its words opens the
    * same editor every other row in the app opens — which is where notes, a
@@ -150,6 +148,7 @@ export function ListView({
   const [composerFocused, setComposerFocused] = useState(false);
   const [addedCount, setAddedCount] = useState(0);
   const [busy, setBusy] = useState(false);
+  const addQueue = useRef<Promise<unknown>>(Promise.resolve());
   const inputRef = useRef<HTMLInputElement>(null);
 
   // The server is the source of truth; re-sync when it sends a different set.
@@ -323,24 +322,33 @@ export function ListView({
     const { title, stores: typed } = shopping
       ? extractStoreTokens(routed.text)
       : { title: routed.text.trim(), stores: [] as string[] };
-    if (!title || !target || busy) return;
+    if (!title || !target) return;
     // Cleared *before* the write, not after: the field has to be ready for the
     // next word immediately, which is what the burst composer exists for.
     setDraft("");
-    setBusy(true);
-    const api = await getClientTasksApi();
-    const { data, error } = await api.create({
-      title,
-      project_id: target,
-      ...(typed.length > 0 ? { tags: typed.map(storeTag) } : {}),
+    // Adds wait their turn rather than being refused while one is in flight.
+    // Refusing made Enter do nothing on a slow connection, so the next word ran
+    // into the one still in the field. One at a time keeps the order typed.
+    const write = addQueue.current.then(async () => {
+      const api = await getClientTasksApi();
+      return api.create({
+        title,
+        project_id: target,
+        ...(typed.length > 0 ? { tags: typed.map(storeTag) } : {}),
+      });
     });
-    setBusy(false);
+    addQueue.current = write.catch(() => undefined);
+    const { data, error } = await write.catch((cause: unknown) => ({
+      data: null,
+      error: cause,
+    }));
     inputRef.current?.focus();
     if (error || !data) {
       // Restore exactly what they typed, every `@store` and `#list` included.
       // Rebuilding it from the parsed parts would silently drop one of them
-      // when the network fails.
-      setDraft(typedDraft);
+      // when the network fails. The next item may already be half typed, so the
+      // failed one goes in front of it rather than over it.
+      setDraft((current) => (current ? `${typedDraft} ${current}` : typedDraft));
       return;
     }
     // "The list last added to" is the default for the next item, so a typed
@@ -355,7 +363,7 @@ export function ListView({
       prev.some((t) => t.id === data.id) ? prev : [...prev, data]
     );
     setAddedCount((n) => n + 1);
-    startTransition(() => router.refresh());
+    refresh();
   }
 
   /**
@@ -383,7 +391,7 @@ export function ListView({
       prev.some((t) => t.id === data.id) ? prev : [...prev, data]
     );
     setAddedCount((n) => n + 1);
-    startTransition(() => router.refresh());
+    refresh();
   }
 
   /**
@@ -418,7 +426,7 @@ export function ListView({
     // Ticking writes to the pantry, so the drawer has to reload. Awaited, or
     // the reload races the write that caused it and the entry appears late.
     if (nextDone && shopping) await reloadPantry();
-    startTransition(() => router.refresh());
+    refresh();
   }
 
   /**
@@ -447,7 +455,7 @@ export function ListView({
     if (aisle) await terms.learn(item.title, aisle);
     else await terms.forget(item.title);
     await reloadMemory();
-    startTransition(() => router.refresh());
+    refresh();
   }
 
   /**
@@ -472,7 +480,7 @@ export function ListView({
     );
     const api = await getClientTasksApi();
     await api.update(item.id, { tags });
-    startTransition(() => router.refresh());
+    refresh();
   }
 
   async function clearGot() {
@@ -483,7 +491,7 @@ export function ListView({
     // covers all of them.
     if (combined) await api.clearGotIn(shopLists.map((l) => l.id));
     else await api.clearGot(list.id);
-    startTransition(() => router.refresh());
+    refresh();
   }
 
   /** The list a row came from, said only where rows come from more than one. */

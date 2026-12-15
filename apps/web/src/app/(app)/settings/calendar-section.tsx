@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   MAX_DISPLAY_CALENDARS,
   isCalendarVisible,
@@ -9,6 +8,7 @@ import {
   type CalendarOption,
 } from "@do-done/shared";
 import { getClientUserPrefsApi } from "@/lib/supabase/user-prefs-client";
+import { useRowMotion } from "@/lib/row-motion-context";
 
 interface CalendarSectionProps {
   isConnected: boolean;
@@ -26,10 +26,9 @@ export function CalendarSection({
   status,
   errorMessage,
 }: CalendarSectionProps) {
-  const router = useRouter();
+  const { refresh } = useRowMotion();
   const [syncing, setSyncing] = useState(false);
   const [syncResult, setSyncResult] = useState<string | null>(null);
-  const [, startTransition] = useTransition();
 
   const [calendars, setCalendars] = useState<CalendarOption[]>([]);
   const [selectedCal, setSelectedCal] = useState("primary");
@@ -169,7 +168,7 @@ export function CalendarSection({
       setSyncResult(e instanceof Error ? e.message : "Sync failed");
     } finally {
       setSyncing(false);
-      startTransition(() => router.refresh());
+      refresh();
     }
   }
 
@@ -197,7 +196,7 @@ export function CalendarSection({
       setSyncResult(e instanceof Error ? e.message : "Switch failed");
     } finally {
       setSavingCal(false);
-      startTransition(() => router.refresh());
+      refresh();
     }
   }
 

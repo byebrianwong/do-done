@@ -3,8 +3,8 @@ import { ProjectsApi } from "./projects.js";
 import { TasksApi } from "./tasks.js";
 
 /**
- * The MCP server holds a service-role client, which bypasses RLS. These tests
- * run the API against a database with two accounts in it and no RLS, so the
+ * The stdio MCP server holds a service-role client, which bypasses RLS. These
+ * tests run the API against a database with two accounts in it and no RLS, so the
  * only thing that can keep them apart is the API's own filters.
  */
 

@@ -1,0 +1,38 @@
+# A task with attachments opens, its files load, and its notes can be typed
+# with the keyboard up.
+appId: com.beamer408.dodone
+env:
+  FLOW: task-editor
+---
+- runFlow: ../lib/login.yaml
+- tapOn:
+    text: "Tasks"
+    waitToSettleTimeoutMs: 300
+- tapOn: "Fix the fence"
+- assertVisible: "Tap to add notes…"
+- tapOn: "Tap to add notes…"
+- inputText: "Ask next door first"
+# Tapped by position. If the keyboard covered the field this would press a key,
+# and the note saved would not be the one typed.
+- tapOn: "Ask next door first"
+- takeScreenshot: typing-notes
+- hideKeyboard
+# With a height, or it stops as soon as the top edge of the text shows.
+- scrollUntilVisible:
+    element:
+      text: "Twelve panels, two posts short."
+      height: 50
+      tolerance: 22
+    direction: DOWN
+    visibilityPercentage: 100
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Twelve panels, two posts short."
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "fence.png"
+- takeScreenshot: attachments
+- tapOn: "Close"
+- assertVisible: "Switch to Inbox"

@@ -1,0 +1,36 @@
+# An item with a store shows its title and its store, a ticked item moves to
+# Got it and is still drawn, and the back button leaves the list.
+appId: com.beamer408.dodone
+env:
+  FLOW: shopping-list
+---
+- runFlow: ../lib/login.yaml
+- tapOn:
+    text: "Lists"
+    waitToSettleTimeoutMs: 300
+- tapOn: "Groceries"
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Oat milk"
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Target"
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Bananas"
+- takeScreenshot: list
+- tapOn: "Mark Oat milk as bought"
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Got it"
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Oat milk"
+- takeScreenshot: list-after-tick
+- tapOn: "Navigate up"
+- assertVisible: "New list"

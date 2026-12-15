@@ -22,7 +22,7 @@ import { GardenScene, canDrawGarden } from '@/components/GardenScene';
 const QUIET_OPACITY = 0.45;
 
 /**
- * The whole garden, full screen. Drag sideways to turn it.
+ * The whole garden, full screen. Drag sideways to turn it, pinch to zoom.
  *
  * Reached from the Today strip and from `dodone://garden` (the Garden widget
  * opens it). The words come from `gardenCaption`, the same as on web.
@@ -124,7 +124,7 @@ export default function GardenScreen() {
             <Text style={[styles.body, caption.wilting && { color: c.warning }]}>{caption.note}</Text>
           ) : null}
           <Text style={styles.hint}>
-            It grows a little on each day you finish a task. Drag sideways to turn it, or tap it to see only the garden.
+            It grows a little on each day you finish a task. Drag sideways to turn it, pinch to zoom in, or tap it to see only the garden.
           </Text>
         </Animated.View>
       ) : null}

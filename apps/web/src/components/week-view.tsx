@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   DndContext,
   useSensor,
@@ -33,6 +32,7 @@ import {
   formatEventTime,
 } from "./calendar-event-item";
 import { LinkifiedText, NO_LINK_NAV_WHILE_DRAGGING } from "./linkified-text";
+import { useRowMotion } from "@/lib/row-motion-context";
 
 interface WeekViewProps {
   weekStart: string; // local YYYY-MM-DD (Sunday)
@@ -53,8 +53,7 @@ export function WeekView({
   projects,
   events = [],
 }: WeekViewProps) {
-  const router = useRouter();
-  const [, startTransition] = useTransition();
+  const { refresh } = useRowMotion();
   // A task whose editor is open holds its place in the week, even once a save
   // has moved it off this week — the modal is rendered by the row.
   const weekTasks = useTasksHeldForEditing(tasks);
@@ -94,7 +93,7 @@ export function WeekView({
 
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  const todayKey = todayLocalISO(today);
+  const todayKey = todayLocalISO();
 
   // The day currently under a dragged task. While it's set, the columns from
   // today up to it are tinted as a runway — the same "how far out am I putting
@@ -153,7 +152,7 @@ export function WeekView({
       setLocalTasks(localTasks);
       return;
     }
-    startTransition(() => router.refresh());
+    refresh();
   }
 
   return (

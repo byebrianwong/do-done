@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import {
   DndContext,
   MouseSensor,
@@ -24,6 +24,7 @@ import { ProjectIcon } from "@/components/project-icon";
 import { getClientProjectsApi } from "@/lib/supabase/projects-client";
 import { DEMO_BASE, isDemoPath } from "@/lib/demo/mode";
 import { NavPendingDot } from "./nav-pending-dot";
+import { useRowMotion } from "@/lib/row-motion-context";
 
 export interface SortableProjectListProps {
   projects: Project[];
@@ -147,8 +148,7 @@ export function SortableProjectList({
   segment = "projects",
 }: SortableProjectListProps) {
   const pathname = usePathname();
-  const router = useRouter();
-  const [, startTransition] = useTransition();
+  const { refresh } = useRowMotion();
   const [items, setItems] = useState(projects);
   const [mounted, setMounted] = useState(false);
 
@@ -195,7 +195,7 @@ export function SortableProjectList({
       setItems(previous); // rollback
       return;
     }
-    startTransition(() => router.refresh());
+    refresh();
   }
 
   if (!mounted) {

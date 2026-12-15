@@ -1,7 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useState } from "react";
 import type { Task, Project } from "@do-done/shared";
 import {
   PRIORITY_CONFIG,
@@ -12,6 +11,7 @@ import {
 import { getClientTasksApi } from "@/lib/supabase/tasks-client";
 import { buildRescheduleInput } from "@/lib/reschedule";
 import { LinkifiedText } from "./linkified-text";
+import { useRowMotion } from "@/lib/row-motion-context";
 
 export interface OverdueSectionProps {
   tasks: Task[];
@@ -109,8 +109,7 @@ function DatePickerChip({
 }
 
 export function OverdueSection({ tasks }: OverdueSectionProps) {
-  const router = useRouter();
-  const [, startTransition] = useTransition();
+  const { refresh } = useRowMotion();
   const [open, setOpen] = useState(true);
   const [busy, setBusy] = useState(false);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
@@ -135,7 +134,7 @@ export function OverdueSection({ tasks }: OverdueSectionProps) {
       return;
     }
     setHidden((prev) => new Set(prev).add(task.id));
-    startTransition(() => router.refresh());
+    refresh();
   }
 
   async function rescheduleAll(date: string) {
@@ -157,7 +156,7 @@ export function OverdueSection({ tasks }: OverdueSectionProps) {
       visible.forEach((t) => next.add(t.id));
       return next;
     });
-    startTransition(() => router.refresh());
+    refresh();
   }
 
   return (

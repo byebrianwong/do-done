@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { Decorator } from "@storybook/nextjs-vite";
 
 /**
@@ -62,7 +62,7 @@ const SETTLED_CSS = `
 
 const REDUCED = "prefers-reduced-motion";
 
-export const withSettledMotion: Decorator = (Story) => {
+function SettledMotion({ children }: { children: ReactNode }) {
   // useState's initialiser runs during the first render — early enough that the
   // component's own `matchMedia` check, which happens in an effect, sees the
   // patched version.
@@ -116,7 +116,13 @@ export const withSettledMotion: Decorator = (Story) => {
   return (
     <>
       <style>{SETTLED_CSS}</style>
-      <Story />
+      {children}
     </>
   );
-};
+}
+
+export const withSettledMotion: Decorator = (Story) => (
+  <SettledMotion>
+    <Story />
+  </SettledMotion>
+);

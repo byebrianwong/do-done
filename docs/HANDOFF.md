@@ -140,9 +140,8 @@ Apple and Google cache them. Checklist: [`docs/autofill-setup.md`](autofill-setu
 3. **`experiment/lower-hungry-threshold`** is pushed but was never PR'd
    **[verified]** — lowers `deriveMood`'s hungry trigger from `hunger < 30` to
    `<= 10`, plus boundary tests. Ship, tune, or delete it.
-4. **Mobile E2E is manual-only.** `.github/workflows/mobile-e2e.yml` is
-   `workflow_dispatch` only and needs repo secrets that don't exist yet
-   (`EXPO_PUBLIC_SUPABASE_*`, `E2E_EMAIL`, `E2E_PASSWORD`) **[verified]**.
+4. **Mobile E2E covers Android only**, and a handful of flows. They run in the
+   `Android app` job of `ci.yml`, after a merge and not on pull requests. See `apps/mobile/e2e/README.md`.
 5. **~70 stale remote branches** **[verified]**, nearly all merged. Harmless, but
    `git ls-remote` output is unreadable. A prune would be kind.
 
@@ -280,7 +279,8 @@ builds fail. Production is unaffected. Treat Vercel red on a PR as cosmetic unle
 production is also failing.
 
 Env vars the app expects (from `.env.example` **[verified]**): `SUPABASE_URL`,
-`SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `POWERSYNC_URL`,
+`SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SIGNING_KEY`
+(hosted MCP endpoint, which answers 500 without it), `POWERSYNC_URL`,
 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `CALENDAR_CRON_SECRET`, `APP_URL`,
 `DO_DONE_USER_ID`, `MCP_BEARER_TOKEN`, `NEXT_PUBLIC_SUPABASE_URL`,
 `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `APPLE_APP_ID`, `ANDROID_CERT_FINGERPRINTS`.
@@ -321,8 +321,8 @@ applied with `supabase migration repair --status applied …` rather than re-run
 | Workflow | Trigger | Notes |
 |---|---|---|
 | `chromatic.yml` | push + PR to `main` | Visual regression. Needs `CHROMATIC_PROJECT_TOKEN`. Baseline approvals happen in the Chromatic UI and can sit unapproved for a long time. |
-| `eas-update.yml` | push to `main`, paths `apps/mobile/**` | OTA update publish. |
-| `mobile-e2e.yml` | `workflow_dispatch` **only** | Maestro on an Android emulator. Disabled on PRs until its secrets exist and it's run green a few times manually. |
+| `eas-update.yml` | called by `ci.yml` after `CI passed` and the Android app job on `main`, or by hand | OTA update publish. See `docs/releases.md`. |
+| `after-deploy.yml` | a Vercel production deploy | Checks production's schema and the live site. |
 
 ---
 

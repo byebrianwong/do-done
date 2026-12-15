@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { TaskItem } from "@/components/task-item";
+import { TaskItem } from "@/components/task-item-client";
 import { OpenTaskOnArrival } from "@/components/open-task-on-arrival";
 import { TaskRowBehaviorProvider } from "@/lib/task-row-behavior";
 import { read, readRow } from "@/lib/read-result";

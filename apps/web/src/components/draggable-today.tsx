@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   DndContext,
   useSensor,
@@ -35,6 +34,7 @@ import {
 } from "./section-header";
 import { SortableTaskRow } from "./sortable-task-row";
 import { TaskDragOverlay } from "./task-drag-overlay";
+import { useRowMotion } from "@/lib/row-motion-context";
 
 /** Number of auto picks the Focus section fills to before user pins. */
 const FOCUS_MAX = 3;
@@ -71,8 +71,7 @@ export function DraggableToday({
   collapsed?: string[];
   onToggleCollapse?: (key: string) => void;
 }) {
-  const router = useRouter();
-  const [, startTransition] = useTransition();
+  const { refresh } = useRowMotion();
 
   // Optimistic copy; the three sections are re-derived from it each render so a
   // drag's focus_override / order change shows immediately without a refetch.
@@ -252,7 +251,7 @@ export function DraggableToday({
       restore();
       return;
     }
-    startTransition(() => router.refresh());
+    refresh();
   }
 
   const isDragActive = draggingId !== null;

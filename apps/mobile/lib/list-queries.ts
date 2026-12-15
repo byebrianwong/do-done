@@ -23,7 +23,7 @@ import {
 } from './supabase';
 import { queryClient } from './query-client';
 import { scheduleListShortcutSync } from './list-shortcuts';
-import { invalidateTasks, listKeys, projectKeys } from './task-queries';
+import { invalidateTasks, listKeys, projectKeys, withOutbox } from './task-queries';
 import {
   PENDING_ITEM_PREFIX,
   dropPendingItem,
@@ -104,13 +104,19 @@ export async function fetchListItems(listId: string): Promise<Task[]> {
     const ids = shoppingLists(lists.data ?? []).map((l) => l.id);
     const { data, error } = await api.listItemsIn(ids);
     if (error) throw error;
-    return withPendingItems(data ?? [], pendingFor(listId));
+    return withPendingItems(
+    await withOutbox(data ?? [], { kind: 'other' }),
+    pendingFor(listId)
+  );
   }
   const { data, error } = await api.listItems(listId);
   if (error) throw error;
   // Rows still being created stay on screen through a refetch. See
   // `addListItem`.
-  return withPendingItems(data ?? [], pendingFor(listId));
+  return withPendingItems(
+    await withOutbox(data ?? [], { kind: 'other' }),
+    pendingFor(listId)
+  );
 }
 
 /** A single list, for the screen's title bar. */

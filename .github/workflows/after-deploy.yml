@@ -1,0 +1,88 @@
+name: After a deploy
+
+# Checks production each time Vercel finishes deploying it: that the database has
+# what the deployed code needs, and that the live site answers. Both only read.
+# docs/releases.md says what to do about a failure.
+#
+# GitHub has no filter for deployments, so every preview deploy starts a run in
+# which all three jobs are skipped.
+
+on:
+  deployment_status:
+  # A pull request that changes these checks runs them against production as it
+  # is. A migration does not start them: production lacks it until it is applied.
+  pull_request:
+    paths:
+      - ".github/workflows/after-deploy.yml"
+      - ".github/actions/production-schema/**"
+      - "tools/release/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  schema:
+    name: Production schema
+    # Forks and Dependabot do not get the secrets.
+    if: >-
+      github.event_name == 'deployment_status'
+      && github.event.deployment.environment == 'Production'
+      && github.event.deployment_status.state == 'success'
+      || github.event_name == 'workflow_dispatch'
+      || github.event_name == 'pull_request'
+      && !github.event.pull_request.head.repo.fork
+      && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # On a deployment this is the commit that was deployed.
+      - uses: actions/checkout@v4
+      - name: Compare production with the migrations
+        uses: ./.github/actions/production-schema
+        with:
+          url: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+          anon-key: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+
+  site:
+    name: Live site
+    if: >-
+      github.event_name != 'deployment_status'
+      || github.event.deployment.environment == 'Production'
+      && github.event.deployment_status.state == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Ask for the pages
+        run: node tools/release/site.mjs
+
+  report:
+    name: Report a failure
+    needs: [schema, site]
+    # `!cancelled()` because both jobs above are skipped when the deploy failed.
+    if: >-
+      !cancelled()
+      && github.event_name == 'deployment_status'
+      && github.event.deployment.environment == 'Production'
+      && (contains(needs.*.result, 'failure')
+      || contains(fromJSON('["failure", "error"]'), github.event.deployment_status.state))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Open or update the issue
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          DEPLOY_FAILED: ${{ github.event.deployment_status.state != 'success' && 'Vercel could not deploy this commit to production.' || '' }}
+        run: node tools/release/report.mjs "$DEPLOY_FAILED"

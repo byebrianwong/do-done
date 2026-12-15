@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { getClientTasksApi } from "@/lib/supabase/tasks-client";
+import { useRowMotion } from "@/lib/row-motion-context";
 
 interface Slot {
   start: string;
@@ -16,12 +16,11 @@ export function ScheduleButton({
   taskId: string;
   durationMinutes: number;
 }) {
-  const router = useRouter();
+  const { refresh } = useRowMotion();
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [slots, setSlots] = useState<Slot[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [, startTransition] = useTransition();
 
   async function loadSlots() {
     setLoading(true);
@@ -62,7 +61,7 @@ export function ScheduleButton({
       duration_minutes: durationMinutes,
     });
     setOpen(false);
-    startTransition(() => router.refresh());
+    refresh();
   }
 
   function handleToggle() {

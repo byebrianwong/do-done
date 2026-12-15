@@ -62,7 +62,6 @@ const PREVIEW_MAX_HEIGHT = 220;
  * for every one of them.
  */
 function needsSignedUrl(attachment: TaskAttachment): boolean {
-  const styles = useStyles();
   const kind = attachmentKind(attachment.mime_type, attachment.file_name);
   return kind === "image" || kind === "audio";
 }

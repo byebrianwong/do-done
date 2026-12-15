@@ -7,11 +7,9 @@ import {
   useMemo,
   useRef,
   useState,
-  useTransition,
 } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   OVERDUE_COLOR,
   PRIORITY_CONFIG,
@@ -736,7 +734,6 @@ export function TaskItem({
   parentTask,
   hideParentRef,
 }: TaskItemProps) {
-  const router = useRouter();
   const [completed, setCompleted] = useState(task.status === "done");
   // Follow the status the row is handed. A tick here sets this flag at once,
   // but a task can also be completed somewhere else, such as the editor modal,
@@ -872,7 +869,6 @@ export function TaskItem({
   const [scheduledTime, setScheduledTime] = useState(task.scheduled_time);
   useEffect(() => setScheduledDate(task.scheduled_date), [task.scheduled_date]);
   useEffect(() => setScheduledTime(task.scheduled_time), [task.scheduled_time]);
-  const [, startTransition] = useTransition();
   const toast = useUndoToast();
   // "Find a time" suggests a calendar slot — only useful when the task has no
   // schedule at all. Once any date/deadline exists, the date chip itself is the
@@ -1012,7 +1008,7 @@ export function TaskItem({
     // for both — before the write it re-reads the old status, and before the
     // collapse it yanks the row out from under its own animation.
     const refreshWhenSettled = () => {
-      if (collapsed && written) startTransition(() => router.refresh());
+      if (collapsed && written) motion.refresh();
     };
     if (leaving) {
       exit.start(() => {
