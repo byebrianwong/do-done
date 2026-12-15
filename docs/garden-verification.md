@@ -26,9 +26,13 @@ is the order to check it in once a build with expo-gl is installed.
    the simulator it did not visibly turn; check this first. The simulator needs
    four to five seconds a frame and the app queues about 40 a second, so the
    picture falls further and further behind. The drag itself arrives correctly.
-5. Finish a task, then go back to Today. Within a couple of seconds the day
+5. Pinch on one flower near the edge. It should grow and stay between your
+   fingers. Move both fingers: the garden follows. Lift one finger first: the
+   garden must not jump. Pinch back out: it ends on the whole garden, centred.
+   The caption panel must not slide away during any of this.
+6. Finish a task, then go back to Today. Within a couple of seconds the day
    count includes today if it didn't before.
-6. Turn on Reduce Motion. The garden still draws, and stays still.
+7. Turn on Reduce Motion. The garden still draws, and stays still.
 
 ## Zen mode (iOS and Android)
 
