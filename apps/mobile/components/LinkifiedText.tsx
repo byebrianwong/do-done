@@ -51,7 +51,9 @@ export function LinkifiedText({
       numberOfLines={numberOfLines}
       onTextLayout={onTextLayout}
     >
-      {segments.map((seg, i) =>
+      {/* Almost every title has no link, and each nested Text is another node
+          to lay out. */}
+      {segments.length === 1 && segments[0].type === 'text' ? text : segments.map((seg, i) =>
         seg.type === 'text' ? (
           <Text key={i}>{seg.value}</Text>
         ) : (

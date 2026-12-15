@@ -1,50 +1,66 @@
 /**
- * Which panel a `ReanimatedSwipeable` just opened.
+ * The rules of the row swipe, for `components/SwipeRow.tsx`.
  *
- * **`ReanimatedSwipeable` reports the direction of the gesture, not the side
- * whose panel opened** — the opposite of the older `Swipeable` it replaces,
- * and the opposite of what the prop name reads as. From the library's own
- * `dispatchImmediateEvents` (v2.31):
- *
- * ```ts
- * runOnJS(onSwipeableWillOpen)(
- *   toValue > 0 ? SwipeDirection.RIGHT : SwipeDirection.LEFT
- * );
- * ```
- *
- * `toValue > 0` is the row translated to the *right*, which is the row's
- * **left** actions showing. So `'right'` means the left panel opened, and
- * `'left'` means the right panel did.
- *
- * Reading it the other way round is silent and total: every swipe fires the
- * wrong action and the intended one never fires at all. Hence a named function
- * with a test rather than a string comparison inline.
+ * Pure worklets, so the gesture can run them on the UI thread and the node
+ * suite can test them.
  */
-export type SwipeOpenDirection = 'left' | 'right';
+
+/** How the finger's travel maps to the row's. Two to one, so a swipe has weight. */
+export const SWIPE_FRICTION = 2;
+/** How far the row has to travel to the right before letting go completes it. */
+export const COMPLETE_THRESHOLD = 72;
+/** And to the left before letting go leaves the buttons open. */
+export const ACTIONS_THRESHOLD = 40;
+/** How much of the release velocity counts as travel, so a short flick works. */
+const FLICK = 0.05;
 
 /**
- * `'complete'` — the row's leading (left) panel, revealed by swiping right.
- * `'actions'` — the row's trailing (right) panel, revealed by swiping left.
+ * Where the row sits for a finger that has moved `translationX` since it
+ * started from `start`. It stops at each panel's edge: past it there is only
+ * the list's background.
  */
-export type SwipePanel = 'complete' | 'actions';
-
-export function panelForSwipe(direction: SwipeOpenDirection): SwipePanel {
-  return direction === 'right' ? 'complete' : 'actions';
+export function dragPosition(
+  start: number,
+  translationX: number,
+  leftWidth: number,
+  rightWidth: number
+): number {
+  'worklet';
+  const x = start + translationX / SWIPE_FRICTION;
+  return Math.max(-rightWidth, Math.min(leftWidth, x));
 }
 
 /**
- * The spring the row travels home on, handed to `ReanimatedSwipeable`'s
- * `animationOptions`.
+ * What letting go does.
  *
- * **The library's default is not a spring you can see.** It ships
- * `{ mass: 2, damping: 1000, stiffness: 700, overshootClamping: true }`, and
- * Reanimated has no overdamped solution — anything with a damping ratio at or
- * above 1 is integrated as *critically* damped, at `ω₀ = √(k/m)` ≈ 18.7 rad/s.
- * So a row released 96px out is back inside a couple of frames with no
- * deceleration to read, which is what makes the complete gesture feel like the
- * row is teleported home rather than let go of.
+ * - `complete`: swiped **right** far enough. The row goes home and fires.
+ * - `open`: swiped **left** far enough, so Today / Tomorrow / Delete stay open
+ *   and wait to be tapped.
+ * - `close`: neither, or a row that was open and has been pushed back.
  *
- * This one is deliberately **under**damped (ζ ≈ 0.81): the row leaves the
+ * Getting the two directions the wrong way round has no symptom a type-checker
+ * can see: the row does the wrong thing on one gesture and nothing on the
+ * other. It shipped that way once.
+ */
+export type SwipeRelease = 'complete' | 'open' | 'close';
+
+export function swipeRelease(
+  wasOpen: boolean,
+  translationX: number,
+  velocityX: number
+): SwipeRelease {
+  'worklet';
+  const travel = (translationX + FLICK * velocityX) / SWIPE_FRICTION;
+  if (wasOpen) return travel < ACTIONS_THRESHOLD ? 'open' : 'close';
+  if (travel > COMPLETE_THRESHOLD) return 'complete';
+  if (travel < -ACTIONS_THRESHOLD) return 'open';
+  return 'close';
+}
+
+/**
+ * The spring the row travels home on.
+ *
+ * Deliberately **under**damped (ζ ≈ 0.81): the row leaves the
  * finger, decelerates into its resting place, and settles. The overshoot that
  * buys is ~1.4% — a pixel and a bit at the widths this row swipes to — which is
  * the point. Past the row's own edge there is nothing but the list's
@@ -62,8 +78,8 @@ export const SWIPE_RETURN_SPRING = {
   damping: 26,
   overshootClamping: false,
   // Trim the invisible tail. The defaults (0.01px, 2px/s) keep the animation
-  // nominally running long after the row has stopped moving, which delays the
-  // library's own `onSwipeableClose`.
+  // nominally running long after the row has stopped moving, and the buttons
+  // behind it stay mounted until it ends.
   restDisplacementThreshold: 0.25,
   restSpeedThreshold: 4,
 };

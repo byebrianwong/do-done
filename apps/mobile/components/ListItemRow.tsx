@@ -1,9 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-import ReanimatedSwipeable, {
-  type SwipeableMethods,
-} from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { BaseButton } from 'react-native-gesture-handler';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -23,12 +20,14 @@ import {
   useOptimisticCompleted,
   useRowExit,
 } from '@/lib/use-row-exit';
-import { SWIPE_RETURN_MS, SWIPE_RETURN_SPRING, panelForSwipe } from '@/lib/swipe-actions';
+import { SWIPE_RETURN_MS } from '@/lib/swipe-actions';
 import { ROW_DRAG_HOLD_MS } from '@/lib/row-gesture';
 import { claimArrival } from '@/lib/row-arrival';
 import { makeStyles, useColors, useLift } from '@/lib/use-theme';
 import { ProjectIcon } from '@/components/ProjectIcon';
+import { CompletionHalo, RingCheck } from '@/components/CompletionMarks';
 import { StruckText } from '@/components/StruckText';
+import { SwipeRow, type SwipeRowMethods } from '@/components/SwipeRow';
 import { useUndoToast } from '@/components/UndoToast';
 
 /**
@@ -112,9 +111,9 @@ export function ListItemRow({
   // it, and the new row opens up instead of appearing at full height. Asked
   // once: a row scrolled back into view was not marked.
   const [arrive] = useState(() => claimArrival(item.id));
-  const exit = useRowExit(completed, { arrive });
+  const exit = useRowExit({ arrive });
   const toast = useUndoToast();
-  const swipeRef = useRef<SwipeableMethods | null>(null);
+  const swipeRef = useRef<SwipeRowMethods | null>(null);
   // A completion the swipe has asked for and the row's journey home hasn't
   // finished paying for yet — see `completeAfterReturn` on the task row.
   const returnTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -170,7 +169,6 @@ export function ListItemRow({
     // rings out, and the strike-through starts drawing — all before anything
     // touches the network or the cache.
     setCompleted(nextCompleted);
-    exit.setChecked(nextCompleted);
     // Only on the way in. Un-ticking is a correction, not an achievement.
     //
     // The halo rings, and nothing else does: `sparkReason` returns null for a
@@ -201,7 +199,6 @@ export function ListItemRow({
       .catch(() => {
         // Write failed and the row is staying — put it back where it was.
         setCompleted(!nextCompleted);
-        exit.setChecked(!nextCompleted);
         exit.cancel();
       })
       // The pantry is written inside `TasksApi.update`, so the drawer has to
@@ -219,7 +216,6 @@ export function ListItemRow({
     try {
       await toggleComplete(item.id, false, { restoreStatus: item.status });
       setCompleted(false);
-      exit.setChecked(false);
       exit.cancel();
       onToggled(item);
     } catch {
@@ -321,28 +317,13 @@ export function ListItemRow({
       {/* Measured from in here, not from the shell: an arriving shell is
           clamped to zero when it first lays out. See `RowExit.onLayout`. */}
       <View onLayout={exit.onLayout} collapsable={false}>
-      <ReanimatedSwipeable
+      <SwipeRow
         ref={swipeRef}
-        friction={2}
-        leftThreshold={72}
-        rightThreshold={40}
-        overshootLeft={false}
-        overshootRight={false}
-        // A spring you can see, rather than the library's default — which
-        // Reanimated integrates as critically damped, so it has no deceleration
-        // to read at all. See `lib/swipe-actions.ts`.
-        animationOptions={SWIPE_RETURN_SPRING}
-        renderLeftActions={renderLeftActions}
-        renderRightActions={renderRightActions}
-        onSwipeableWillOpen={(direction) => {
-          // `direction` is the direction of the *gesture*, not the panel that
-          // opened. `panelForSwipe` is the one place that mapping is written
-          // down — reading it backwards fails silently and completely.
-          if (panelForSwipe(direction) === 'complete') {
-            swipeRef.current?.close();
-            completeAfterReturn();
-          }
-        }}
+        leftWidth={COMPLETE_PANEL_WIDTH}
+        rightWidth={DELETE_WIDTH}
+        renderLeft={renderLeftActions}
+        renderRight={renderRightActions}
+        onComplete={completeAfterReturn}
       >
         <Pressable
           onPress={() => onOpen(item)}
@@ -381,10 +362,12 @@ export function ListItemRow({
             {/* A hairline copy of the ring, expanding out of it and dissolving.
                 Behind the ring and outside its bounds, so it reads as something
                 the tick sent outwards rather than a border that grew. */}
-            <Animated.View
-              style={[styles.halo, { borderColor: ringColor }, exit.haloStyle]}
-              pointerEvents="none"
-            />
+            {exit.haloing ? (
+              <CompletionHalo
+                key={exit.haloing}
+                style={[styles.halo, { borderColor: ringColor }]}
+              />
+            ) : null}
             <Animated.View
               style={[
                 styles.ring,
@@ -398,18 +381,11 @@ export function ListItemRow({
               ]}
             >
               {/* The aisle's icon holds the ring until the item is bought, when
-                  the check takes the space. The check is always mounted and
-                  scaled to nothing while the item is open, so ticking it off
-                  animates a transform rather than a mount — a view that appears
-                  has no "before" to spring from. */}
+                  the check takes the space. */}
               {ring.icon && !completed ? (
                 <ProjectIcon icon={ring.icon} size={12} color={ringColor} />
               ) : null}
-              <Animated.Text
-                style={[styles.check, styles.ringCheck, exit.checkStyle]}
-              >
-                ✓
-              </Animated.Text>
+              <RingCheck checked={completed} style={[styles.check, styles.ringCheck]} />
             </Animated.View>
           </Pressable>
           {/*
@@ -446,13 +422,17 @@ export function ListItemRow({
             ) : null}
           </View>
         </Pressable>
-      </ReanimatedSwipeable>
+      </SwipeRow>
       </View>
     </Animated.View>
   );
 }
 
 export default React.memo(ListItemRow);
+
+/** The swipe panels' widths. `SwipeRow` needs them before the panels exist. */
+const COMPLETE_PANEL_WIDTH = 96;
+const DELETE_WIDTH = 88;
 
 const useStyles = makeStyles((c) => ({
   // Crops the row as the collapse clamps its height; without it the content
@@ -482,8 +462,8 @@ const useStyles = makeStyles((c) => ({
     paddingHorizontal: 16,
   },
   swipeActionText: { color: c.onAccent, fontSize: 12, fontWeight: '700' },
-  swipeCompleteAction: { width: 96, backgroundColor: c.successFill },
-  swipeDeleteAction: { width: 88, backgroundColor: c.dangerFill },
+  swipeCompleteAction: { width: COMPLETE_PANEL_WIDTH, backgroundColor: c.successFill },
+  swipeDeleteAction: { width: DELETE_WIDTH, backgroundColor: c.dangerFill },
   // Spacing lives out here so the ring's squash can't nudge the title.
   ringSlot: { alignItems: 'center', justifyContent: 'center' },
   ring: {

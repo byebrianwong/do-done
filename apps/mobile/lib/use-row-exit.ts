@@ -2,11 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   type LayoutChangeEvent,
-  type TextStyle,
   type ViewStyle,
 } from 'react-native';
 import {
-  type SharedValue,
   useAnimatedStyle,
   useSharedValue,
   withDelay,
@@ -23,7 +21,6 @@ import {
   SPARK_MS,
   TASK_COMPLETE_ANTICIPATE_MS,
   TASK_COMPLETE_ANTICIPATE_SCALE,
-  TASK_COMPLETE_CHECK_MS,
   TASK_COMPLETE_COLLAPSE_MS,
   TASK_COMPLETE_HALO_MS,
   TASK_COMPLETE_HOLD_MS,
@@ -165,10 +162,6 @@ export interface RowExit {
    * new section at zero height, the row-key trap in CLAUDE.md.
    */
   reset: () => void;
-  /** Scale for the check mark; 0 when open, springs to 1 when completed. */
-  checkStyle: AnimatedStyle<TextStyle>;
-  /** Drive the check from the row's (optimistic) completed state. */
-  setChecked: (checked: boolean) => void;
   /**
    * Scale for the ring itself: it squashes and springs back as the task is
    * ticked off, so the control answers the finger instead of only reporting
@@ -180,8 +173,11 @@ export interface RowExit {
    * complete has no press to anticipate from at all.
    */
   ringStyle: AnimatedStyle<ViewStyle>;
-  /** A hairline ring expanding out of the checkbox. Spread onto the halo view. */
-  haloStyle: AnimatedStyle<ViewStyle>;
+  /**
+   * Counts the completions whose halo is still in the air, or 0. Mount a
+   * `CompletionHalo` keyed on it while it is not 0.
+   */
+  haloing: number;
   /**
    * Squash-and-spring the ring, and ring the halo once.
    *
@@ -197,8 +193,6 @@ export interface RowExit {
    * earned it. See `sparkReason` in `@do-done/shared`.
    */
   sparking: boolean;
-  /** 0 → 1 across the burst. The particles derive their own arcs from it. */
-  sparkProgress: SharedValue<number>;
   /** Throw the burst. */
   spark: () => void;
 }
@@ -212,7 +206,6 @@ export interface RowExitOptions {
 }
 
 export function useRowExit(
-  initiallyChecked: boolean,
   options: RowExitOptions = {}
 ): RowExit {
   // Decided once. A row is arriving on the frame it mounts and never again.
@@ -233,22 +226,23 @@ export function useRowExit(
   // — the animation is the same, only its vector differs.
   const slidePx = useSharedValue(arriving ? 0 : TASK_COMPLETE_SLIDE_PX);
   const slideScale = useSharedValue(arriving ? 1 : TASK_COMPLETE_SLIDE_SCALE);
-  const checkScale = useSharedValue(initiallyChecked ? 1 : 0);
   // An arriving row's ring starts small and pops up as the row opens. The
   // height does not overshoot (it would push the rows below down and back);
   // the ring moves nothing else, so it is the part that bounces.
   const ringScale = useSharedValue(arriving ? ARRIVE_RING_FROM_SCALE : 1);
-  const halo = useSharedValue(0);
-  const sparkProgress = useSharedValue(0);
   // An arriving row starts cropped: its shell is clamped shut until it opens.
   const [collapsing, setCollapsing] = useState(arriving);
   const [deleting, setDeleting] = useState(false);
   const [sparking, setSparking] = useState(false);
   const sparkTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [haloing, setHaloing] = useState(0);
+  const haloCount = useRef(0);
+  const haloTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(
     () => () => {
       if (sparkTimer.current) clearTimeout(sparkTimer.current);
+      if (haloTimer.current) clearTimeout(haloTimer.current);
       if (arriveTimer.current) clearTimeout(arriveTimer.current);
     },
     []
@@ -282,19 +276,8 @@ export function useRowExit(
     ],
   }));
 
-  const checkStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: checkScale.value }],
-    opacity: checkScale.value,
-  }));
-
   const ringStyle = useAnimatedStyle(() => ({
     transform: [{ scale: ringScale.value }],
-  }));
-
-  // 0 → 1 drives both, so the halo can't get out of step with itself.
-  const haloStyle = useAnimatedStyle(() => ({
-    opacity: halo.value === 0 ? 0 : 0.6 * (1 - halo.value),
-    transform: [{ scale: 1 + halo.value * 1.5 }],
   }));
 
   const onLayout = useCallback(
@@ -356,19 +339,6 @@ export function useRowExit(
       setCollapsing(false);
     }, ROW_ARRIVE_MS);
   }, [progress]);
-
-  const setChecked = useCallback(
-    (checked: boolean) => {
-      if (prefersReducedMotion()) {
-        checkScale.value = checked ? 1 : 0;
-        return;
-      }
-      checkScale.value = checked
-        ? withSpring(1, { damping: 9, stiffness: 260 })
-        : withTiming(0, { duration: TASK_COMPLETE_CHECK_MS });
-    },
-    [checkScale]
-  );
 
   const start = useCallback(() => {
     if (prefersReducedMotion()) return;
@@ -438,12 +408,12 @@ export function useRowExit(
     dim.value = withTiming(0, { duration: 150 });
     fade.value = withTiming(0, { duration: 150 });
     // A write that failed gets no celebration.
-    halo.value = 0;
+    if (haloTimer.current) clearTimeout(haloTimer.current);
+    setHaloing(0);
     ringScale.value = withTiming(1, { duration: TASK_COMPLETE_ANTICIPATE_MS });
     if (sparkTimer.current) clearTimeout(sparkTimer.current);
-    sparkProgress.value = 0;
     setSparking(false);
-  }, [progress, dim, fade, halo, ringScale, sparkProgress]);
+  }, [progress, dim, fade, ringScale]);
 
   const reset = useCallback(() => {
     setCollapsing(false);
@@ -456,18 +426,11 @@ export function useRowExit(
   const spark = useCallback(() => {
     if (prefersReducedMotion()) return;
     if (sparkTimer.current) clearTimeout(sparkTimer.current);
-    // Reset without animating, or a second burst sweeps the particles backwards
-    // from wherever the last one had got to.
-    sparkProgress.value = 0;
     setSparking(true);
-    sparkProgress.value = withTiming(1, {
-      duration: SPARK_MS,
-      easing: Easing.bezier(0.18, 0.7, 0.35, 1),
-    });
     // Unmounted once it has run: ten views per row is cheap for half a second
     // and pure waste for the rest of the row's life.
     sparkTimer.current = setTimeout(() => setSparking(false), SPARK_MS);
-  }, [sparkProgress]);
+  }, []);
 
   const punch = useCallback(() => {
     if (prefersReducedMotion()) return;
@@ -479,14 +442,13 @@ export function useRowExit(
       // as one object rather than two things that happened at once.
       withSpring(1, { damping: 9, stiffness: 260 })
     );
-    // Reset without animating first, or a second completion in quick succession
-    // would sweep the halo backwards from wherever it had got to.
-    halo.value = 0;
-    halo.value = withTiming(1, {
-      duration: TASK_COMPLETE_HALO_MS,
-      easing: Easing.out(Easing.cubic),
-    });
-  }, [ringScale, halo]);
+    // A new key per completion, so a second one in quick succession starts its
+    // own halo instead of picking up where the last had got to.
+    haloCount.current += 1;
+    setHaloing(haloCount.current);
+    if (haloTimer.current) clearTimeout(haloTimer.current);
+    haloTimer.current = setTimeout(() => setHaloing(0), TASK_COMPLETE_HALO_MS);
+  }, [ringScale]);
 
   return {
     style,
@@ -500,13 +462,10 @@ export function useRowExit(
     startMove,
     cancel,
     reset,
-    checkStyle,
-    setChecked,
     ringStyle,
-    haloStyle,
+    haloing,
     punch,
     sparking,
-    sparkProgress,
     spark,
   };
 }
