@@ -2379,7 +2379,7 @@ Reanimated patch below already in place, so they leave out what the patch saves.
 
 ### Reanimated is patched to compare transforms by value
 
-**`patches/react-native-reanimated@4.1.7.patch` makes `shallowEqual` in
+**`apps/mobile/patches/react-native-reanimated-4.1.7.patch` makes `shallowEqual` in
 `src/hook/utils.ts` compare `transform` and `shadowOffset` by their contents.**
 
 A style worklet returns a new `transform` array every time it runs, the first run after
@@ -2394,10 +2394,15 @@ that hook was over a quarter of the JS thread's busy time while scrolling.
   `ViewDescriptorsSet.add`.
 - **It is written as loops, two levels deep.** A worklet cannot call itself: a recursive
   version crashed the app at launch.
-- **pnpm applies it** (`patchedDependencies` in `pnpm-workspace.yaml`). Metro reads
-  Reanimated from `src/` (its `react-native` field), which is the file patched. An upgrade
-  of Reanimated makes pnpm refuse the stale patch; check whether upstream has fixed the
-  comparison before porting it.
+- **`apps/mobile/scripts/patch-reanimated.mjs` applies it** as that package's
+  `postinstall`. Metro reads Reanimated from `src/` (its `react-native` field), which is
+  the file patched. An upgrade of Reanimated fails the install; check whether upstream has
+  fixed the comparison before porting the patch.
+- **Do not move it to pnpm's `patchedDependencies`**, for any package with native code.
+  pnpm then names the package's folder `..._patch_hash=<hash>`, and the Android build
+  stops on the `=` with "no such option". Only a Gradle build shows it: iOS, the
+  typecheck and the Metro bundles all passed. `plugins/patch-reanimated.test.ts` checks
+  the folder name and that the patch is applied.
 - **JS only, so it ships over OTA.**
 - **Measured on its own, less precisely.** Four flings on All went from 3.4s to 1.7s of
   JS-thread CPU time. That was one run each way on a busy Mac, not an instruction count.
