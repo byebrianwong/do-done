@@ -2374,38 +2374,31 @@ So:
 - **Only a subtask subscribes to its parent's query** (`ParentCrumb` in `TaskItem.tsx`).
 
 These changes took the same scroll from 36.7 to 22.2 billion instructions, and the JS
-thread from about 1.8s blocked to about 0.6s. Both figures were measured with the
-Reanimated patch below already in place, so they leave out what the patch saves.
+thread from about 1.8s blocked to about 0.6s. Both figures, and the table, were
+measured with the Reanimated patch described below, which was later removed.
 
-### Reanimated is patched to compare transforms by value
+### Do not make Reanimated skip unchanged transforms
 
-**`apps/mobile/patches/react-native-reanimated-4.1.7.patch` makes `shallowEqual` in
-`src/hook/utils.ts` compare `transform` and `shadowOffset` by their contents.**
+Reanimated compares `transform` by reference. A style worklet returns a new array every
+time it runs, so every animated view counts as changed when it mounts, and is re-applied
+on every React Native commit after that. It looks like waste, and a patch to compare by
+value did make scrolling cheaper. **It also left the quick-add card stuck behind the
+keyboard on Android, so it was removed.**
 
-A style worklet returns a new `transform` array every time it runs, the first run after
-mount included. Reanimated compared it by reference, saw a change where nothing had moved,
-and sent the view to its updates registry. A view stays in that registry until it
-unmounts, and Reanimated's commit hook re-applies every registered view on every React
-Native commit, scroll state updates included. With about seven such views per task row,
-that hook was over a quarter of the JS thread's busy time while scrolling.
+Reanimated can lose an update that lands while React Native is committing. When the
+keyboard finishes opening, the style runs once more with the same numbers and is sent
+again, and that repeat is what puts the lost one right. Comparing by value dropped the
+repeat. On the emulator the card was stuck in 3 of 56 openings with the patch, and in
+none of 120 without it. Any transform driven by a shared value can lose its last update
+the same way.
 
-- **It only skips writes of values the view already has.** A view whose style is attached
-  after its first render is still forced through, by Reanimated's own `updater(true)` in
-  `ViewDescriptorsSet.add`.
-- **It is written as loops, two levels deep.** A worklet cannot call itself: a recursive
-  version crashed the app at launch.
-- **`apps/mobile/scripts/patch-reanimated.mjs` applies it** as that package's
-  `postinstall`. Metro reads Reanimated from `src/` (its `react-native` field), which is
-  the file patched. An upgrade of Reanimated fails the install; check whether upstream has
-  fixed the comparison before porting the patch.
-- **Do not move it to pnpm's `patchedDependencies`**, for any package with native code.
-  pnpm then names the package's folder `..._patch_hash=<hash>`, and the Android build
-  stops on the `=` with "no such option". Only a Gradle build shows it: iOS, the
-  typecheck and the Metro bundles all passed. `plugins/patch-reanimated.test.ts` checks
-  the folder name and that the patch is applied.
-- **JS only, so it ships over OTA.**
-- **Measured on its own, less precisely.** Four flings on All went from 3.4s to 1.7s of
-  JS-thread CPU time. That was one run each way on a busy Mac, not an instruction count.
+The safe way to cut that cost is fewer animated views per row, which is what the section
+above does.
+
+If some other package with native code ever needs patching, do not use pnpm's
+`patchedDependencies`. It names the package's folder `..._patch_hash=<hash>`, and the
+Android build stops on the `=` with "no such option". iOS, the typecheck and the Metro
+bundles all pass, so only a Gradle build shows it.
 
 ## The tab bar minimizes as you scroll (mobile)
 
