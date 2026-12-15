@@ -8,9 +8,6 @@ import {
 } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { BaseButton } from 'react-native-gesture-handler';
-import ReanimatedSwipeable, {
-  type SwipeableMethods,
-} from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { Ionicons } from '@expo/vector-icons';
 import {
   OVERDUE_COLOR,
@@ -38,8 +35,6 @@ import {
 } from '@/lib/row-gesture';
 import {
   SWIPE_RETURN_MS,
-  SWIPE_RETURN_SPRING,
-  panelForSwipe,
 } from '@/lib/swipe-actions';
 import {
   deleteTask,
@@ -58,8 +53,10 @@ import {
   useRowExit,
   useOptimisticCompleted,
 } from '@/lib/use-row-exit';
+import { CompletionHalo, RingCheck } from './CompletionMarks';
 import { CompletionSpark } from './CompletionSpark';
 import { StruckText } from './StruckText';
+import { SwipeRow, type SwipeRowMethods } from './SwipeRow';
 import { useUndoToast } from './UndoToast';
 import { ProjectIcon } from '@/components/ProjectIcon';
 import { makeStyles, useColors, useLift } from '@/lib/use-theme';
@@ -93,6 +90,14 @@ const GUTTER_STYLE = {
   p3: { color: PRIORITY_CONFIG.p3.color, size: 6, dot: false },
 } as const;
 
+/**
+ * The swipe panels' widths. `SwipeRow` needs them before the panels exist, so
+ * the panels are sized from the same numbers.
+ */
+const COMPLETE_PANEL_WIDTH = 96;
+const TODAY_WIDTH = 80;
+const TOMORROW_WIDTH = 92;
+const DELETE_WIDTH = 80;
 
 interface TaskItemProps {
   task: Task;
@@ -222,7 +227,7 @@ function TaskItem({
   // Asked once, as the row mounts. A row drawn again after being scrolled
   // away was not marked, so it does not open up again.
   const [arrive] = useState(() => arriving || claimArrival(task.id));
-  const exit = useRowExit(task.status === 'done', { arrive });
+  const exit = useRowExit({ arrive });
   const wasDeparting = useRef(false);
   useEffect(() => {
     if (departing) exit.depart();
@@ -231,7 +236,7 @@ function TaskItem({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [departing]);
   const toast = useUndoToast();
-  const swipeRef = useRef<SwipeableMethods | null>(null);
+  const swipeRef = useRef<SwipeRowMethods | null>(null);
   // A completion the swipe has asked for and the row's journey home hasn't
   // finished paying for yet — see `completeAfterReturn`.
   const returnTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -308,12 +313,6 @@ function TaskItem({
   // replaced, so Home is still the green the user picked.
   const ringColor = project?.color ? lift(project.color) : c.noProjectRing;
 
-  // Subtask reference: resolve the parent so the row reads "↳ parent" and is
-  // recognisable as a subtask wherever it appears in a list.
-  const isSubtask = !!task.parent_task_id;
-  const { data: parentTask } = useParentTask(task.parent_task_id);
-  const parentTitle = parentTask?.title ?? null;
-
   // All mutations flow through the shared query cache (lib/task-queries): each
   // fires an optimistic patch (the row vanishes from the relevant list
   // instantly), rolls back on error, and reconciles on settle. No local
@@ -330,7 +329,7 @@ function TaskItem({
    * the row catching up with something that had already happened rather than
    * the gesture completing.
    *
-   * A timer rather than the library's `onSwipeableClose`: that fires when the
+   * A timer rather than the spring's own finish callback: that fires when the
    * spring is *numerically* at rest, which is later than the frame the row
    * visibly lands on, and never at all if anything interrupts it — a swipe that
    * silently failed to complete the task is much worse than one that completes
@@ -366,7 +365,6 @@ function TaskItem({
     // rings out, and the strike-through starts drawing — all before anything
     // touches the network or the cache.
     setCompleted(nextCompleted);
-    exit.setChecked(nextCompleted);
     // Only on the way in. Reopening is a correction, not an achievement.
     if (nextCompleted) {
       exit.punch();
@@ -446,7 +444,6 @@ function TaskItem({
       .catch(() => {
         // Write failed and the row is staying — put it back where it was.
         setCompleted(!nextCompleted);
-        exit.setChecked(!nextCompleted);
         exit.cancel();
       });
   }
@@ -464,7 +461,6 @@ function TaskItem({
     try {
       await toggleComplete(task.id, false, { restoreStatus: task.status });
       setCompleted(false);
-      exit.setChecked(false);
       exit.cancel();
     } catch {
       // Say so. A silent failure here reads as a dead button — the user taps
@@ -555,7 +551,7 @@ function TaskItem({
 
   // Swipe-right reveals a single complete/reopen action; a full swipe past the
   // threshold sends the row home and ticks the task off as it lands — see
-  // `onSwipeableWillOpen` below. A plain View, not a button: nothing here is
+  // `completeAfterReturn`. A plain View, not a button: nothing here is
   // tapped — the gesture itself fires it.
   const renderLeftActions = () => (
     <View style={[styles.swipeAction, styles.swipeLeftAction]}>
@@ -631,36 +627,16 @@ function TaskItem({
     {/* Measured from in here, not from the shell: an arriving shell is clamped
         to zero when it first lays out. See `RowExit.onLayout`. */}
     <View onLayout={exit.onLayout} collapsable={false}>
-    <ReanimatedSwipeable
+    <SwipeRow
       ref={swipeRef}
-      friction={2}
-      leftThreshold={72}
-      rightThreshold={40}
-      overshootLeft={false}
-      overshootRight={false}
-      // The row travels on a spring you can see, rather than the library's
-      // default — which Reanimated integrates as critically damped and which
-      // therefore has no deceleration to read at all. See `swipe-actions.ts`.
-      animationOptions={SWIPE_RETURN_SPRING}
       // Swiping a row while multi-selecting is ambiguous — disable it so the
       // whole row is a selection target in selection mode.
       enabled={!selectionActive}
-      renderLeftActions={renderLeftActions}
-      renderRightActions={renderRightActions}
-      onSwipeableWillOpen={(direction) => {
-        // `direction` is the direction of the *gesture*, not the panel that
-        // opened — see lib/swipe-actions. Swiping right reveals the single
-        // Done/Reopen action, which the row plays on its own and then closes;
-        // swiping left opens the Today / Tomorrow / Delete buttons and waits to
-        // be tapped.
-        if (panelForSwipe(direction) === 'complete') {
-          // Turn the row around on the frame the finger leaves it: the open
-          // this event announces has barely started, so the row springs back
-          // from where it was let go rather than from the panel's full width.
-          swipeRef.current?.close();
-          completeAfterReturn();
-        }
-      }}
+      leftWidth={COMPLETE_PANEL_WIDTH}
+      rightWidth={completed ? DELETE_WIDTH : TODAY_WIDTH + TOMORROW_WIDTH + DELETE_WIDTH}
+      renderLeft={renderLeftActions}
+      renderRight={renderRightActions}
+      onComplete={completeAfterReturn}
     >
     <Pressable
       style={({ pressed }) => [
@@ -699,15 +675,12 @@ function TaskItem({
         {/* A hairline copy of the ring, expanding out of it and dissolving.
             Behind the ring and outside its bounds, so it reads as something the
             completion sent outwards rather than a border that grew. */}
-        {!selectionActive ? (
-          <Animated.View
-            style={[styles.halo, { borderColor: ringColor }, exit.haloStyle]}
-            pointerEvents="none"
-          />
+        {exit.haloing && !selectionActive ? (
+          <CompletionHalo key={exit.haloing} style={[styles.halo, { borderColor: ringColor }]} />
         ) : null}
         {/* Mounted only for the frames it is in the air — see `exit.spark`. */}
         {exit.sparking ? (
-          <CompletionSpark progress={exit.sparkProgress} color={ringColor} />
+          <CompletionSpark color={ringColor} />
         ) : null}
         <Animated.View
           style={[
@@ -730,11 +703,8 @@ function TaskItem({
           ]}
         >
           {/* The project's emoji holds the ring until the task is done, when the
-              check takes the space. The check is always mounted and scaled to
-              nothing while the task is open, so ticking it off animates a
-              transform instead of a mount — a view that appears has no "before"
-              to spring from. Selection mode drives it directly; it's a state,
-              not an event worth animating. */}
+              check takes the space. Selection mode draws its own tick: it's a
+              state, not an event worth animating. */}
           {selectionActive ? (
             selected ? <Text style={styles.check}>✓</Text> : null
           ) : (
@@ -742,24 +712,13 @@ function TaskItem({
               {project?.icon && !completed ? (
                 <ProjectIcon icon={project.icon} size={11} color={ringColor} />
               ) : null}
-              <Animated.Text
-                style={[styles.check, styles.ringCheck, exit.checkStyle]}
-              >
-                ✓
-              </Animated.Text>
+              <RingCheck checked={completed} style={[styles.check, styles.ringCheck]} />
             </>
           )}
         </Animated.View>
       </Pressable>
       <View style={styles.content}>
-        {isSubtask ? (
-          <View style={styles.subtaskRef}>
-            <Ionicons name="return-down-forward" size={12} color={c.textFaint} />
-            <Text style={styles.subtaskRefText} numberOfLines={1}>
-              {parentTitle ?? 'Subtask'}
-            </Text>
-          </View>
-        ) : null}
+        {task.parent_task_id ? <ParentCrumb parentId={task.parent_task_id} /> : null}
         <View style={styles.titleRow}>
           {focused && !completed ? (
             <Ionicons name="star" size={13} color={c.star} />
@@ -791,7 +750,7 @@ function TaskItem({
           form a column you can add up by eye. */}
       {estimate ? <Text style={styles.estimate}>{estimate}</Text> : null}
     </Pressable>
-    </ReanimatedSwipeable>
+    </SwipeRow>
     </View>
     </Animated.View>
   );
@@ -800,10 +759,28 @@ function TaskItem({
 export default React.memo(TaskItem);
 
 /**
+ * "↳ parent", so a row is recognisable as a subtask wherever it appears. Its own
+ * component so that only subtasks subscribe to a parent's query.
+ */
+function ParentCrumb({ parentId }: { parentId: string }) {
+  const styles = useStyles();
+  const c = useColors();
+  const { data: parent } = useParentTask(parentId);
+  return (
+    <View style={styles.subtaskRef}>
+      <Ionicons name="return-down-forward" size={12} color={c.textFaint} />
+      <Text style={styles.subtaskRefText} numberOfLines={1}>
+        {parent?.title ?? 'Subtask'}
+      </Text>
+    </View>
+  );
+}
+
+/**
  * One tile in the swipe-left panel — Today, Tomorrow, Delete.
  *
  * **Deliberately not a `Pressable`.** The panel is rendered *inside*
- * `ReanimatedSwipeable`, whose pan gesture wraps the entire row, tiles
+ * `SwipeRow`, whose pan gesture wraps the entire row, tiles
  * included, and activates after ten points of horizontal travel. React
  * Native's press responder is cancelled the moment an ancestor gesture handler
  * activates — the same mechanism that stops a button firing when you scroll a
@@ -881,7 +858,8 @@ const useStyles = makeStyles((c) => ({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
-    paddingHorizontal: 16,
+    // Narrow enough that "Tomorrow" fits its tile on one line.
+    paddingHorizontal: 4,
   },
   swipeActionText: {
     color: c.onAccent,
@@ -889,23 +867,23 @@ const useStyles = makeStyles((c) => ({
     fontWeight: '700',
   },
   swipeLeftAction: {
-    width: 96,
+    width: COMPLETE_PANEL_WIDTH,
     backgroundColor: c.successFill,
   },
   swipeRightActions: {
     flexDirection: 'row',
   },
   swipeTodayAction: {
-    width: 80,
+    width: TODAY_WIDTH,
     backgroundColor: c.accentFill,
   },
   swipeTomorrowAction: {
-    width: 92,
+    width: TOMORROW_WIDTH,
     // amber-500 in both schemes: the tile is a saturated fill, not text.
     backgroundColor: '#f59e0b',
   },
   swipeDeleteAction: {
-    width: 80,
+    width: DELETE_WIDTH,
     backgroundColor: c.dangerFill,
   },
   gutter: {

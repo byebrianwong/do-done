@@ -1,0 +1,59 @@
+diff --git a/src/hook/utils.ts b/src/hook/utils.ts
+index 3754d1a2ae7adedf9932330c64f1f94a09b66bd5..edda46ec0dc3f2f3d0cddbc9c9d1ced230f1a5be 100644
+--- a/src/hook/utils.ts
++++ b/src/hook/utils.ts
+@@ -124,9 +124,53 @@ export function shallowEqual<
+     return false;
+   }
+   for (let i = 0; i < aKeys.length; i++) {
+-    if (a[aKeys[i]] !== b[aKeys[i]]) {
++    const aValue = a[aKeys[i]] as Record<string, unknown>;
++    const bValue = b[aKeys[i]] as Record<string, unknown>;
++    if (aValue === bValue) {
++      continue;
++    }
++    // Patched by DoDone: compare the contents of `transform` and
++    // `shadowOffset`. They are new objects on every run of a style's worklet,
++    // so comparing them by reference reported a change on the first run after
++    // mount, with nothing moved. The view then stayed in the updates registry
++    // until it unmounted, and the commit hook re-applied it on every commit.
++    // Written as loops because a worklet cannot call itself.
++    if (
++      !aValue ||
++      !bValue ||
++      typeof aValue !== 'object' ||
++      typeof bValue !== 'object'
++    ) {
++      return false;
++    }
++    const keys = Object.keys(aValue);
++    if (keys.length !== Object.keys(bValue).length) {
+       return false;
+     }
++    for (const key of keys) {
++      const aItem = aValue[key] as Record<string, unknown>;
++      const bItem = bValue[key] as Record<string, unknown>;
++      if (aItem === bItem) {
++        continue;
++      }
++      if (
++        !aItem ||
++        !bItem ||
++        typeof aItem !== 'object' ||
++        typeof bItem !== 'object'
++      ) {
++        return false;
++      }
++      const itemKeys = Object.keys(aItem);
++      if (itemKeys.length !== Object.keys(bItem).length) {
++        return false;
++      }
++      for (const itemKey of itemKeys) {
++        if (aItem[itemKey] !== bItem[itemKey]) {
++          return false;
++        }
++      }
++    }
+   }
+   return true;
+ }

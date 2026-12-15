@@ -1,3 +1,5 @@
 packages:
   - "apps/*"
   - "packages/*"
+patchedDependencies:
+  react-native-reanimated@4.1.7: patches/react-native-reanimated@4.1.7.patch

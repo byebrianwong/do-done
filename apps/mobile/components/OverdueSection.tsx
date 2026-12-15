@@ -78,7 +78,7 @@ function OverdueCard({ tasks }: { tasks: Task[] }) {
   const styles = useStyles();
   const [collapsed, setCollapsed] = useState(false);
   const [bulkPending, setBulkPending] = useState(false);
-  const card = useRowExit(false);
+  const card = useRowExit();
   // Rows already closing, so a second quick tap still knows when it is
   // taking the last row and should close the card instead.
   const leaving = useRef(new Set<string>());
@@ -199,7 +199,7 @@ function OverdueRow({
 }) {
   const styles = useStyles();
   const lift = useLift();
-  const exit = useRowExit(false);
+  const exit = useRowExit();
   const apply = (target: Target) => {
     if (!disabled) onApply(t, target, exit);
   };

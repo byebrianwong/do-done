@@ -1,30 +1,57 @@
-/**
- * The direction a `ReanimatedSwipeable` reports is the direction of the
- * *gesture*, not the panel that opened — the reverse of the old `Swipeable`,
- * and of what `onSwipeableWillOpen('left')` reads as.
- *
- * Getting it backwards has no symptom a type-checker or a crash reporter can
- * see: the row simply does the wrong thing on one gesture and nothing at all on
- * the other. It shipped that way — a left swipe, the gesture that opens Delete,
- * completed the task instead.
- */
 import { describe, it, expect } from "vitest";
 import { TASK_COMPLETE_EXIT_MS, UNDO_TOAST_TTL_MS } from "@do-done/shared";
 import {
   SWIPE_RETURN_MS,
   SWIPE_RETURN_SPRING,
-  panelForSwipe,
+  dragPosition,
+  swipeRelease,
 } from "./swipe-actions";
 
-describe("panelForSwipe", () => {
-  it("maps a rightward swipe to the leading complete action", () => {
-    expect(panelForSwipe("right")).toBe("complete");
+/**
+ * The direction shipped backwards once: a left swipe, the gesture that opens
+ * Delete, completed the task instead.
+ */
+describe("swipeRelease", () => {
+  it("completes on a swipe to the right", () => {
+    expect(swipeRelease(false, 150, 0)).toBe("complete");
   });
 
-  it("maps a leftward swipe to the trailing row actions", () => {
-    // Today / Tomorrow / Delete. These are tapped, never fired by the swipe
-    // itself, so this direction must not trigger anything on its own.
-    expect(panelForSwipe("left")).toBe("actions");
+  it("opens the buttons on a swipe to the left, and fires nothing", () => {
+    expect(swipeRelease(false, -90, 0)).toBe("open");
+  });
+
+  it("goes home when the swipe was short", () => {
+    expect(swipeRelease(false, 100, 0)).toBe("close");
+    expect(swipeRelease(false, -60, 0)).toBe("close");
+  });
+
+  it("counts a short fast flick", () => {
+    expect(swipeRelease(false, 60, 2000)).toBe("complete");
+    expect(swipeRelease(false, -40, -1200)).toBe("open");
+  });
+
+  it("never completes a row that was open, only closes it", () => {
+    expect(swipeRelease(true, 400, 3000)).toBe("close");
+  });
+
+  it("keeps an open row open after a nudge", () => {
+    expect(swipeRelease(true, 20, 0)).toBe("open");
+    expect(swipeRelease(true, -50, 0)).toBe("open");
+  });
+});
+
+describe("dragPosition", () => {
+  it("moves half as far as the finger", () => {
+    expect(dragPosition(0, 100, 96, 252)).toBe(50);
+  });
+
+  it("stops at the edge of each panel", () => {
+    expect(dragPosition(0, 900, 96, 252)).toBe(96);
+    expect(dragPosition(0, -900, 96, 252)).toBe(-252);
+  });
+
+  it("starts from where the row was, open or still moving", () => {
+    expect(dragPosition(-252, 100, 96, 252)).toBe(-202);
   });
 });
 
@@ -44,8 +71,7 @@ describe("the swipe's return", () => {
   const remainingAt = (ms: number) => Math.exp(-zeta * omega0 * (ms / 1000));
 
   it("is underdamped, so the row decelerates into place", () => {
-    // Reanimated has no overdamped branch: ζ ≥ 1 is integrated as critically
-    // damped, which is the library default's ~19 rad/s snap this replaces.
+    // At or above 1 there is no deceleration to see, only a snap.
     expect(zeta).toBeLessThan(1);
     // …but not so loose that the rebound opens a visible gap beside the row.
     // First overshoot, as a fraction of the distance travelled.
