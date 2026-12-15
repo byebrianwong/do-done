@@ -2905,9 +2905,38 @@ the virtual pet.
   the app runs.
 - **Web loads three.js in its own chunk** with a dynamic import inside
   `GardenCanvas`, and never on the server.
+- **The garden zooms** (`packages/garden-3d/src/zoom.ts`). See *Zooming* below.
 - **Not yet seen on a real phone.** The strip and the full garden were seen on
   the iOS simulator, where GL is software and too slow to judge speed or
   dragging. `docs/garden-verification.md` is the checklist.
+
+### Zooming
+
+**You can zoom in on any part of the garden, down to a few flowers.** Zooming
+out stops at the whole garden. The Today strip and the widget don't zoom.
+
+| Where | How |
+| --- | --- |
+| Web panel | Trackpad pinch, Ctrl + scroll, or the + and − buttons, which show on hover and while zoomed |
+| Web zen mode | The same, and a plain scroll. The buttons are always there |
+| Phone, full garden | Pinch. Moving both fingers moves the view |
+
+- **The spot under the pointer or between the fingers stays still.** That is
+  also how you reach the garden's edge: zoom in over it. The + and − buttons
+  zoom on the middle of the view.
+- **A zoom is a share of the distance that fits the garden, plus an offset**,
+  applied on top of it. So a new plant, a resize or zen mode keeps the zoom.
+- **The offset may only use the room that zooming in has made** (`clampZoom`).
+  At full size that is none, so zooming all the way out always ends centred.
+- **A plain scroll over the web panel scrolls the panel.** The panel is a
+  scrolling column, so zooming there would trap the page's scroll.
+- **Leaving zen mode on web shows the whole garden again.** Double-click resets
+  the angle and the zoom.
+- **The closest distance is 4 units** (`CLOSEST`). The cherry tree grows to
+  about 3, and much closer would put the camera inside it.
+- **What was checked:** web in a browser, with made-up touch and Safari pinch
+  events. The phone's pinch on the iOS simulator. Safari itself, a real phone
+  and Android have not been tried.
 
 ### Zen mode
 

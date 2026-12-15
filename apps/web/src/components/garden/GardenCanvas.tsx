@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { GardenState } from "@do-done/shared";
-import type { GardenView } from "@do-done/garden-3d";
+import type { GardenView, ViewPoint, ZoomLimits } from "@do-done/garden-3d";
+import { GardenZoomButtons } from "./GardenZoomButtons";
 
 const REDUCE_MOTION = "(prefers-reduced-motion: reduce)";
 
@@ -21,6 +22,9 @@ function sizeOf(host: HTMLElement) {
   return { width, height, ratio };
 }
 
+/** Safari's own event for a trackpad pinch. TypeScript's DOM types don't have it. */
+type SafariGestureEvent = UIEvent & { scale: number; clientX: number; clientY: number };
+
 /**
  * Draws a GardenState in 3D.
  *
@@ -30,6 +34,11 @@ function sizeOf(host: HTMLElement) {
  *
  * The animation loop runs only while the canvas is on screen, and not at all
  * under Reduce Motion: then each change draws one still frame.
+ *
+ * Drag to turn, and pinch, scroll or press the buttons to zoom. In the panel a
+ * plain scroll still scrolls the panel, so there the wheel zooms only with Ctrl
+ * held, which is also how browsers report a trackpad pinch. Zen mode has
+ * nothing to scroll, so there every scroll zooms.
  */
 export function GardenCanvas({
   state,
@@ -50,6 +59,7 @@ export function GardenCanvas({
   const stateRef = useRef(state);
   const zenRef = useRef(zen);
   const [ready, setReady] = useState(false);
+  const [limits, setLimits] = useState<ZoomLimits>({ canZoomIn: true, canZoomOut: false });
   stateRef.current = state;
   zenRef.current = zen;
 
@@ -64,7 +74,7 @@ export function GardenCanvas({
     const cleanups: Array<() => void> = [];
 
     void (async () => {
-      const [THREE, { createGardenView }] = await Promise.all([import("three"), import("@do-done/garden-3d")]);
+      const [THREE, { createGardenView, pinchStep, wheelFactor }] = await Promise.all([import("three"), import("@do-done/garden-3d")]);
       if (disposed) return;
       let view: GardenView;
       const size = sizeOf(host);
@@ -75,6 +85,7 @@ export function GardenCanvas({
           height: size.height,
           pixelRatio: size.ratio,
           reduceMotion: reduceQuery.matches,
+          onZoomLimits: setLimits,
         });
       } catch {
         onUnsupported?.();
@@ -111,24 +122,60 @@ export function GardenCanvas({
       });
       io.observe(host);
 
-      // Drag to turn. In the panel touch-action is pan-y, so a vertical swipe
-      // still scrolls it on a touch screen. Zen mode has nothing to scroll.
-      let drag: { x: number; y: number } | null = null;
+      const pointIn = (e: { clientX: number; clientY: number }): ViewPoint => {
+        const box = canvas.getBoundingClientRect();
+        return { x: e.clientX - box.left, y: e.clientY - box.top };
+      };
+
+      // One pointer turns the garden and two zoom it. In the panel touch-action
+      // is pan-y, so a vertical swipe still scrolls it on a touch screen. Zen
+      // mode has nothing to scroll.
+      const pointers = new Map<number, ViewPoint>();
       const down = (e: PointerEvent) => {
-        drag = { x: e.clientX, y: e.clientY };
+        if (pointers.size >= 2) return;
+        pointers.set(e.pointerId, pointIn(e));
         canvas.setPointerCapture(e.pointerId);
       };
       const move = (e: PointerEvent) => {
-        if (!drag) return;
-        view.rotateBy(e.clientX - drag.x, e.clientY - drag.y);
-        drag = { x: e.clientX, y: e.clientY };
+        const was = pointers.get(e.pointerId);
+        if (!was) return;
+        const now = pointIn(e);
+        const other = [...pointers].find(([id]) => id !== e.pointerId)?.[1];
+        pointers.set(e.pointerId, now);
+        if (other) {
+          const { factor, from, at } = pinchStep([was, other], [now, other]);
+          view.zoomBy(factor, { from, at });
+        } else {
+          view.rotateBy(now.x - was.x, now.y - was.y);
+        }
       };
-      const up = () => (drag = null);
+      const up = (e: PointerEvent) => pointers.delete(e.pointerId);
       const reset = () => view.resetView();
+      const wheel = (e: WheelEvent) => {
+        if (!zenRef.current && !e.ctrlKey) return;
+        // Without this a pinch would zoom the whole page.
+        e.preventDefault();
+        view.zoomBy(wheelFactor(e), { at: pointIn(e), animate: !reduceQuery.matches });
+      };
+      // Safari on a Mac reports a trackpad pinch with events of its own, not as
+      // a wheel event. Safari on an iPad sends these as well as the pointer
+      // events, which have already been handled.
+      let gestureScale = 1;
+      const gesture = (event: Event) => {
+        const e = event as SafariGestureEvent;
+        e.preventDefault();
+        if (e.type === "gesturechange" && pointers.size === 0) view.zoomBy(e.scale / gestureScale, { at: pointIn(e) });
+        gestureScale = e.scale;
+      };
       canvas.addEventListener("pointerdown", down);
       canvas.addEventListener("pointermove", move);
       canvas.addEventListener("pointerup", up);
       canvas.addEventListener("pointercancel", up);
+      // React and the browser treat wheel listeners as passive by default, and
+      // a passive one can't stop the page from zooming.
+      canvas.addEventListener("wheel", wheel, { passive: false });
+      canvas.addEventListener("gesturestart", gesture);
+      canvas.addEventListener("gesturechange", gesture);
       canvas.addEventListener("dblclick", reset);
       cleanups.push(() => {
         ro.disconnect();
@@ -138,6 +185,9 @@ export function GardenCanvas({
         canvas.removeEventListener("pointermove", move);
         canvas.removeEventListener("pointerup", up);
         canvas.removeEventListener("pointercancel", up);
+        canvas.removeEventListener("wheel", wheel);
+        canvas.removeEventListener("gesturestart", gesture);
+        canvas.removeEventListener("gesturechange", gesture);
         canvas.removeEventListener("dblclick", reset);
       });
     })();
@@ -158,12 +208,18 @@ export function GardenCanvas({
   }, [state]);
 
   useEffect(() => {
-    // Only entering eases. Leaving puts the garden straight back in its panel.
+    // Only entering eases. Leaving puts the garden straight back in its panel,
+    // and shows all of it: a close-up from a full window makes little sense at
+    // the panel's size.
+    if (!zen) viewRef.current?.resetZoom();
     viewRef.current?.setZen(zen, zen && !window.matchMedia(REDUCE_MOTION).matches);
   }, [zen]);
 
+  const zoom = (factor: number) =>
+    viewRef.current?.zoomBy(factor, { animate: !window.matchMedia(REDUCE_MOTION).matches });
+
   return (
-    <div ref={hostRef} className={className ?? "relative"} style={{ background: "#e8efe2" }}>
+    <div ref={hostRef} className={`group/garden ${className ?? "relative"}`} style={{ background: "#e8efe2" }}>
       <canvas
         ref={canvasRef}
         className="absolute inset-0 h-full w-full cursor-grab active:cursor-grabbing"
@@ -171,6 +227,7 @@ export function GardenCanvas({
         role="img"
         aria-label={describeForScreenReader(state)}
       />
+      {ready ? <GardenZoomButtons {...limits} quiet={!zen} onZoom={zoom} /> : null}
       {!ready ? <div className="dd-skeleton absolute inset-0" aria-hidden /> : null}
     </div>
   );

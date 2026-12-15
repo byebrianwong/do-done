@@ -3,6 +3,7 @@ import type { GardenState } from "@do-done/shared";
 import { at, createKit, rng, type Kit, type Three } from "./kit.js";
 import { buildCherry, buildPlant } from "./plants.js";
 import { driftAngle, ease, fovFor, gardenDistance, ZEN_MS } from "./camera.js";
+import { clampZoom, easeZoom, groundAt, minScale, NO_ZOOM, zoomAbout, type ViewPoint, type Zoom } from "./zoom.js";
 
 export interface GardenViewOptions {
   /** A real canvas on web. On React Native, a stand-in object with width and height. */
@@ -20,6 +21,13 @@ export interface GardenViewOptions {
   onFrame?: () => void;
   /** Turn shadows off on slow devices. */
   shadows?: boolean;
+  /** Called when zooming in or out becomes possible or stops being possible. It starts at in only. */
+  onZoomLimits?: (limits: ZoomLimits) => void;
+}
+
+export interface ZoomLimits {
+  canZoomIn: boolean;
+  canZoomOut: boolean;
 }
 
 export interface GardenView {
@@ -39,6 +47,17 @@ export interface GardenView {
   setBottomInset(inset: number): void;
   /** Turn the camera. dx and dy are in pixels of drag. */
   rotateBy(dx: number, dy: number): void;
+  /**
+   * Zoom in (a factor above 1) or out. `at` is the point of the view that stays
+   * still, in the units resize() takes, and is the middle when left out. `from`
+   * is where that point was before: a pinch passes it so the garden follows the
+   * fingers. With `animate` the next frames ease there, so it needs a running
+   * loop. Without it, or under Reduce Motion, the zoom lands at once.
+   */
+  zoomBy(factor: number, opts?: { at?: ViewPoint; from?: ViewPoint; animate?: boolean }): void;
+  /** Back to the whole garden, keeping the angle. */
+  resetZoom(): void;
+  /** Back to the starting angle and the whole garden. */
   resetView(): void;
   /** Advance animation to a time in milliseconds and draw. */
   frame(timeMs: number): void;
@@ -87,7 +106,10 @@ export function createGardenView(T: Three, initial: GardenState, opts: GardenVie
   // near is 1, not 0.1: mobile GPUs often have a 16-bit depth buffer, and a
   // near plane that close leaves too little precision for the far meadow.
   const camera = new T.PerspectiveCamera(30, opts.width / opts.height, 1, 150);
-  const view = { theta: 0, phi: DEFAULT_PHI, dist: 20, target: new T.Vector3(0, 0, 0.3) };
+  // dist and home are the view that fits the garden. `zoom` is applied on top
+  // of them in place(), so a change of size or zen mode keeps the zoom.
+  const view = { theta: 0, phi: DEFAULT_PHI, dist: 20, home: new T.Vector3(0, 0, 0.3) };
+  const target = new T.Vector3();
 
   const hemi = new T.HemisphereLight(0xfff4dc, 0x4f6f3c, 1.55);
   scene.add(hemi);
@@ -119,6 +141,8 @@ export function createGardenView(T: Three, initial: GardenState, opts: GardenVie
   let size = { rx: 1, rz: 1 };
   // 0 is the normal view and 1 is zen mode. `now` moves toward `target`.
   const zen = { now: 0, target: 0, driftMs: 0 };
+  const zoom: { now: Zoom; goal: Zoom } = { now: NO_ZOOM, goal: NO_ZOOM };
+  let limits: ZoomLimits = { canZoomIn: true, canZoomOut: false };
   let bottomInset = 0;
   let lastFrame: number | null = null;
   const pixels = { width: opts.width, height: opts.height };
@@ -158,7 +182,7 @@ export function createGardenView(T: Three, initial: GardenState, opts: GardenVie
     }
 
     size = { rx, rz };
-    view.target.set(0, 0, rz * 0.06);
+    view.home.set(0, 0, rz * 0.06);
     frameGarden();
     const sc = sun.shadow.camera;
     const reach = Math.max(rx, rz) + 2;
@@ -173,6 +197,9 @@ export function createGardenView(T: Three, initial: GardenState, opts: GardenVie
     const k = ease(zen.now);
     const near = gardenDistance(size, camera.aspect, false);
     view.dist = near + (gardenDistance(size, camera.aspect, true) - near) * k;
+    // The limits depend on the distance and the garden's size, and both can
+    // change under a zoomed view.
+    setZoom(clampZoom(zoom.now, size, view.dist), clampZoom(zoom.goal, size, view.dist));
     const fog = scene.fog as THREE.Fog;
     fog.near = view.dist * 0.9;
     fog.far = view.dist * 1.55;
@@ -198,21 +225,33 @@ export function createGardenView(T: Three, initial: GardenState, opts: GardenVie
     anim.wilt = w;
   }
 
-  function place() {
-    const theta = view.theta + driftAngle(zen.driftMs) * ease(zen.now);
-    camera.position.set(
-      view.target.x + view.dist * Math.sin(theta) * Math.cos(view.phi),
-      view.target.y + view.dist * Math.sin(view.phi),
-      view.target.z + view.dist * Math.cos(theta) * Math.cos(view.phi)
-    );
-    camera.lookAt(view.target);
+  function setZoom(now: Zoom, goal: Zoom) {
+    zoom.now = now;
+    zoom.goal = goal;
+    const next = { canZoomIn: goal.scale > minScale(view.dist) + 0.001, canZoomOut: goal.scale < 0.999 };
+    if (next.canZoomIn === limits.canZoomIn && next.canZoomOut === limits.canZoomOut) return;
+    limits = next;
+    opts.onZoomLimits?.(next);
   }
 
-  /** Move the zen camera on by one frame. Only frame() calls this, so it never runs under Reduce Motion. */
-  function stepZen(t: number) {
+  function place(z: Zoom = zoom.now) {
+    const dist = view.dist * z.scale;
+    target.set(view.home.x + z.x, view.home.y, view.home.z + z.z);
+    const theta = view.theta + driftAngle(zen.driftMs) * ease(zen.now);
+    camera.position.set(
+      target.x + dist * Math.sin(theta) * Math.cos(view.phi),
+      target.y + dist * Math.sin(view.phi),
+      target.z + dist * Math.cos(theta) * Math.cos(view.phi)
+    );
+    camera.lookAt(target);
+  }
+
+  /** Move the camera on by one frame, for zen mode and for an animated zoom. Only frame() calls this, so it never runs under Reduce Motion. */
+  function stepCamera(t: number) {
     // Capped, so coming back to a paused garden doesn't jump ahead.
     const dt = lastFrame === null ? 0 : Math.min(100, Math.max(0, t - lastFrame));
     lastFrame = t;
+    if (zoom.now !== zoom.goal) setZoom(easeZoom(zoom.now, zoom.goal, dt), zoom.goal);
     if (zen.now !== zen.target) {
       const change = dt / ZEN_MS;
       zen.now = zen.target > zen.now ? Math.min(1, zen.now + change) : Math.max(0, zen.now - change);
@@ -294,13 +333,32 @@ export function createGardenView(T: Three, initial: GardenState, opts: GardenVie
       view.phi = Math.max(0.5, Math.min(1.3, view.phi + dy * 0.004));
       draw();
     },
+    zoomBy(factor, { at, from, animate = false } = {}) {
+      // Measured from where the last zoom is heading, not from a frame on the
+      // way there, so quick turns of the wheel add up to the same spot.
+      place(zoom.goal);
+      const ground = (p: ViewPoint | undefined) => {
+        const g = p && groundAt(T, camera, p, pixels);
+        return g ? { x: g.x - view.home.x, z: g.z - view.home.z } : { x: zoom.goal.x, z: zoom.goal.z };
+      };
+      const still = ground(at);
+      const goal = zoomAbout(zoom.goal, factor, from ? ground(from) : still, still, size, view.dist);
+      const eased = animate && !opts.reduceMotion;
+      setZoom(eased ? zoom.now : goal, goal);
+      if (!eased) draw();
+    },
+    resetZoom() {
+      setZoom(NO_ZOOM, NO_ZOOM);
+      draw();
+    },
     resetView() {
       view.theta = 0;
       view.phi = DEFAULT_PHI;
+      setZoom(NO_ZOOM, NO_ZOOM);
       draw();
     },
     frame(t) {
-      stepZen(t);
+      stepCamera(t);
       step(t);
       draw();
     },
