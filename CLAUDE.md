@@ -1257,6 +1257,7 @@ pnpm test:db              # Database tests, against that
 pnpm --filter web e2e     # Browser tests, against that
 pnpm --filter web dev     # Start web app only
 pnpm --filter mobile start  # Start Expo dev server (then `a`=android, `i`=ios)
+node e2e/run.mjs          # In apps/mobile: Android emulator tests. See e2e/README.md
 pnpm --filter @do-done/mcp build  # Build MCP server
 ```
 
@@ -1333,8 +1334,8 @@ not just the files on your branch.
 `docs/releases.md` has the whole of it: what each check can and cannot see, and what to do
 when one fails.
 
-- **Phones get a merge only after `CI passed` succeeds on that commit.** `ci.yml` calls
-  `eas-update.yml` as a job that needs it. Do not give `eas-update.yml` a `push` trigger
+- **Phones get a merge only after `CI passed` and `Android app` succeed on that commit.**
+  `ci.yml` calls `eas-update.yml` as a job that needs both. Do not give `eas-update.yml` a `push` trigger
   again.
 - **Apply a migration that adds something before merging the code that uses it.** Before an
   update, and after every production deploy, `tools/release/schema.mjs` asks production for
@@ -5018,8 +5019,9 @@ apart at the moment of choosing, which is the only place the question is live.
 Vitest everywhere (`pnpm test` → `turbo run test`). Web component tests run in jsdom from
 `apps/web/vitest.config.ts`; the packages run plain node tests.
 
-`.github/workflows/ci.yml` runs everything below on every pull request and on every push to
-main. Its last job, `CI passed`, fails if any other job did.
+`.github/workflows/ci.yml` runs everything below on every push to main, and everything except
+the Android app on every pull request. `CI passed`, the check main requires, fails if any of
+the jobs that run on a pull request did.
 
 | Layer | Command | What only it can catch |
 | --- | --- | --- |
@@ -5027,6 +5029,7 @@ main. Its last job, `CI passed`, fails if any other job did.
 | Database | `pnpm db:start`, `pnpm test:db`; and `pnpm --filter web test:mcp`, which starts its own | Policies, triggers, constraints, bad queries, a migration that does not apply |
 | Browser | `pnpm db:start`, `pnpm --filter web e2e` | The production web build, the auth proxy, the API routes the phone calls |
 | Mobile bundle | `npx expo export` in `apps/mobile` | An import that would break an over-the-air update |
+| Android app | `pnpm db:start`, then `node e2e/build-apk.mjs && node e2e/run.mjs` in `apps/mobile` | A title with no height, a control behind the keyboard, a gesture that does nothing, a native crash |
 
 **A bug fix adds the check that would have caught it**, in the cheapest layer that can. If a
 pattern match would have, add a rule to `no-restricted-syntax` in that app's
@@ -5045,7 +5048,11 @@ the fix.
 - **The lint warning limits (`--max-warnings`) only go down.**
 - **To work on a browser test**, run `node e2e/serve.mjs` in `apps/web` once, then use
   `E2E_REUSE=1 pnpm --filter web e2e`. Rebuild after changing app code.
-- **Nothing in CI draws a mobile screen.** See below.
+- **The Android app job is the only one that draws a mobile screen.** It runs a release build
+  on an emulator, signed in to the local stack. It takes 9 to 12 minutes, so it runs on `main`
+  after a merge and not on pull requests. Do not add it to `CI passed`. For a risky mobile
+  change, start it on the branch first: Actions → CI → Run workflow. `apps/mobile/e2e/README.md` says how to run it
+  and how to add a flow. It covers a handful of flows, so most screens are still undrawn.
 
 **Keep every workspace package on one vitest version.** No package here depends on
 `@testing-library/jest-dom` directly, so its `/vitest` entry resolves `vitest` through its
@@ -5082,9 +5089,9 @@ Modules that reach for native code (`./supabase`, `./widgets`, `./query-client`,
 `./location-queries`, `./wear`) are `vi.mock`ed per test file, so each test names the seam it
 stands in for rather than relying on a global setup.
 
-**The gap this leaves is real.** Component and screen bugs cannot fail here. A missing task
-title shipped to main and over OTA because nothing in CI can render a row — see *Running
-mobile on the iOS simulator* below.
+**Component and screen bugs cannot fail in that suite.** A missing task title once shipped to
+main and over OTA because nothing in CI could render a row. The emulator flows in
+`apps/mobile/e2e` are where a check for one goes.
 
 The pre-existing workaround for the old React breakage is the `vi.mock` of
 `./task-edit-modal-v2` in `task-item.test.tsx` and `draggable-upcoming.test.tsx`. Those
@@ -5120,7 +5127,7 @@ baselines are accepted.
 
 ## Running mobile on the iOS simulator
 
-This is the only way to see the mobile UI — CI cannot render it. Two traps, both of which
+This is how to see the iOS UI. CI draws the Android app only. Two traps, both of which
 cost a cycle the first time:
 
 - **`npx expo run:ios` does not work on this Mac.** It fails with `CommandError: No code signing certificates are available`, even with no `--device` flag, because its device probe
@@ -5149,8 +5156,8 @@ and `android/` are gitignored.
 issue a push token. It is harmless and does not happen on a device.
 
 iOS shows nothing about the Android-only surfaces: the home-screen widget, the launcher
-shortcuts, `QuickAddActivity`, and geofencing. Those have no verification path — there is no
-Android SDK, JDK, or emulator on this machine.
+shortcuts, `QuickAddActivity`, and geofencing. The emulator tests in `apps/mobile/e2e` do not
+cover those either, but `build-apk.mjs` there gives you an APK to try them with by hand.
 
 ## Mobile native builds (EAS)
 

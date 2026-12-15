@@ -1,0 +1,27 @@
+# Signs in through the real login screen, from a fresh install.
+#
+# Ends on Today, where the garden never stops moving. Maestro waits for a still
+# screen around each action, so an action taken there sets
+# `waitToSettleTimeoutMs`. Do anything longer on another tab, where the garden
+# is stopped.
+appId: com.beamer408.dodone
+---
+# Every permission is granted, so no system dialog covers the app.
+- launchApp:
+    clearState: true
+    permissions:
+      all: allow
+- extendedWaitUntil:
+    visible: "Welcome back"
+    timeout: 60000
+- tapOn:
+    id: "login-email"
+- inputText: ${FLOW}-${RUN}@example.test
+- pressKey: Enter
+- inputText: ${PASSWORD}
+- tapOn:
+    id: "login-submit"
+    waitToSettleTimeoutMs: 300
+- extendedWaitUntil:
+    visible: "Switch to Upcoming"
+    timeout: 60000

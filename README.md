@@ -79,7 +79,7 @@ packages/
 supabase/
   migrations/    Timestamped SQL — tables, RLS policies, indexes
 docs/            Design records + HANDOFF.md (current state)
-.github/workflows/  ci.yml · chromatic.yml · eas-update.yml (mobile OTA) · after-deploy.yml · mobile-e2e.yml
+.github/workflows/  ci.yml · chromatic.yml · eas-update.yml (mobile OTA) · after-deploy.yml
 ```
 
 ### What each package exports (quick reference)
@@ -162,7 +162,7 @@ The web app is **auth-gated**, so the live preview is a login wall — you usual
 - **Storybook** (`pnpm --filter web storybook`, port 6006) — components render with mocked Supabase. ~18 stories cover the main surfaces (TaskItem, TaskEditModalV2, TaskForm, WeekView, TodayView, SidebarNav, ScheduleButton, the pet panel, …). Add a story for new components.
 - **Vitest** unit/component tests across packages and apps (`pnpm test`, or `pnpm --filter <pkg> test`).
 - **Chromatic** runs on every push/PR for visual regressions. `main` is gated by a **"UI Tests" check** — pending visual diffs block merge until baselines are accepted in the Chromatic UI.
-- **Mobile** — component tests in `components/__tests__/`; Maestro E2E flows run in CI (`mobile-e2e.yml`). Native modules (widgets, geofencing, voice) only run in a custom EAS dev client, not Expo Go.
+- **Mobile** — logic tests in `apps/mobile`, and Maestro flows against the Android app on an emulator (`apps/mobile/e2e`, run by `ci.yml`). Native modules (widgets, geofencing, voice) only run in a custom EAS dev client, not Expo Go.
 
 ---
 

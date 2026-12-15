@@ -323,10 +323,12 @@ describe("AttachmentsApi.fetchText", () => {
     expect(storage.download).not.toHaveBeenCalled();
   });
 
-  it("returns the file's text", async () => {
+  it("returns the file's text, from a Blob like React Native's", async () => {
     const { supabase, storage } = makeStub();
+    // React Native's Blob has no `text` method. This stub used to have one,
+    // so the preview passed here and never loaded on a phone.
     storage.download.mockResolvedValueOnce({
-      data: { text: async () => "# Title" },
+      data: Object.defineProperty(new Blob(["# Title"]), "text", { value: undefined }),
       error: null,
     } as never);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

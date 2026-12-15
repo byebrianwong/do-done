@@ -2,10 +2,14 @@ name: CI
 
 # The gate for main: types, lint, unit tests, the database tests, the browser
 # tests and the mobile bundle. `CI passed` is the one check to require in branch
-# protection. It fails if any other job did.
+# protection. It fails if any of those did.
 #
-# On main, `CI passed` then starts the over-the-air update, and a failure
-# anywhere opens an issue.
+# The Android app job is not one of them. It takes 9 to 12 minutes, so it runs on
+# main after a merge, and on any branch when started by hand, but not on a pull
+# request.
+#
+# On main, `CI passed` and the Android app job then start the over-the-air
+# update, and a failure anywhere opens an issue.
 #
 # There are no path filters. A skipped job is how a change to packages/shared
 # would reach the phone untested.
@@ -15,11 +19,15 @@ on:
     branches: [main]
   # No branch filter, so a pull request stacked on another one is tested too.
   pull_request:
+  # Actions, CI, Run workflow, then pick the branch. Runs everything here, the
+  # Android app included, and publishes nothing.
+  workflow_dispatch:
 
 concurrency:
   # A new push to a pull request cancels the run it replaces. Runs on main have
-  # a group each, so every commit on main gets a result.
-  group: ci-${{ github.event.pull_request.number || github.sha }}
+  # a group each, so every commit on main gets a result. The event is in the name
+  # so that a run started by hand cannot cancel the run of the same commit.
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 permissions:
@@ -145,6 +153,105 @@ jobs:
           EXPO_PUBLIC_SUPABASE_ANON_KEY: not-used-while-bundling
         run: npx expo export --platform android --platform ios
 
+  android:
+    # tools/release/plan-update.mjs looks this check up by name.
+    name: Android app
+    if: github.event_name != 'pull_request'
+    # One at a time on a branch. While one runs, GitHub keeps only the newest
+    # commit waiting and cancels the job of any older one. The newest contains
+    # everything the older ones had.
+    concurrency:
+      group: android-app-${{ github.ref }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    # A change to native code rebuilds the base APK, which takes most of this.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: supabase/setup-cli@v1
+        with:
+          version: ${{ env.SUPABASE_CLI }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter "./packages/*" build
+      - name: Start Supabase
+        run: pnpm db:start > /dev/null
+
+      # The native half of the APK is kept until a native input changes. The JS
+      # half is built every time. See apps/mobile/e2e/build-apk.mjs.
+      - name: Work out the native key
+        id: native
+        working-directory: apps/mobile
+        run: echo "key=$(node e2e/build-apk.mjs --key)" >> "$GITHUB_OUTPUT"
+      - name: Restore the base APK
+        id: base
+        uses: actions/cache/restore@v4
+        with:
+          path: apps/mobile/e2e/build/base
+          key: android-base-${{ steps.native.outputs.key }}
+      # Only a native rebuild needs these. Fewer downloads, fewer refusals.
+      - name: Restore Gradle's downloads
+        if: steps.base.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: gradle-
+      - name: Build the APK
+        working-directory: apps/mobile
+        run: node e2e/build-apk.mjs
+      # Saved before the tests run, so a failing test does not cost a rebuild.
+      - name: Save the base APK
+        if: steps.base.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: apps/mobile/e2e/build/base
+          key: android-base-${{ steps.native.outputs.key }}
+
+      - name: Install Maestro
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/maestro.zip" "https://github.com/mobile-dev-inc/Maestro/releases/download/cli-2.6.0/maestro.zip"
+          echo "80185105a5d7e227e3b3fbcf225f45b312508ea676a9fc8e1b1aa1cac8b9ff6e  $RUNNER_TEMP/maestro.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+      # Without this the emulator runs with no hardware acceleration.
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Test
+        timeout-minutes: 25
+        uses: reactivecircus/android-emulator-runner@v2.38.0
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          cores: 4
+          ram-size: 4096M
+          # Left on. Turning them off is how Android reports Reduce Motion, and
+          # the app then skips the code that has broken before.
+          disable-animations: false
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: node apps/mobile/e2e/run.mjs
+      - name: Upload screenshots and logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-e2e
+          path: apps/mobile/e2e/results
+
   passed:
     name: CI passed
     # Runs even when a job above failed. A skipped required check counts as
@@ -163,7 +270,7 @@ jobs:
 
   release:
     name: Update phones
-    needs: passed
+    needs: [passed, android]
     if: github.event_name == 'push'
     permissions:
       contents: read
@@ -174,7 +281,7 @@ jobs:
 
   report:
     name: Report a failure on main
-    needs: [passed, release]
+    needs: [passed, android, release]
     if: failure() && github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
