@@ -18,6 +18,12 @@ on:
 permissions:
   contents: read
 
+env:
+  # Pinned. With @latest, an update on 2026-12-15 failed because a release five
+  # minutes old was missing one of its packages. Keep eas-update-pr.yml in step.
+  # Nothing raises this automatically.
+  EAS_CLI: 28.5.0
+
 jobs:
   plan:
     name: Anything to publish?
@@ -96,7 +102,7 @@ jobs:
         run: |
           MSG="${COMMIT_MSG%%$'\n'*}"   # first line only
           MSG="${MSG:-manual update}"   # fallback for manual (workflow_dispatch) runs
-          npx eas-cli@latest update \
+          npx "eas-cli@$EAS_CLI" update \
             --branch preview \
             --environment preview \
             --message "$MSG" \
