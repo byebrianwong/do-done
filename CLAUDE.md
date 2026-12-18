@@ -1342,9 +1342,9 @@ when one fails.
   every table, column and function the migrations create. The list comes from a database
   built from `supabase/migrations`, so a new migration needs no change there. It cannot see
   a changed function body, trigger, policy or index.
-- **The live site does not wait for CI.** Vercel deploys `main` by itself. The setting that
-  would change that is written down in `docs/releases.md`, and turning it on is Brian's
-  decision.
+- **The live site gets a merge only after `CI passed` succeeds on that commit.** This is a
+  Deployment Check in the Vercel project's settings, not in this repo. It finds the job by
+  name, so renaming `CI passed` holds every deploy.
 - **A failure on `main` opens or updates an issue**, "A release from main failed".
 - **The repo is public, so its workflow logs are too.** Never print a key or a row of data,
   and never give a workflow the service key.
