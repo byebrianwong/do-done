@@ -10,6 +10,11 @@ import { getGarden } from './supabase';
  * them should start its own fetch. It loads on sign-in from `_layout`, and
  * re-reads a moment after any task write, because the database records the
  * day worked inside that same write.
+ *
+ * Most of those re-reads find nothing new: the first finished task of a day
+ * adds the day, and every later write leaves it alone. So the garden is built
+ * and published only when the days, the date or the account has changed.
+ * Publishing it anyway made the 3D scene rebuild after every write.
  */
 
 export interface GardenSnapshot {
@@ -23,6 +28,8 @@ const LOADING: GardenSnapshot = { status: 'loading', state: null };
 let snapshot: GardenSnapshot = LOADING;
 let days: string[] | null = null;
 let userId: string | null = null;
+/** What the published garden was built from. Null when there is none. */
+let builtFrom: string | null = null;
 let inFlight: Promise<void> | null = null;
 let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 let generation = 0;
@@ -33,10 +40,18 @@ function publish(next: GardenSnapshot) {
   listeners.forEach((l) => l());
 }
 
-/** Rebuild from the days already read, for a new "today" (e.g. on resume). */
+/**
+ * Build the garden from the days already read and publish it, unless the one
+ * showing was built from the same account, date and days. Called after a read,
+ * and on resume for a new "today".
+ */
 function rebuild() {
   if (!days || !userId) return;
-  publish({ status: 'ready', state: buildGarden({ days, today: todayLocalISO(), seed: gardenSeed(userId) }) });
+  const today = todayLocalISO();
+  const from = [userId, today, ...days].join(' ');
+  if (from === builtFrom) return;
+  builtFrom = from;
+  publish({ status: 'ready', state: buildGarden({ days, today, seed: gardenSeed(userId) }) });
 }
 
 /** Read the days worked. Safe to call repeatedly: a second call joins the first. */
@@ -89,6 +104,7 @@ export function resetGarden(): void {
   inFlight = null;
   days = null;
   userId = null;
+  builtFrom = null;
   publish(LOADING);
 }
 

@@ -21,6 +21,12 @@ export interface GardenViewOptions {
   onFrame?: () => void;
   /** Turn shadows off on slow devices. */
   shadows?: boolean;
+  /**
+   * Whether setState, resize and the camera calls draw a frame themselves. Default
+   * true. False leaves every draw to frame() and render(), for a host that
+   * has to space its frames out.
+   */
+  autoDraw?: boolean;
   /** Called when zooming in or out becomes possible or stops being possible. It starts at in only. */
   onZoomLimits?: (limits: ZoomLimits) => void;
 }
@@ -294,6 +300,10 @@ export function createGardenView(T: Three, initial: GardenState, opts: GardenVie
     opts.onFrame?.();
   }
 
+  function changed() {
+    if (opts.autoDraw !== false) draw();
+  }
+
   build(initial);
   step(0);
 
@@ -301,7 +311,7 @@ export function createGardenView(T: Three, initial: GardenState, opts: GardenVie
     setState(next) {
       build(next);
       step(0);
-      draw();
+      changed();
     },
     resize(width, height, pixelRatio) {
       if (pixelRatio !== undefined) renderer.setPixelRatio(pixelRatio);
@@ -312,7 +322,7 @@ export function createGardenView(T: Three, initial: GardenState, opts: GardenVie
       camera.fov = fovFor(camera.aspect);
       camera.updateProjectionMatrix();
       frameGarden();
-      draw();
+      changed();
     },
     setZen(on, animate) {
       zen.target = on ? 1 : 0;
@@ -321,17 +331,17 @@ export function createGardenView(T: Three, initial: GardenState, opts: GardenVie
         if (!on) zen.driftMs = 0;
         frameGarden();
       }
-      draw();
+      changed();
     },
     setBottomInset(inset) {
       bottomInset = Math.max(0, inset);
       frameGarden();
-      draw();
+      changed();
     },
     rotateBy(dx, dy) {
       view.theta -= dx * 0.008;
       view.phi = Math.max(0.5, Math.min(1.3, view.phi + dy * 0.004));
-      draw();
+      changed();
     },
     zoomBy(factor, { at, from, animate = false } = {}) {
       // Measured from where the last zoom is heading, not from a frame on the
@@ -345,17 +355,17 @@ export function createGardenView(T: Three, initial: GardenState, opts: GardenVie
       const goal = zoomAbout(zoom.goal, factor, from ? ground(from) : still, still, size, view.dist);
       const eased = animate && !opts.reduceMotion;
       setZoom(eased ? zoom.now : goal, goal);
-      if (!eased) draw();
+      if (!eased) changed();
     },
     resetZoom() {
       setZoom(NO_ZOOM, NO_ZOOM);
-      draw();
+      changed();
     },
     resetView() {
       view.theta = 0;
       view.phi = DEFAULT_PHI;
       setZoom(NO_ZOOM, NO_ZOOM);
-      draw();
+      changed();
     },
     frame(t) {
       stepCamera(t);

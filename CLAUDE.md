@@ -3025,6 +3025,37 @@ the virtual pet.
   round shadow under each plant when shadows are off. expo-gl is a native
   module required lazily, so an OTA bundle on an older build simply shows no
   garden.
+- **A re-read that finds nothing new publishes nothing.** The phone re-reads the
+  days 1.5s after every task write, and most writes do not add a day. `rebuild()`
+  in `lib/garden.ts` keeps the account, the date and the days the garden was
+  built from, and publishes a new state only when one of them changes. A new
+  state rebuilds the whole scene and can compile shaders, so it used to cost
+  that after every write.
+- **The phone draws one garden frame at a time.** expo-gl records GL calls on the
+  JS thread and runs them on its own, from a queue with no limit. A loop that
+  drew on every `requestAnimationFrame` filled that queue whenever the GPU was
+  slower than the screen, and the next shader compile blocked JS until the whole
+  queue had been drawn: over 10 minutes on the iOS simulator, where a frame
+  took about a second. `createFramePacer` (`lib/garden-frames.ts`, node-tested)
+  records a frame only once the last one is drawn.
+  - Every draw goes through it. The phone passes `autoDraw: false`, so
+    `setState`, `resize`, `rotateBy`, `zoomBy`, `resetZoom`, `resetView`,
+    `setZen` and `setBottomInset` change the scene without drawing it. A new
+    call that draws must do the same.
+  - It draws nothing while the app is away. On iOS expo-gl stops running its
+    queue the moment the app resigns active.
+  - expo-gl has no call that says a frame is drawn, and `fenceSync` is not
+    implemented there. `glDrawn` in `lib/garden-gl.ts` uses a zero-size snapshot
+    on iOS, which is queued behind the drawing and then rejected, and a timed
+    `flushEXP` on Android. Neither works on the other platform; the comment
+    there says why. Check both when expo-gl is upgraded.
+- **Two frames queued back to back leave an undefined picture on iOS.** expo-gl
+  then presents twice after the last one, and the second present has nothing
+  drawn for it, so its contents are undefined. Under Reduce Motion nothing
+  draws again to cover it. A trace of a cold start showed this happening every
+  time with the old code, and one present per draw with the pacer. This is the
+  likely cause of a solid magenta strip seen once. The magenta itself did not
+  come back in about 25 cold starts of the old code, so that link is not proven.
 - **The widget shows a picture the app took.** A headless widget update can't
   open a GL context, so the app snapshots an invisible GL view at the widget's
   size whenever what the widget shows changes. The picture only updates while
@@ -3045,8 +3076,10 @@ the virtual pet.
   `GardenCanvas`, and never on the server.
 - **The garden zooms** (`packages/garden-3d/src/zoom.ts`). See *Zooming* below.
 - **Not yet seen on a real phone.** The strip and the full garden were seen on
-  the iOS simulator, where GL is software and too slow to judge speed or
-  dragging. `docs/garden-verification.md` is the checklist.
+  the iOS simulator, where GL is software and too slow to judge speed. Dragging
+  turns the garden there, at a frame every second or two. The Android half of the
+  frame pacing has only run in node tests. `docs/garden-verification.md` is the
+  checklist.
 
 ### Zooming
 
@@ -3117,9 +3150,9 @@ status bar. There are no settings, sounds or timers.
 - **The tap is handled inside `GardenScene`** (`onPress`). A `Pressable` around
   the scene would hold the touch, and the drag inside it would never start.
 - **What was checked on the phone half:** the iOS simulator only. Entering,
-  leaving, the drag events, the centring and dark mode all work there. The
-  simulator takes four to five seconds to draw one frame, so nobody has seen the
-  motion, and Android has not been tried.
+  leaving, the drag, the centring and dark mode all work there. The simulator
+  takes two to five seconds to draw one full-screen frame, so nobody has seen
+  the motion, and Android has not been tried.
 
 ## Shopping lists
 
