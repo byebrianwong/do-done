@@ -18,6 +18,7 @@ import { deleteTask, restoreTasks, toggleComplete } from '@/lib/task-queries';
 import {
   prefersReducedMotion,
   useOptimisticCompleted,
+  CLAMPED_SHELL,
   useRowExit,
 } from '@/lib/use-row-exit';
 import { SWIPE_RETURN_MS } from '@/lib/swipe-actions';
@@ -311,7 +312,7 @@ export function ListItemRow({
     // clamped height crop rather than overlap — and it is applied only while
     // collapsing, so it can't clip the swipe panels the rest of the time.
     <Animated.View
-      style={[exit.collapsing && styles.exitShell, exit.style]}
+      style={[exit.collapsing && CLAMPED_SHELL, exit.style]}
       pointerEvents={pending ? 'none' : 'auto'}
     >
       {/* Measured from in here, not from the shell: an arriving shell is
@@ -424,6 +425,7 @@ export function ListItemRow({
         </Pressable>
       </SwipeRow>
       </View>
+      {exit.motion}
     </Animated.View>
   );
 }
@@ -437,7 +439,6 @@ const DELETE_WIDTH = 88;
 const useStyles = makeStyles((c) => ({
   // Crops the row as the collapse clamps its height; without it the content
   // overlaps the row below instead of appearing to leave.
-  exitShell: { overflow: 'hidden' as const },
   row: {
     flexDirection: 'row',
     // Not 'center'. A row can be two lines of title plus a subline, and a ring

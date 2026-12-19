@@ -58,7 +58,16 @@ export function usePopOnChange(value: unknown, kind: PopKind) {
             withSpring(1, SPRING)
           );
   }, [value, kind, scale]);
-  return useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+  // Nothing until the first pop. An idle animated view costs work on every
+  // frame of a scroll, and every section header carries one of these.
+  const moved = useSharedValue(false);
+  return useAnimatedStyle(() => {
+    if (!moved.value) {
+      if (scale.value === 1) return {};
+      moved.value = true;
+    }
+    return { transform: [{ scale: scale.value }] };
+  });
 }
 
 /**

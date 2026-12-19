@@ -168,16 +168,25 @@ function TimelineTaskBlockInner({
 
   const gesture = Gesture.Exclusive(pan, tap);
 
-  const animated = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: tx.value },
-      { translateY: ty.value },
-      { scale: 1 + lifted.value * 0.03 },
-    ],
-    shadowOpacity: lifted.value * 0.18,
-    elevation: lifted.value * 6,
-    zIndex: lifted.value > 0 ? 10 : 1,
-  }));
+  // Nothing until the block is first picked up, so an idle block costs a
+  // scrolling timeline nothing. The resting zIndex is in `styles.block`.
+  const moved = useSharedValue(false);
+  const animated = useAnimatedStyle(() => {
+    if (!moved.value) {
+      if (lifted.value === 0 && tx.value === 0 && ty.value === 0) return {};
+      moved.value = true;
+    }
+    return {
+      transform: [
+        { translateX: tx.value },
+        { translateY: ty.value },
+        { scale: 1 + lifted.value * 0.03 },
+      ],
+      shadowOpacity: lifted.value * 0.18,
+      elevation: lifted.value * 6,
+      zIndex: lifted.value > 0 ? 10 : 1,
+    };
+  });
 
   const tall = height >= 40;
 
@@ -224,6 +233,7 @@ const useStyles = makeStyles((c) => ({
     paddingHorizontal: 6,
     paddingVertical: 3,
     overflow: 'hidden',
+    zIndex: 1,
     shadowColor: c.shadow,
     shadowOffset: { width: 0, height: 3 },
     shadowRadius: 6,

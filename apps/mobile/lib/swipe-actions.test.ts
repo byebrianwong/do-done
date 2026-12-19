@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { TASK_COMPLETE_EXIT_MS, UNDO_TOAST_TTL_MS } from "@do-done/shared";
+import { TASK_COMPLETE_EXIT_MS, TASK_COMPLETE_HOLD_MS, UNDO_TOAST_TTL_MS } from "@do-done/shared";
 import {
   SWIPE_RETURN_MS,
   SWIPE_RETURN_SPRING,
@@ -83,6 +83,16 @@ describe("the swipe's return", () => {
     // Clamping halts the spring the frame it crosses zero, cutting off the
     // settle that choosing ζ < 1 exists to produce.
     expect(SWIPE_RETURN_SPRING.overshootClamping).toBe(false);
+  });
+
+  it("is over before the completed row starts to fade", () => {
+    // The panel behind the row stays mounted until the spring ends, and it
+    // shows through a fading row. The energy left is the envelope squared.
+    const { energyThreshold } = SWIPE_RETURN_SPRING;
+    const endsAt = (-Math.log(energyThreshold) / (2 * zeta * omega0)) * 1000;
+    expect(endsAt).toBeLessThan(SWIPE_RETURN_MS + TASK_COMPLETE_HOLD_MS / 2);
+    // And it ends where the eye cannot see it stop: within 1% of the travel.
+    expect(remainingAt(endsAt)).toBeLessThanOrEqual(0.0101);
   });
 
   it("ticks the task off as the row lands, not while it travels", () => {

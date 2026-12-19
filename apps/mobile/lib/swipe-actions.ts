@@ -77,11 +77,13 @@ export const SWIPE_RETURN_SPRING = {
   stiffness: 260,
   damping: 26,
   overshootClamping: false,
-  // Trim the invisible tail. The defaults (0.01px, 2px/s) keep the animation
-  // nominally running long after the row has stopped moving, and the buttons
-  // behind it stay mounted until it ends.
-  restDisplacementThreshold: 0.25,
-  restSpeedThreshold: 4,
+  // Trim the invisible tail. The default (6e-9) keeps the animation nominally
+  // running long after the row has stopped moving, and the panel behind it stays
+  // mounted until it ends. On a completed row it then showed through as a green
+  // block while the row faded out. This is a share of the spring's starting
+  // energy, and energy goes with distance squared, so 1e-4 ends it within 1% of
+  // the travel: under a pixel for the 96px panel.
+  energyThreshold: 1e-4,
 };
 
 /**

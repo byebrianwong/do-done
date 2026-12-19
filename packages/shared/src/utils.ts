@@ -429,18 +429,46 @@ export function formatCompletedDate(
   if (diffDays === 0) return "Today";
   if (diffDays === 1) return "Yesterday";
   if (diffDays > 1 && diffDays < 7) {
-    return day.toLocaleDateString("en-US", {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-    });
+    return formatCalendarDay(day, "weekday");
   }
   const sameYear = day.getFullYear() === today.getFullYear();
-  return day.toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    ...(sameYear ? {} : { year: "numeric" }),
-  });
+  return formatCalendarDay(day, sameYear ? "day" : "year");
+}
+
+const CALENDAR_DAY_OPTIONS = {
+  day: { month: "short", day: "numeric" },
+  weekday: { weekday: "short", month: "short", day: "numeric" },
+  year: { month: "short", day: "numeric", year: "numeric" },
+} as const;
+
+const calendarDayFormatters = new Map<string, Intl.DateTimeFormat>();
+
+/**
+ * A date's local calendar day: "Aug 27", "Fri, Aug 14" or "Aug 27, 2027".
+ *
+ * `toLocaleDateString` builds a new formatter on every call. On Android that
+ * takes most of a millisecond, and a task list makes one call for every dated
+ * row that scrolls into view. These are built once.
+ *
+ * A formatter keeps the time zone it was built in, and the phone's zone can
+ * change while the app is open. So the day is handed over as UTC and formatted
+ * in UTC, which gives the same answer in every zone.
+ */
+export function formatCalendarDay(
+  date: Date,
+  style: keyof typeof CALENDAR_DAY_OPTIONS
+): string {
+  let formatter = calendarDayFormatters.get(style);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-US", {
+      ...CALENDAR_DAY_OPTIONS[style],
+      timeZone: "UTC",
+    });
+    calendarDayFormatters.set(style, formatter);
+  }
+  return formatter.format(
+    Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())
+  );
 }
 
 export function generateSortOrder(

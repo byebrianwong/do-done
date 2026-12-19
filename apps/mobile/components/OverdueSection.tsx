@@ -20,7 +20,7 @@ import type { Task, UpdateTaskInput } from '@do-done/shared';
 import { hapticLight } from '@/lib/haptics';
 import { makeStyles, useLift } from '@/lib/use-theme';
 import { bulkRescheduleTasks, updateTask } from '@/lib/task-queries';
-import { prefersReducedMotion, useRowExit, type RowExit } from '@/lib/use-row-exit';
+import { CLAMPED_SHELL, prefersReducedMotion, useRowExit, type RowExit } from '@/lib/use-row-exit';
 import { LinkifiedText } from './LinkifiedText';
 
 function buildReschedule(
@@ -136,7 +136,7 @@ function OverdueCard({ tasks }: { tasks: Task[] }) {
 
   return (
     <Animated.View
-      style={[card.collapsing && styles.exitShell, card.style]}
+      style={[card.collapsing && CLAMPED_SHELL, card.style]}
       onLayout={card.onLayout}
     >
       <View style={styles.wrap}>
@@ -184,6 +184,7 @@ function OverdueCard({ tasks }: { tasks: Task[] }) {
             />
           ))}
       </View>
+      {card.motion}
     </Animated.View>
   );
 }
@@ -205,7 +206,7 @@ function OverdueRow({
   };
   return (
     <Animated.View
-      style={[exit.collapsing && styles.exitShell, exit.style]}
+      style={[exit.collapsing && CLAMPED_SHELL, exit.style]}
       onLayout={exit.onLayout}
     >
       <View style={styles.row}>
@@ -241,6 +242,7 @@ function OverdueRow({
           <Chip label="×" onPress={() => apply({ kind: 'remove' })} />
         </ScrollView>
       </View>
+      {exit.motion}
     </Animated.View>
   );
 }
@@ -382,7 +384,6 @@ const useStyles = makeStyles((c) => {
       gap: 6,
       paddingVertical: 7,
     },
-    exitShell: { overflow: 'hidden' as const },
     titleLine: {
       flexDirection: 'row',
       alignItems: 'center',

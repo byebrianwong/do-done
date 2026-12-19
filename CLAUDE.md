@@ -2120,8 +2120,12 @@ shopping item moving into or out of Got it, a section opened.
   `depart()` is the same fold without the hold or the sideways travel, for a
   row leaving without anything having happened to the task.
 - **The row's height is read from a view inside the shell**, not from the
-  shell. An arriving shell is zero high when it first lays out; the content
-  inside it still lays out at its natural height.
+  shell. An arriving shell is zero high when it first lays out. The content
+  inside it keeps its natural height only because the shell wears
+  `CLAMPED_SHELL`, which is `overflow: 'scroll'`. Both values crop the same, but
+  under `hidden` the layout engine offers the content the clamped height, so it
+  measured 0, had nothing to open towards, and popped in after 260ms. Every
+  arrival did that until this was found.
 - **Only rows a write marked arrive** (`lib/row-arrival.ts`). A row cannot tell
   a write from a virtualized remount, so the write paths mark the ids and a row
   asks once as it mounts. The mark lasts 8s until the first mount (a quick-add
@@ -2156,8 +2160,9 @@ shopping item moving into or out of Got it, a section opened.
 
 Reduce motion turns all of it off: rows arrive and leave with the data.
 
-**Not yet seen on a device.** Typecheck, the node tests and a full Metro
-bundle pass.
+**Seen on the Android emulator**, frame by frame: undoing a completion, and folding
+a section shut and open. The other arrivals have not been watched, and none of it
+has been seen on a phone.
 
 ## Dragging a row (mobile)
 
@@ -2377,6 +2382,69 @@ These changes took the same scroll from 36.7 to 22.2 billion instructions, and t
 thread from about 1.8s blocked to about 0.6s. Both figures, and the table, were
 measured with the Reanimated patch described below, which was later removed.
 
+### An idle animated view costs work on every frame
+
+**A view in a list row returns no animated style until it first moves.**
+Reanimated keeps a list of every view that has ever returned one, and it does not
+take an identity style such as `translateX: 0` as nothing. That whole list is
+used again, changed or not, in two places:
+
+- **On every scroll event during a fling on Android**, on the main thread.
+  `getPendingUpdates` in Reanimated 4.1.7 returns every view on the list, not the
+  ones that changed.
+- **On every React Native commit**, on the JS thread. On Android a scroll is a
+  commit per frame, because the scroll offset is kept in the view tree.
+
+Each idle row had five of these views and well over a hundred rows are mounted,
+so a list of still rows took most of the main thread while it scrolled. The views
+were the drag library's cell, the lift, the exit, the swipe and the ring.
+
+There are two ways to stay off the list, and a row uses both:
+
+- **Build the animation on first use.** `RowExitMotion`, `LiftMotion` and the
+  drag library's `CellMotion` draw nothing. They hold the shared values and the
+  animated style, and hand the style up to the row in a layout effect. The row
+  mounts one the first time it needs it. This also saves the setup for every row
+  that scrolls into view. Use it when JS starts the animation.
+- **Return `{}` until it first moves**, with a `moved` flag that then stays true
+  (`SwipeRow`, `FoldAway`, `usePopOnChange`, `TimelineTaskBlock`). Use it when a
+  gesture starts the animation, since a round trip to JS would be late.
+
+Both are sticky. A view that has moved goes on returning its style, identity
+included, so it gets the repeat updates the next section says Android needs.
+
+`lib/idle-rows.test.ts` reads the source and fails when a row gains an animated
+style that is there while idle. Nothing on screen looks wrong when that happens.
+
+**The drag library is patched** (`patches/react-native-draggable-flatlist@4.0.3.patch`).
+It is JavaScript only, so the Gradle problem below does not apply to it. Besides
+`CellMotion`, the patch does two things:
+
+- **A cell re-renders only when its row does.** The list re-renders every mounted
+  cell each time it mounts a few more, with a new `children` element, so the
+  library's own memo never skipped one.
+- **The scroll offset is reported to JS once per frame**, not twice, and not at
+  all when nobody listens.
+
+Two smaller costs went at the same time. Rows share one subscription to the
+project list (`useProjectById`) instead of an observer each, and day labels share
+their formatters (`formatCalendarDay`), since `toLocaleDateString` builds one per
+call and that takes most of a millisecond on Android.
+
+Measured by flinging All with 300 tasks, 16 flings in about 12 seconds, on a
+release build on the Android emulator. Three runs of each build, alternating, on
+a quiet Mac:
+
+| | Before | After |
+| --- | --- | --- |
+| Main thread, CPU time | 4.9 to 5.7s | 1.1 to 1.8s |
+| JS thread, CPU time | 7.9 to 8.3s | 3.3 to 4.6s |
+| Median frame | 26 to 28ms | 17 to 22ms |
+| Frames Android counts as janky | 4 to 9% | under 1% |
+
+Scrolling has not been tried on a real phone, or on iOS. On iOS the scroll itself
+does not commit every frame, so the gain there should be smaller.
+
 ### Do not make Reanimated skip unchanged transforms
 
 Reanimated compares `transform` by reference. A style worklet returns a new array every
@@ -2395,7 +2463,7 @@ the same way.
 The safe way to cut that cost is fewer animated views per row, which is what the section
 above does.
 
-If some other package with native code ever needs patching, do not use pnpm's
+If a package with native code ever needs patching, do not use pnpm's
 `patchedDependencies`. It names the package's folder `..._patch_hash=<hash>`, and the
 Android build stops on the `=` with "no such option". iOS, the typecheck and the Metro
 bundles all pass, so only a Gradle build shows it.
@@ -4228,6 +4296,11 @@ together:
   the completion, not an extension of it: the 680ms exit envelope, the hold the write waits
   out, and the undo window are all downstream and untouched.
 
+- **`energyThreshold` is what ends that spring.** The panel behind the row stays
+  mounted until it does. The spring used to set `restDisplacementThreshold`, which
+  Reanimated 4.1 no longer reads, so it ran on long after the row looked home and
+  the green panel showed through the completed row as it faded.
+
 The wait is a timer, not the spring's finish callback. That fires when the spring
 is *numerically* at rest — later than the frame the eye reads as landed, and never at all if
 anything interrupts it, and a swipe that silently failed to complete the task is far worse
@@ -4247,8 +4320,8 @@ the task. `swipeRelease` names the outcome instead.
   home. The widths come from constants beside the styles that draw them.
 - **A row caught mid-spring does not jump**: a drag starts from where the row is.
 - **While the buttons are out, a tap on the row only closes it**, the same as before.
-- **Not seen on Android.** Swiping, the buttons and completing were checked on the iOS
-  simulator. A plain swipe of about 0.35s did not open the panel there, on the old
+- **Checked on the iOS simulator and the Android emulator**, not on a phone: swiping,
+  the buttons and completing. On iOS, a plain swipe of about 0.35s did not open the panel there, on the old
   library as well as the new one, while faster and slower ones did.
 
 **Those three buttons may not be `Pressable`s**, and this is not a style preference. They
