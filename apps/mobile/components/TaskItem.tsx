@@ -42,7 +42,7 @@ import {
   toggleComplete,
   updateTask,
   useParentTask,
-  useProjects,
+  useProjectById,
 } from '@/lib/task-queries';
 import { useTaskSelection } from '@/lib/task-selection';
 import { readCount, type CountSource } from '@/lib/section-counts';
@@ -50,6 +50,7 @@ import { patchedTask, type LeavesSection } from '@/lib/row-leave';
 import { claimArrival } from '@/lib/row-arrival';
 import {
   prefersReducedMotion,
+  CLAMPED_SHELL,
   useRowExit,
   useOptimisticCompleted,
 } from '@/lib/use-row-exit';
@@ -302,13 +303,10 @@ function TaskItem({
     handleToggle();
   }
 
-  // Projects come from the shared query cache (deduped across rows). The ring
+  // From the shared query cache, over one subscription for every row. The ring
   // takes the project's colour and emoji; a task with no project keeps a
   // neutral ring rather than looking broken.
-  const { data: projects } = useProjects();
-  const project = task.project_id
-    ? (projects ?? []).find((p) => p.id === task.project_id) ?? null
-    : null;
+  const project = useProjectById(task.project_id);
   // On a dark surface the project's colour is lifted toward white, never
   // replaced, so Home is still the green the user picked.
   const ringColor = project?.color ? lift(project.color) : c.noProjectRing;
@@ -614,10 +612,10 @@ function TaskItem({
   return (
     // Collapse shell for the row's exit. The row shrinks its own height to
     // zero, so the rows below travel up on their own — DraggableFlatList never
-    // has to know anything happened. `overflow: hidden` is what makes the
+    // has to know anything happened. `CLAMPED_SHELL` is what makes the
     // clamped height actually crop rather than just overlap.
     <Animated.View
-      style={[exit.collapsing && styles.exitShell, exit.style]}
+      style={[exit.collapsing && CLAMPED_SHELL, exit.style]}
       // A row on its way out of view is not a target any more, and a screen
       // reader should not announce a row the list no longer holds.
       pointerEvents={departing ? 'none' : 'auto'}
@@ -759,6 +757,7 @@ function TaskItem({
     </Pressable>
     </SwipeRow>
     </View>
+    {exit.motion}
     </Animated.View>
   );
 }
@@ -843,7 +842,6 @@ const useStyles = makeStyles((c) => ({
   // Crops the row as the completion collapse clamps its height; without this
   // the content just overlaps the row below instead of appearing to leave.
   // Applied only while collapsing — see `CompletionExit.collapsing`.
-  exitShell: { overflow: 'hidden' as const },
   container: {
     flexDirection: 'row',
     // Top-align so the checkbox + priority bars sit on the title's first

@@ -126,7 +126,16 @@ export function SwipeRow({
     [enabled, leftWidth, rightWidth, complete, settle, start, x, opened, uncovered]
   );
 
-  const rowStyle = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
+  // Nothing until the first swipe, so an idle row is not one of the views
+  // Reanimated re-applies on every frame of a scroll.
+  const moved = useSharedValue(false);
+  const rowStyle = useAnimatedStyle(() => {
+    if (!moved.value) {
+      if (x.value === 0) return {};
+      moved.value = true;
+    }
+    return { transform: [{ translateX: x.value }] };
+  });
 
   return (
     <GestureDetector gesture={pan}>
