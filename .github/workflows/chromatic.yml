@@ -20,16 +20,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # Chromatic needs full history for baselines
 
       # pnpm version comes from package.json `packageManager` — don't
       # also pass `version:` here or pnpm/action-setup will refuse with
       # "Multiple versions of pnpm specified".
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           # Chromatic CLI v17 and later need Node 22 or newer.
           node-version: 22
