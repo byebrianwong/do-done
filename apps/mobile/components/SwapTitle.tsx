@@ -4,8 +4,7 @@
  * Two of the four tabs hold two views, and only the one you are on is named —
  * printing both would spend the width of the header on a word you are not
  * looking at. So the title is followed by a small tinted circle carrying two
- * arrows, which is the app's existing `pillbtn` (the Projects header's buttons)
- * at the size a title can take.
+ * arrows, and tapping either the word or the circle swaps.
  *
  * Two arrows rather than the other view's icon: a calendar beside "Today"
  * reads as "pick a date" and a star beside "Upcoming" reads as "favourite", and
@@ -36,6 +35,7 @@ import {
   rememberGlyphAngle,
   type SwapTab,
 } from '@/lib/swap-motion';
+import { HEADER_BUTTON_SIZE, HEADER_MAX_FONT_SCALE } from '@/components/ScreenHeader';
 import { useShownMode } from '@/components/SwapView';
 import {
   toggleAgendaMode,
@@ -95,38 +95,45 @@ export function SwapTitle({ tab, label, flipped, onSwap, swapsTo }: Props) {
   }));
 
   return (
-    <View style={styles.row}>
-      <Text style={styles.title}>{label}</Text>
-      <Pressable
-        onPress={onSwap}
-        // The pill is 28px so it sits under a 22px title without crowding it;
-        // hitSlop is what makes the target a thumb's worth.
-        hitSlop={10}
-        accessibilityRole="button"
-        accessibilityLabel={`Switch to ${swapsTo}`}
-        style={({ pressed }) => [
-          styles.pill,
-          pressed && styles.pressed,
-        ]}
+    // The word and the arrows are one button. The arrows alone were a 28px
+    // target, and the word beside them looked like part of the same control.
+    <Pressable
+      onPress={onSwap}
+      accessibilityRole="button"
+      accessibilityLabel={`${label}. Switch to ${swapsTo}`}
+      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+    >
+      <Text
+        style={styles.title}
+        numberOfLines={1}
+        maxFontSizeMultiplier={HEADER_MAX_FONT_SCALE}
       >
+        {label}
+      </Text>
+      <View style={styles.pill}>
         <Animated.View style={glyphStyle}>
-          <Ionicons name="swap-horizontal" size={17} color={c.accentText} />
+          <Ionicons name="swap-horizontal" size={18} color={c.accentText} />
         </Animated.View>
-      </Pressable>
-    </View>
+      </View>
+    </Pressable>
   );
 }
 
 const useStyles = makeStyles((c) => ({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  title: { fontSize: 22, fontWeight: '700', color: c.text },
+  row: {
+    flexShrink: 1,
+    height: HEADER_BUTTON_SIZE,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  title: { flexShrink: 1, fontSize: 24, fontWeight: '700', color: c.text },
   pill: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    // One step up from the indigo-50 (`accentSoft`) the 36px header buttons
-    // use: at 28px on the same grey the lighter tint stops reading as a
-    // control at all.
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    // One step up from `accentSoft` (indigo-50): at this size on the same grey
+    // the lighter tint stops reading as a control at all.
     backgroundColor: c.accentSoftStrong,
     alignItems: 'center',
     justifyContent: 'center',

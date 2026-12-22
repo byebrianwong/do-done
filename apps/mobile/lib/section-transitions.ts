@@ -114,6 +114,12 @@ export interface PlanOptions {
    * looks like.
    */
   foldRemovedSections?: boolean;
+  /**
+   * Tasks an action on the whole section just took out ("Reschedule all"). A
+   * row usually plays its own exit before it leaves the data. These have not,
+   * so they fold here, or the whole section would go in one frame.
+   */
+  leaving?: ReadonlySet<string>;
 }
 
 /**
@@ -136,6 +142,7 @@ export function planTransitions(
   const beforeByKey = new Map(before.map((s) => [s.key, s]));
   const afterByKey = new Map(after.map((s) => [s.key, s]));
   const toggled = new Set<string>();
+  const moved = new Set<string>();
 
   for (const s of after) {
     const was = beforeByKey.get(s.key);
@@ -167,11 +174,27 @@ export function planTransitions(
         const was = placeBefore.get(t.id);
         if (!was || was.key === s.key) continue;
         if (opts.dragged?.has(t.id)) continue;
-        // The section it left is still drawn, so there is somewhere to fold.
-        if (!afterByKey.has(was.key)) continue;
-        ghostRows.push({ sectionKey: was.key, task: was.task, index: was.index });
+        moved.add(t.id);
+        // Its old section has to be drawn for the row to fold in. One that has
+        // gone is drawn for that long only by `foldRemovedSections`.
+        if (afterByKey.has(was.key)) {
+          ghostRows.push({ sectionKey: was.key, task: was.task, index: was.index });
+        } else if (!opts.foldRemovedSections) {
+          continue;
+        }
         arriving.add(rowId(s.key, t.id));
       }
+    }
+  }
+
+  if (opts.leaving?.size) {
+    for (const s of after) {
+      if (toggled.has(s.key)) continue;
+      const still = new Set(s.data.map((t) => t.id));
+      beforeByKey.get(s.key)?.data.forEach((task, index) => {
+        if (!opts.leaving!.has(task.id) || still.has(task.id) || moved.has(task.id)) return;
+        ghostRows.push({ sectionKey: s.key, task, index });
+      });
     }
   }
 
@@ -187,9 +210,10 @@ export function planTransitions(
           kept++;
           continue;
         }
-        // The header alone. Its rows have either played their own exit by now
-        // or have nothing to fold from.
-        ghostSections.push({ section: { ...s, data: [] }, index: kept });
+        // The header, and the rows that have not played an exit of their own:
+        // those that moved to another section, and those a bulk action took.
+        const data = s.data.filter((t) => moved.has(t.id) || opts.leaving?.has(t.id));
+        ghostSections.push({ section: { ...s, data }, index: kept });
       }
     }
   }

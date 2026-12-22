@@ -23,5 +23,5 @@ appId: com.beamer408.dodone
     id: "login-submit"
     waitToSettleTimeoutMs: 300
 - extendedWaitUntil:
-    visible: "Switch to Upcoming"
+    visible: ".*Switch to Upcoming"
     timeout: 60000

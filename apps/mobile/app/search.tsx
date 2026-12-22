@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
-  Pressable,
   StyleSheet,
   Text,
   TextInput,
@@ -15,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import TaskItem from '@/components/TaskItem';
 import TaskEditModalV2 from '@/components/TaskEditModalV2';
 import { ListActionsMenu } from '@/components/ListActionsMenu';
+import { HeaderButton } from '@/components/ScreenHeader';
 import { invalidateTasks, useSearchTasks } from '@/lib/task-queries';
 import { makeStyles, useColors } from '@/lib/use-theme';
 import type { Task } from '@do-done/shared';
@@ -48,10 +48,8 @@ export default function SearchScreen() {
   return (
     <View style={styles.container}>
       <Stack.Screen options={{ headerShown: false }} />
-      <View style={[styles.bar, { paddingTop: insets.top + 8 }]}>
-        <Pressable onPress={() => router.back()} hitSlop={8} style={styles.backBtn}>
-          <Ionicons name="chevron-back" size={24} color={c.accent} />
-        </Pressable>
+      <View style={[styles.bar, { paddingTop: insets.top + 4 }]}>
+        <HeaderButton icon="chevron-back" label="Back" onPress={() => router.back()} />
         <View style={styles.inputWrap}>
           <Ionicons name="search" size={18} color={c.textFaint} />
           <TextInput
@@ -109,17 +107,16 @@ export default function SearchScreen() {
 
 const useStyles = makeStyles((c) => ({
   container: { flex: 1, backgroundColor: c.background },
+  // The buttons bring their own space on either side of the field.
   bar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingBottom: 10,
-    paddingHorizontal: 12,
+    paddingBottom: 4,
+    paddingHorizontal: 4,
     backgroundColor: c.surface,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: c.border,
   },
-  backBtn: { padding: 2 },
   inputWrap: {
     flex: 1,
     flexDirection: 'row',

@@ -7,7 +7,7 @@
  * for the control, and `components/SwapView.tsx` for how the swap moves.
  *
  * Both views can also be drawn on a time axis (`TimelineView`): Today as a day
- * view, Upcoming as a 3-day view. `AgendaLayoutToggle` in each header switches.
+ * view, Upcoming as a 3-day view. The ⋯ menu in each header switches.
  */
 import React from 'react';
 

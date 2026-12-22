@@ -4,6 +4,7 @@ import {
   StyleSheet,
   Text,
   View,
+  type AccessibilityActionEvent,
   type ViewStyle,
 } from 'react-native';
 import Animated from 'react-native-reanimated';
@@ -25,7 +26,7 @@ import {
   nextOccurrenceNotice,
   todayLocalISO,
 } from '@do-done/shared';
-import type { Task as SharedTask, UpdateTaskInput } from '@do-done/shared';
+import type { Task as SharedTask } from '@do-done/shared';
 import { hapticLight, hapticMedium, hapticSuccess } from '@/lib/haptics';
 import { claimStreakDay } from '@/lib/completion-streak';
 import {
@@ -46,6 +47,8 @@ import {
 } from '@/lib/task-queries';
 import { useTaskSelection } from '@/lib/task-selection';
 import { readCount, type CountSource } from '@/lib/section-counts';
+import { dayPhrase, rescheduleInput } from '@/lib/reschedule';
+import { ringLabel, rowActions, rowLabel } from '@/lib/row-label';
 import { patchedTask, type LeavesSection } from '@/lib/row-leave';
 import { claimArrival } from '@/lib/row-arrival';
 import {
@@ -180,24 +183,6 @@ interface TaskItemProps {
    * drops it.
    */
   departing?: boolean;
-}
-
-function buildReschedule(
-  task: Task,
-  target: { kind: 'date'; date: string } | { kind: 'remove' }
-): UpdateTaskInput {
-  if (target.kind === 'remove') {
-    return {
-      scheduled_date: null,
-      deadline_date: null,
-      deadline_time: null,
-    };
-  }
-  const input: UpdateTaskInput = { scheduled_date: target.date };
-  if (task.deadline_date && task.deadline_date < target.date) {
-    input.deadline_date = target.date;
-  }
-  return input;
 }
 
 function TaskItem({
@@ -484,9 +469,9 @@ function TaskItem({
    * that never sent anything at all pass for working; `updateTask` puts the
    * row back, and this says why it came back.
    */
-  function applyTarget(target: Parameters<typeof buildReschedule>[1]) {
+  function reschedule(date: string) {
     hapticLight();
-    const input = buildReschedule(task, target);
+    const input = rescheduleInput(task, date);
     const leaving =
       !prefersReducedMotion() &&
       !!leavesSection?.(task, patchedTask(task, input));
@@ -496,11 +481,28 @@ function TaskItem({
     }
     void updateTask(task.id, input, {
       holdMs: leaving ? TASK_MOVE_EXIT_MS : 0,
-    }).catch(() => {
-      movingFrom.current = null;
-      if (leaving) exit.cancel();
-      toast.show({ message: `Couldn't reschedule “${task.title}”` });
-    });
+      callerShowsNotice: true,
+    })
+      .then(({ notice, undo }) => {
+        const message = `Scheduled “${task.title}” for ${dayPhrase(date)}`;
+        toast.show({
+          message: notice ? `${message}. ${notice}` : message,
+          undo: undo ? () => undoReschedule(undo) : undefined,
+        });
+      })
+      .catch(() => {
+        movingFrom.current = null;
+        if (leaving) exit.cancel();
+        toast.show({ message: `Couldn't reschedule “${task.title}”` });
+      });
+  }
+
+  async function undoReschedule(undo: () => Promise<void>) {
+    try {
+      await undo();
+    } catch {
+      toast.show({ message: `Couldn't undo. “${task.title}” is still rescheduled.` });
+    }
   }
 
   /**
@@ -573,7 +575,7 @@ function TaskItem({
             label="Today"
             onPress={() => {
               swipeRef.current?.close();
-              applyTarget({ kind: 'date', date: todayLocalISO() });
+              reschedule(todayLocalISO());
             }}
           />
           <SwipeActionButton
@@ -582,7 +584,7 @@ function TaskItem({
             label="Tomorrow"
             onPress={() => {
               swipeRef.current?.close();
-              applyTarget({ kind: 'date', date: addDaysLocalISO(1) });
+              reschedule(addDaysLocalISO(1));
             }}
           />
         </>
@@ -608,6 +610,21 @@ function TaskItem({
     hideScheduledDay,
   }).join(' · ');
   const estimate = completed ? '' : rowEstimate(task);
+
+  function handleAccessibilityAction(e: AccessibilityActionEvent) {
+    switch (e.nativeEvent.actionName) {
+      case 'activate':
+        return handleRowPress();
+      case 'toggle':
+        return handleToggle();
+      case 'today':
+        return reschedule(todayLocalISO());
+      case 'tomorrow':
+        return reschedule(addDaysLocalISO(1));
+      case 'delete':
+        return handleDelete();
+    }
+  }
 
   return (
     // Collapse shell for the row's exit. The row shrinks its own height to
@@ -652,6 +669,17 @@ function TaskItem({
       // have fired `onPress`, so a list that can't reorder would eat a slow tap.
       onLongPress={longPress === 'drag' ? handleRowLongPress : undefined}
       delayLongPress={ROW_DRAG_HOLD_MS}
+      accessibilityRole={selectionActive ? 'checkbox' : 'button'}
+      accessibilityState={selectionActive ? { checked: selected } : undefined}
+      accessibilityLabel={rowLabel({
+        title: task.title,
+        completed,
+        gutter,
+        subline,
+        estimate,
+      })}
+      accessibilityActions={selectionActive ? undefined : rowActions(completed)}
+      onAccessibilityAction={handleAccessibilityAction}
     >
       {/* The urgency column. Always the same width, so nothing shifts when a
           task stops being late — and empty on the great majority of rows. */}
@@ -675,6 +703,9 @@ function TaskItem({
         testID={`ring ${task.title}`}
         onPress={handleLeadingPress}
         hitSlop={8}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: selectionActive ? selected : completed }}
+        accessibilityLabel={ringLabel(task.title, selectionActive)}
         style={styles.ringSlot}
       >
         {/* A hairline copy of the ring, expanding out of it and dissolving.

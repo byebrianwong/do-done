@@ -555,6 +555,8 @@ export default function QuickAddComposer({
                 ) : null}
                 <Pressable
                   testID="quick-add-submit"
+                  accessibilityRole="button"
+                  accessibilityLabel="Add task"
                   style={({ pressed }) => [
                     styles.sendBtn,
                     (pressed || !text.trim()) && styles.sendBtnMuted,

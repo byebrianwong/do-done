@@ -594,6 +594,30 @@ new vocabulary in the change.
 All. On the Inbox itself the badge would be telling you what you are already
 reading. The badge is what keeps triage visible now that the Inbox has no tab.
 
+### Title bars (mobile)
+
+**Every title bar is built from `components/ScreenHeader.tsx`.** The seven screens on
+the tabs draw `ScreenHeader`. Screens with the native bar put the same buttons in
+`headerRight`, inside `HeaderActions`.
+
+- **A button is 48dp square on Android and 44pt on iOS, with no `hitSlop`.** They were
+  30dp boxes, 4dp apart, with 8dp of `hitSlop`. React Native gives an overlap to the
+  later sibling, so a tap on the right edge of one button opened the next one. Make the
+  box bigger instead; `lib/screen-header.test.ts` fails on a `hitSlop` there.
+- **`HeaderButton` requires a `label`**, because it has no text of its own.
+- **The whole title swaps the view**, not only the arrows beside it.
+- **Every ⋯ menu ends with Completed and Settings.** `ListActionsMenu` adds them, so a
+  screen passes only its own rows. Each screen used to list its own, and Upcoming, All
+  and Inbox had no way to Settings.
+- **`canSelect={false}` leaves out "Select tasks"** where there are no task rows: the
+  Lists and Projects tabs, and the timeline.
+- **Search is in the bar on every tab.**
+- **Every button that shows only an icon needs an `accessibilityLabel`.**
+  `lib/labels.test.ts` reads the JSX and fails on one without. A task row says its
+  urgency in words and offers its swipes as actions (`lib/row-label.ts`), because a
+  screen reader cannot see the colours or swipe the row.
+- **Use `AppSwitch`, not React Native's `Switch`.** Android's default knob is teal.
+
 ### Lists and Projects remember where you were
 
 Both tabs are **stacks**, not screens (`app/(tabs)/lists/`,
@@ -647,14 +671,18 @@ A task repeats when `tasks.recurrence_rule` holds an RRULE string such as
 `FREQ=WEEKLY`. Null means it does not repeat.
 
 **Both editors pick from `RECURRENCE_PRESETS`** (`packages/shared/src/task-row.ts`):
-Daily, Weekdays, Weekly, Monthly. The row subline prints its label from the same
-list, so a picked rule reads the same everywhere.
+Daily, Weekdays, Weekly, Monthly.
 
-- **Web's control is a Repeat button in the editor's schedule row**, beside the
-  time and the deadline (`RepeatField` in `task-edit-modal-v2.tsx`). Its rows come
-  from `repeatChoices` in `apps/web/src/lib/repeat-options.ts`.
-- **The null preset reads "Does not repeat" on web**, not "None". In a list of
+- **The control is a Repeat button beside the date and time**, on web
+  (`RepeatField` in `task-edit-modal-v2.tsx`) and on mobile (a chip in
+  `ScheduleCalendar`). On mobile it used to be the last line of the sheet, under
+  the attachments, in 12px grey. Both take their rows from `repeatChoices` in
+  `packages/shared/src/repeat-options.ts`.
+- **The null preset reads "Does not repeat"**, not "None". In a list of
   frequencies "None" looks like a missing value rather than a choice.
+- **A row names the days of a rule that is not a preset**: "Repeats Mon, Wed,
+  Fri" (`repeatPhrase` in `packages/shared/src/recurrence.ts`). It used to say
+  "Repeats custom", which left the editor as the only place to find out.
 - **A rule that is not a preset gets its own selected row**, named by
   `formatRrule`. Quick-add writes these ("every monday and friday" →
   `FREQ=WEEKLY;BYDAY=MO,FR`), and without the row the picker would show nothing
@@ -771,8 +799,8 @@ behave the same. A finished occurrence is left alone: it is history too.
 **The Agenda tab can draw its two views on a time axis.** Today becomes a day
 view and Upcoming a 3-day view. Timed tasks and Google Calendar events are
 blocks at their time, and everything with a day but no time sits in an
-"Anytime" strip above the grid. A clock button in the header switches to the
-timeline, and a list button switches back.
+"Anytime" strip above the grid. "Show as timeline" and "Show as list" in the ⋯
+menu switch between the two.
 
 | Piece | Where |
 | --- | --- |
@@ -799,7 +827,11 @@ under the title says which days are on screen.
   swap.
 - **A Display option was the other candidate.** It was rejected because the
   Display sheet changes what a list shows and how it groups, and none of its
-  axes apply to a time grid. A header button is one tap and says what it does.
+  axes apply to a time grid.
+- **It was a header button until the buttons grew to full size** (*Title bars
+  (mobile)*). Four of them left no room for the title. The app remembers the
+  choice, so it is made rarely. The row waits for the menu's sheet to close
+  before it switches, because the sheet belongs to the screen being replaced.
 - **No 7-day grid.** Seven columns at phone width leave about 45pt each, too
   narrow for a title. Upcoming's list already covers a week.
 
@@ -964,6 +996,10 @@ had no Display menu, and so no way to hide subtasks. They now use
 `viewKey`s (`inbox`, `project`, `tag`, `completed`) so a preference set on the
 laptop is the one the phone opens with.
 
+- **The Display sheet does not offer shopping lists as project filters**
+  (`filterableProjects` in `lib/display-projects.ts`). No task view shows a list's
+  items, so filtering by one always gave an empty screen. One that is already
+  selected stays, so it can be switched off.
 - **`project` and `tag` each have one config, not one per project or tag** — same
   as web. A per-id key would reset itself every time a tag was coined.
 - **Their defaults are web's defaults.** This changed two screens visibly: a
@@ -2139,10 +2175,10 @@ shopping item moving into or out of Got it, a section opened.
 - **Section changes keep ghosts** (`lib/section-transitions.ts`). A row that
   leaves the data is gone on the next render, so folding it shut means drawing
   it for the length of the fold. That covers a section collapsing, a task moving
-  between Today's Focus and Other tasks, and the header of a group whose last
+  between Today's sections, and the header of a group whose last
   task left on a list with `hideEmptyGroups`. Any other config change (a
   regroup, a filter) snaps.
-- **Today keys Focus rows apart** (`rowKey` takes the section now), so a task
+- **Today keys rows by section** (`rowKey` takes the section now), so a task
   promoted into Focus mounts fresh and opens there while its old row folds
   below the header. The two heights add up to one row throughout, so the rows
   under both stay still. A task the user dragged across is left alone.
@@ -2206,10 +2242,7 @@ task.
   both the confirmation that the ⋯ item was heard and the only way out. Its five
   buttons are withheld until something is picked; a row of controls that would act on
   nothing invites a tap that does nothing.
-- **A few top bars got shorter rather than longer.** Today's Completed and Settings,
-  and All's Completed, moved into the ⋯ menu: they are destinations rather than
-  actions on the list, and five indigo icons beside "Today" crowded the heading.
-  The menu opens as a bottom sheet, like every other menu in the app — an anchored
+- **The menu opens as a bottom sheet**, like every other menu in the app. An anchored
   popover would have to know the height of two different kinds of header, and the
   sheet lands under the thumb.
 - **A menu row that opens another modal has to wait for this one to go.** On iOS a
@@ -2223,6 +2256,10 @@ task.
   button row when the first task is picked. Its sheets are rendered outside the bar:
   picking an option ends selection in the same tick as it closes the sheet, and the
   sheet has to stay mounted to slide away. Android's back button ends the mode.
+- **The bar's top row is as tall as the tab bar's**, so the tab icons no longer show
+  above it, and "Done" fills that height. The plus button goes away while the mode is
+  on, because the bar covered the lower half of it.
+- **Every bulk action can be undone** (*Undo for reschedules and bulk actions*).
 
 The cost is discoverability: nothing on the row now says it can be dragged. That is
 already true of the projects list, and the alternative was a permanent visual cost on
@@ -3070,6 +3107,10 @@ the virtual pet.
   `pictureKey`: the days, the wilt, the size and the running bundle), takes a
   snapshot, saves it in the cache folder and unmounts the GL view. The full
   garden screen is still live. The cost: the strip no longer sways.
+- **On Today the garden is a 72dp row**: a small picture with the caption beside
+  it. It was a 160dp banner. With a few overdue tasks and the day's events below
+  it, the first task that could be ticked off started 71% of the way down the
+  screen.
 - **three.js loads only when something is drawn.** `GardenStrip` and
   `GardenWidgetSnapshot` `require` `GardenScene` at the moment they need it,
   so a launch with a current picture never evaluates three.js or compiles a
@@ -4039,15 +4080,13 @@ move         fade where it stands, then close         moved
 Constants are `TASK_MOVE_*` in `packages/shared/src/constants.ts`, tested beside
 the deletion's in `delete-motion.test.ts`. `useRowExit().startMove()` plays it.
 
-It plays in four places. Each used to make the row vanish in one frame, and the
+It plays in two places. Each used to make the row vanish in one frame, and the
 rows below jumped up a row height.
 
 | Where | What moves the row |
 | --- | --- |
 | Swipe left → Today / Tomorrow | `updateTask(id, input, { holdMs })` |
 | Reopening on the Completed screen | `toggleComplete(id, false, { holdMs })` |
-| A row's chip on Today's Overdue card | `updateTask`, as the swipe |
-| "Reschedule all" on that card, or its last row | `bulkRescheduleTasks(ids, date, { holdMs })`; the whole card closes |
 
 - **The write goes out on the tap; only the cache patch waits.** Same contract
   as `deleteTask`'s `holdMs`. A failed write never moves the row, and the row
@@ -4058,17 +4097,34 @@ rows below jumped up a row height.
   `leavesSection` predicate built from the function it places rows with
   (`lib/row-leave.ts`): Today's universe, Upcoming's `upcomingSectionKey`, or
   `applyDisplay` for `GroupedTaskList`. A row whose section does not change gets
-  no exit. Moving between Focus and Other on Today is a move within the list.
+  no exit. Moving between Overdue, Focus and Other on Today is a move within the
+  list.
 - **A row that moves to another section of the same list snaps back to full
   height when the patch lands.** The list keys rows by id, so it reuses the
   collapsed instance in the new section. Left alone, that is the row-key trap
   in *The item row*: a row drawn at zero height. `TaskItem` calls
   `useRowExit().reset()` in a layout effect when the task it was moving
   changes, so the reset lands before that frame is painted.
-- **The Overdue card goes through the cache now.** It called the API directly,
-  with no optimistic patch and no auto-sync notice, and showed a spinner for a
-  round trip. Every action on it takes a task off the card, so every action
-  plays the exit.
+
+### Overdue is an ordinary section on Today (mobile)
+
+**A late task on Today can be opened, ticked, swiped, selected and dragged like
+any other row.** Overdue used to be a red card in the list's header, with rows of
+its own that offered reschedule buttons and nothing else. A late task could not be
+opened or completed from Today, and "Select tasks" skipped it.
+
+- **It is the first section of Today's list**, and is left out when nothing is late.
+- **"Reschedule all" in its header opens the quick days** for every task in it. It is
+  a `SectionHeaderAction`, a gesture-handler button, because the header is pinned
+  (see `SectionHeaderButton`).
+- **The rows fold away after it.** They have played no exit of their own, so
+  `noteLeaving` names them and `planTransitions` keeps them, and their header, as
+  ghosts for the length of the fold.
+- **Dragging a task out of Overdue also schedules it for today**, or it would go
+  straight back. A drop into Overdue is refused.
+- **`rescheduleInput` (`lib/reschedule.ts`) builds every one of these writes.** It
+  moves a deadline that would be left in the past. Left behind, the deadline keeps the
+  task overdue.
 
 ### A row that moves to another list (web)
 
@@ -4248,6 +4304,30 @@ back. The Undo button was misreporting what it did.
   directly rather than calling `list()`, so without the second one a deleted task simply
   stayed on screen. The real app has no equivalent gap; its lists are server components
   that go through `TasksApi` like everything else.
+
+### Undo for reschedules and bulk actions (mobile)
+
+**A swipe to Today or Tomorrow, every action on the bulk bar and "Reschedule all"
+show a toast with Undo.** Bulk delete used to ask first and say "This cannot be
+undone", which was false. It does not ask now, the same as deleting one task.
+
+| Piece | Where |
+| --- | --- |
+| Which fields go back, in what order, and the toast's words | `lib/undo-write.ts` (pure) |
+| The writes | `undoFieldChanges`, `reopenTasks` and `restoreTasks` in `lib/task-queries.ts` |
+
+- **`updateTask` and the `bulk*` writes return `undo`.** It puts back the fields the
+  write changed, for the rows that landed, and throws if any did not go back.
+- **The rows return on the tap**, into the lists they were in before the write. The
+  refetch has usually dropped them from those by then.
+- **A status goes back in a second write.** The status ↔ schedule setting moves a task
+  to Next when its date changes, and the undo changes the date again. It ignores a
+  status sent in the same write as a date.
+- **The auto-sync notice goes in the same toast** (`callerShowsNotice`). One toast shows
+  at a time, so a second would replace the first and take its Undo away.
+- **Undoing a bulk move sends parents before subtasks**, because moving a parent moves
+  its subtasks. A subtask that was filed elsewhere, and was not selected, stays in its
+  parent's project.
 
 ### The undo window
 
@@ -5097,7 +5177,7 @@ sheet (mobile)*. `ProjectFormHost` was left as it is.
 
 **Where it is opened from differs by screen, and the reason is the header.** A list's
 detail bar has no ⋯ menu, so editing is a pencil beside "Put away". A project's already
-spends two slots on Display and ⋯, so **Edit project** is a row in that menu instead: a
+has Display and ⋯, so **Edit project** is a row in that menu instead: a
 third icon for an action taken once or twice in a project's life is the trade this app
 keeps refusing elsewhere.
 

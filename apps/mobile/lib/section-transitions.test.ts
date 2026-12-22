@@ -139,6 +139,47 @@ describe('planTransitions: removed sections', () => {
   });
 });
 
+describe('planTransitions: a section that leaves with rows in it', () => {
+  const opts = {
+    collapsedBefore: none,
+    collapsedAfter: none,
+    trackMoves: true,
+    foldRemovedSections: true,
+  };
+
+  // "Reschedule all" on Today's Overdue section. The rows have played no exit
+  // of their own, so without this the whole section goes in one frame.
+  it('folds the rows a bulk action took, with their header', () => {
+    const plan = planTransitions(
+      [sec('overdue', '1', '2'), sec('other', '3')],
+      [sec('other', '3')],
+      { ...opts, leaving: new Set(['1', '2']) }
+    );
+    expect(shape(withGhosts([sec('other', '3')], plan))).toEqual(['overdue:1,2', 'other:3']);
+  });
+
+  it('opens a row in its new section while it folds in the old one', () => {
+    const after = [sec('other', '3', '1')];
+    const plan = planTransitions([sec('overdue', '1'), sec('other', '3')], after, opts);
+    expect([...plan.arriving]).toEqual([rowId('other', '1')]);
+    expect(shape(withGhosts(after, plan))).toEqual(['overdue:1', 'other:3,1']);
+  });
+
+  it('folds only the header when the last row played its own exit', () => {
+    const plan = planTransitions([sec('overdue', '1'), sec('other')], [sec('other')], opts);
+    expect(shape(withGhosts([sec('other')], plan))).toEqual(['overdue:', 'other:']);
+  });
+
+  it('folds the rows that went when some of a bulk action failed', () => {
+    const after = [sec('overdue', '2')];
+    const plan = planTransitions([sec('overdue', '1', '2')], after, {
+      ...opts,
+      leaving: new Set(['1', '2']),
+    });
+    expect(plan.ghostRows.map((g) => g.task.id)).toEqual(['1']);
+  });
+});
+
 describe('withGhosts', () => {
   it('puts ghost rows back where they stood', () => {
     const plan = planTransitions(before(), afterMove(), {

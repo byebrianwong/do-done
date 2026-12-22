@@ -513,7 +513,13 @@ export function LocationReminderSheet({
         <Pressable onPress={() => {}} style={styles.sheet}>
           <View style={styles.header}>
             <Text style={styles.title}>Remind me at</Text>
-            <Pressable onPress={onClose} hitSlop={10} style={styles.closeBtn}>
+            <Pressable
+              onPress={onClose}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="Close"
+              style={styles.closeBtn}
+            >
               <Ionicons name="close" size={18} color={c.textFaint} />
             </Pressable>
           </View>
@@ -538,7 +544,12 @@ export function LocationReminderSheet({
             />
             {searching ? <ActivityIndicator size="small" color={c.accent} /> : null}
             {query.length > 0 && !searching ? (
-              <Pressable onPress={() => setQuery('')} hitSlop={8}>
+              <Pressable
+                onPress={() => setQuery('')}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Clear search"
+              >
                 <Ionicons name="close-circle" size={16} color={c.borderStrong} />
               </Pressable>
             ) : null}

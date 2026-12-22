@@ -21,8 +21,19 @@ import {
 } from './section-transitions';
 import { ROW_ARRIVE_MS, prefersReducedMotion } from './use-row-exit';
 
-/** How long a drag stays "just dragged", covering the write's cache patch. */
-const DRAGGED_MS = 3_000;
+/** How long an id stays noted, covering the write's cache patch. */
+const NOTED_MS = 3_000;
+
+function noteIds(noted: Map<string, number>, ids: readonly string[]): void {
+  const now = Date.now();
+  for (const [id, at] of noted) if (now - at >= NOTED_MS) noted.delete(id);
+  for (const id of ids) noted.set(id, now);
+}
+
+function recentIds(noted: Map<string, number>): Set<string> {
+  const now = Date.now();
+  return new Set([...noted].filter(([, at]) => now - at < NOTED_MS).map(([id]) => id));
+}
 
 export interface SectionTransitionOptions {
   /** Section keys currently collapsed (`config.collapsed`). */
@@ -48,6 +59,8 @@ export interface SectionTransitions {
   isDepartingSection: (sectionKey: string) => boolean;
   /** Call from a drop that moved a task between sections. */
   noteDragged: (taskId: string) => void;
+  /** Call before a write that takes these tasks out of a section together. */
+  noteLeaving: (taskIds: readonly string[]) => void;
   /** A section's ids without its ghosts, for the order a drop writes. */
   liveIds: (sectionKey: string, ids: string[]) => string[];
   /** A section's tasks without its ghosts, for counts. */
@@ -68,12 +81,15 @@ export function useSectionTransitions(
   }, [sections, collapsedKey]);
 
   const dragged = useRef(new Map<string, number>());
-  const noteDragged = useCallback((taskId: string) => {
-    const now = Date.now();
-    for (const [id, at] of dragged.current)
-      if (now - at >= DRAGGED_MS) dragged.current.delete(id);
-    dragged.current.set(taskId, now);
-  }, []);
+  const noteDragged = useCallback(
+    (taskId: string) => noteIds(dragged.current, [taskId]),
+    []
+  );
+  const leaving = useRef(new Map<string, number>());
+  const noteLeaving = useCallback(
+    (taskIds: readonly string[]) => noteIds(leaving.current, taskIds),
+    []
+  );
 
   const [prev, setPrev] = useState({
     drawn,
@@ -100,12 +116,6 @@ export function useSectionTransitions(
   ) {
     let next = NO_TRANSITIONS;
     if (prev.resetKey === opts.resetKey && !prefersReducedMotion()) {
-      const now = Date.now();
-      const recent = new Set(
-        [...dragged.current]
-          .filter(([, at]) => now - at < DRAGGED_MS)
-          .map(([id]) => id)
-      );
       next = carryGhosts(
         plan,
         planTransitions(prev.drawn, drawn, {
@@ -113,7 +123,8 @@ export function useSectionTransitions(
           collapsedAfter: new Set(opts.collapsed),
           trackMoves: opts.trackMoves,
           foldRemovedSections: opts.foldRemovedSections,
-          dragged: recent,
+          dragged: recentIds(dragged.current),
+          leaving: recentIds(leaving.current),
         }),
         drawn,
         opts.trackMoves === true
@@ -141,7 +152,13 @@ export function useSectionTransitions(
   const shown = useMemo(() => withGhosts(drawn, plan), [drawn, plan]);
 
   const ghostIds = useMemo(
-    () => new Set(plan.ghostRows.map((g) => rowId(g.sectionKey, g.task.id))),
+    () =>
+      new Set([
+        ...plan.ghostRows.map((g) => rowId(g.sectionKey, g.task.id)),
+        ...plan.ghostSections.flatMap(({ section }) =>
+          section.data.map((t) => rowId(section.key, t.id))
+        ),
+      ]),
     [plan]
   );
   const ghostSectionKeys = useMemo(
@@ -187,5 +204,6 @@ export function useSectionTransitions(
     isDeparting,
     isDepartingSection,
     noteDragged,
+    noteLeaving,
   };
 }

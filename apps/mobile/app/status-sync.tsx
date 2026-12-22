@@ -5,7 +5,6 @@ import {
   ScrollView,
   Pressable,
   StyleSheet,
-  Switch,
   ActivityIndicator,
   Alert,
 } from 'react-native';
@@ -22,6 +21,7 @@ import {
 import { getTasksApi, getUserPrefsApi } from '@/lib/supabase';
 import { queryClient } from '@/lib/query-client';
 import { taskKeys } from '@/lib/task-queries';
+import { AppSwitch } from '@/components/AppSwitch';
 import { makeStyles, useColors } from '@/lib/use-theme';
 
 /**
@@ -245,11 +245,10 @@ export default function StatusSyncScreen() {
               overdue tasks count as near.
             </Text>
           </View>
-          <Switch
+          <AppSwitch
             value={settings.status_sync_promote}
             disabled={saving}
             onValueChange={(v) => void save({ status_sync_promote: v })}
-            trackColor={{ false: c.borderStrong, true: c.accentFill }}
           />
         </View>
 
@@ -263,11 +262,10 @@ export default function StatusSyncScreen() {
               date you pick yourself always wins.
             </Text>
           </View>
-          <Switch
+          <AppSwitch
             value={settings.status_sync_backfill}
             disabled={saving}
             onValueChange={(v) => void save({ status_sync_backfill: v })}
-            trackColor={{ false: c.borderStrong, true: c.accentFill }}
           />
         </View>
       </View>

@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { Task } from "./schemas.js";
 import { formatCalendarDay } from "./utils.js";
 import {
-  recurrenceShortLabel,
   rowEstimate,
   rowGutter,
   rowSchedule,
@@ -177,6 +176,17 @@ describe("rowSubline", () => {
     ).toEqual(["Today", "Repeats daily", "Home"]);
   });
 
+  // Quick-add writes these. The row used to say "Repeats custom", which left
+  // the editor as the only place to find out which days.
+  it.each([
+    ["FREQ=WEEKLY;BYDAY=MO,WE,FR", "Repeats Mon, Wed, Fri"],
+    ["FREQ=WEEKLY;INTERVAL=2", "Repeats every 2 weeks"],
+    ["FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", "Repeats weekdays"],
+    ["FREQ=HOURLY", "Repeats custom"],
+  ])("says what %s means", (recurrence_rule, text) => {
+    expect(rowSubline(task({ recurrence_rule }), { now: NOW })).toEqual([text]);
+  });
+
   // A finished task's scheduled date is no longer actionable, and printing it
   // would label most of a Completed list "3 days ago".
   it("says only when a finished task was finished", () => {
@@ -225,20 +235,6 @@ describe("rowEstimate", () => {
     expect(rowEstimate(task())).toBe("");
     expect(rowEstimate(task({ duration_minutes: 45 }))).toBe("45m");
     expect(rowEstimate(task({ duration_minutes: 120 }))).toBe("2h");
-  });
-});
-
-describe("recurrenceShortLabel", () => {
-  it("matches the presets the picker writes", () => {
-    expect(recurrenceShortLabel(null)).toBe("None");
-    expect(recurrenceShortLabel("FREQ=DAILY")).toBe("Daily");
-    expect(recurrenceShortLabel("FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR")).toBe(
-      "Weekdays"
-    );
-  });
-
-  it("calls anything hand-written Custom", () => {
-    expect(recurrenceShortLabel("FREQ=YEARLY;INTERVAL=2")).toBe("Custom");
   });
 });
 

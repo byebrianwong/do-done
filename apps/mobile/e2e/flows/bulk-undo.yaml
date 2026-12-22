@@ -1,0 +1,33 @@
+# Deleting several tasks at once offers Undo, and Undo brings them back.
+#
+# The delete used to ask first and say "This cannot be undone", which was false.
+appId: com.beamer408.dodone
+env:
+  FLOW: bulk-undo
+---
+- runFlow: ../lib/login.yaml
+- tapOn:
+    text: "Tasks"
+    waitToSettleTimeoutMs: 300
+- tapOn: "More actions"
+- tapOn: "Select tasks"
+- tapOn: "Sweep the porch"
+- tapOn: "Empty the bins"
+- assertVisible: "2 selected"
+# The select bar used to cover the lower half of it.
+- assertNotVisible:
+    id: "quick-add-button"
+- assertVisible: "Delete"
+- takeScreenshot: selecting
+# Presses Delete, then Undo. Undo is there for nine seconds, and Maestro can
+# take longer than that to reach it.
+- runScript: ../lib/gesture.js
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Sweep the porch"
+- runFlow:
+    file: ../lib/see.yaml
+    env:
+      TEXT: "Empty the bins"
+- takeScreenshot: undone

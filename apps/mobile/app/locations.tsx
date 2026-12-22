@@ -243,14 +243,24 @@ function PlaceCard({
             </Text>
           ) : null}
         </View>
-        <Pressable onPress={onToggleEdit} hitSlop={8} style={styles.iconBtn}>
+        <Pressable
+          onPress={onToggleEdit}
+          accessibilityRole="button"
+          accessibilityLabel={editing ? `Stop editing ${location.name}` : `Edit ${location.name}`}
+          style={styles.iconBtn}
+        >
           <Ionicons
             name={editing ? 'checkmark' : 'pencil'}
             size={16}
             color={c.textMuted}
           />
         </Pressable>
-        <Pressable onPress={confirmDelete} hitSlop={8} style={styles.iconBtn}>
+        <Pressable
+          onPress={confirmDelete}
+          accessibilityRole="button"
+          accessibilityLabel={`Delete ${location.name}`}
+          style={styles.iconBtn}
+        >
           <Ionicons name="trash-outline" size={16} color={c.danger} />
         </Pressable>
       </View>
@@ -339,7 +349,7 @@ const useStyles = makeStyles((c) => ({
     borderColor: c.border,
   },
   cardPaused: { opacity: 0.6 },
-  cardHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  cardHead: { flexDirection: 'row', alignItems: 'center' },
   name: { fontSize: 15, fontWeight: '600', color: c.text },
   nameInput: {
     fontSize: 15,
@@ -350,7 +360,15 @@ const useStyles = makeStyles((c) => ({
     paddingVertical: 2,
   },
   address: { fontSize: 12, color: c.textMuted, marginTop: 2 },
-  iconBtn: { padding: 6 },
+  // Full-size boxes side by side, so neither takes the other's taps. The
+  // vertical margin keeps the row as tall as its text.
+  iconBtn: {
+    width: 44,
+    height: 44,
+    marginVertical: -8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   metaRow: {
     flexDirection: 'row',
     alignItems: 'center',

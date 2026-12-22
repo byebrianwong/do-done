@@ -31,8 +31,6 @@ import {
 } from "react-native";
 import {
   PRIORITY_CONFIG,
-  RECURRENCE_PRESETS,
-  recurrenceShortLabel,
   STATUS_CONFIG,
   STATUS_ORDER,
   TASK_DESCRIPTION_MAX_LENGTH,
@@ -45,6 +43,8 @@ import {
   formatTimeOfDay,
   hashString,
   locationReminderLabel,
+  repeatButtonLabel,
+  repeatChoices,
   TASK_DELETE_EXIT_MS,
   TASK_SIZES,
   taskSizeIndex,
@@ -957,6 +957,8 @@ function ScheduleCalendarImpl({
   onChangeScheduledTime,
   onRangeChange,
   onFindTime,
+  repeatRule = null,
+  onOpenRepeat,
 }: {
   scheduledDate: string | null;
   /** Time of day for the chosen date. Omitted by callers that don't offer one
@@ -975,6 +977,10 @@ function ScheduleCalendarImpl({
   onRangeChange?: (startDate: string, endDate: string) => void;
   /** Opens "Find a time". Omitted by quick-add, which hides the chip. */
   onFindTime?: () => void;
+  /** The task's repeat rule, named on the Repeat chip. */
+  repeatRule?: string | null;
+  /** Opens the Repeat picker. Omitted by quick-add, which hides the chip. */
+  onOpenRepeat?: () => void;
 }) {
   const styles = useStyles();
   // View modes:
@@ -1311,6 +1317,28 @@ function ScheduleCalendarImpl({
             onChange={onChangeScheduledTime}
           />
         ) : null}
+        {/* Beside the date and time, because it is part of when. It used to be
+            the last line of the sheet, under the attachments, in 12px grey. */}
+        {onOpenRepeat ? (
+          <Pressable
+            onPress={onOpenRepeat}
+            style={[styles.timeField, !!repeatRule && styles.timeFieldActive]}
+            accessibilityRole="button"
+            accessibilityLabel={
+              repeatRule ? `Repeat: ${repeatButtonLabel(repeatRule)}` : "Repeat"
+            }
+          >
+            <Text
+              style={[
+                styles.timeFieldText,
+                !repeatRule && styles.timeFieldTextMuted,
+              ]}
+              numberOfLines={1}
+            >
+              ↻ {repeatButtonLabel(repeatRule)}
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
       </LayoutAnimationConfig>
     </Reanimated.View>
@@ -1589,7 +1617,6 @@ export const TagRow = React.memo(TagRowImpl);
 // The presets and their labels now live in @do-done/shared, so the row's
 // subline and this picker can never disagree about what "FREQ=DAILY" is called.
 // Re-exported here because callers already import it from this module.
-export { recurrenceShortLabel };
 
 
 /**
@@ -1694,39 +1721,6 @@ function NotesField({
  * renders, so typing in the title used to re-parse the notes on each letter.
  */
 const MemoNotesField = React.memo(NotesField);
-
-function RepeatRow({
-  value,
-  onChange,
-}: {
-  value: string | null;
-  onChange: (rule: string | null) => void;
-}) {
-  const styles = useStyles();
-  return (
-    <View style={styles.repeatRow}>
-      {RECURRENCE_PRESETS.map((p) => {
-        const active = (value ?? null) === p.rule;
-        return (
-          <Pressable
-            key={p.label}
-            onPress={() => onChange(p.rule)}
-            style={[styles.repeatChip, active && styles.repeatChipActive]}
-          >
-            <Text
-              style={[
-                styles.repeatChipText,
-                active && styles.repeatChipTextActive,
-              ]}
-            >
-              {p.label}
-            </Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
 
 // ── Status ──────────────────────────────────────────────
 
@@ -2190,7 +2184,7 @@ export default function TaskEditModalV2({
   const [rootedMarker, setRootedMarker] = useState(marker);
   /**
    * Whether the open animation has finished. The body mounts its sections
-   * below the fold (places, subtasks, notes, attachments, repeat) only then, so
+   * below the fold (places, subtasks, notes, attachments) only then, so
    * the frames the sheet rises in are not also the frames those mount in.
    */
   const [opened, setOpened] = useState(false);
@@ -2983,6 +2977,8 @@ function Inner({
 
   // Stable handlers for the memoised fields below.
   const openFindTime = useCallback(() => setFindTimeOpen(true), []);
+  const [repeatPickerOpen, setRepeatPickerOpen] = useState(false);
+  const openRepeatPicker = useCallback(() => setRepeatPickerOpen(true), []);
   // A picked slot goes through `setField`, like every other edit here, so it
   // reaches the server through the editor's own autosave. Writing it with
   // `updateTask` instead would race that autosave, which holds the row as the
@@ -3073,8 +3069,11 @@ function Inner({
   const titleStatusColor = lift(
     STATUS_CONFIG[current.status]?.color ?? c.noProjectRing
   );
-  // Recurrence is a rare setting — keep it folded behind a one-line toggle.
-  const [repeatOpen, setRepeatOpen] = useState(false);
+
+  const repeatOptions = useMemo(
+    () => repeatChoices(current.recurrence_rule),
+    [current.recurrence_rule]
+  );
 
   const { data: taskLocations = [] } = useTaskLocations(task.id);
 
@@ -3134,7 +3133,6 @@ function Inner({
         ) : null}
         <Pressable
           onPress={() => setMenuOpen(true)}
-          hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel="Task menu"
           style={styles.menuBtn}
@@ -3259,7 +3257,7 @@ function Inner({
 
             This section and every one below it carry `layout={BODY_LAYOUT}`,
             so when one changes height (the calendar growing a week or a month,
-            the title wrapping, a tag added, Repeat opening) the rest glide to
+            the title wrapping, a tag added) the rest glide to
             their new place instead of jumping. */}
         <Reanimated.View layout={BODY_LAYOUT} style={{ marginTop: 16 }}>
           <View style={styles.rowHead}>
@@ -3287,6 +3285,8 @@ function Inner({
             onChangeScheduledTime={onChangeScheduledTime}
             onRangeChange={fetchRange}
             onFindTime={openFindTime}
+            repeatRule={current.recurrence_rule}
+            onOpenRepeat={openRepeatPicker}
           />
         </Reanimated.View>
 
@@ -3317,7 +3317,7 @@ function Inner({
             which is when the sheet could least afford the work. Nothing above
             them moves when they arrive, because they are added below
             everything already on screen. */}
-        {/* Location reminders — folded like Repeat, since most tasks have none */}
+        {/* Location reminders — one line, since most tasks have none */}
         {bodyReady ? (
           <Reanimated.View
             layout={BODY_LAYOUT}
@@ -3327,12 +3327,12 @@ function Inner({
             <Pressable
               onPress={() => setLocationSheetOpen(true)}
               hitSlop={6}
-              style={styles.repeatToggle}
+              style={styles.placeToggle}
             >
-              <Text style={styles.repeatToggleText} numberOfLines={1}>
+              <Text style={styles.placeToggleText} numberOfLines={1}>
                 📍 {locationReminderLabel(taskLocations)}
               </Text>
-              <Text style={styles.repeatToggleChevron}>▸</Text>
+              <Text style={styles.placeToggleChevron}>▸</Text>
             </Pressable>
           </Reanimated.View>
         ) : null}
@@ -3409,6 +3409,20 @@ function Inner({
           accentByKey={(key) => lift(STATUS_CONFIG[key as TaskStatus].color)}
         />
 
+        <PickerSheet
+          visible={repeatPickerOpen}
+          title="Repeat"
+          options={repeatOptions.map((o) => ({ key: o.key, code: "", label: o.label }))}
+          selectedKey={repeatOptions.find((o) => o.selected)?.key ?? ""}
+          onSelect={(key) => {
+            const choice = repeatOptions.find((o) => o.key === key);
+            if (choice) setField("recurrence_rule", choice.rule);
+            setRepeatPickerOpen(false);
+          }}
+          onClose={() => setRepeatPickerOpen(false)}
+          accentByKey={(key) => (key === "none" ? c.borderStrong : c.accent)}
+        />
+
         <ProjectPickerSheet
           visible={projectPickerOpen}
           projects={allProjects}
@@ -3458,37 +3472,6 @@ function Inner({
             api={attachmentsApiMemo}
             onTranscript={appendVoiceTranscript}
           />
-        </Reanimated.View>
-
-        {/* Repeat — rare, so it stays folded behind a one-line toggle */}
-        <Reanimated.View layout={BODY_LAYOUT} style={{ marginTop: 14 }}>
-          <Pressable
-            onPress={() => setRepeatOpen((o) => !o)}
-            hitSlop={6}
-            style={styles.repeatToggle}
-          >
-            <Text style={styles.repeatToggleText}>
-              ↻{" "}
-              {current.recurrence_rule
-                ? `Repeats ${recurrenceShortLabel(current.recurrence_rule).toLowerCase()}`
-                : "Repeat"}
-            </Text>
-            <Text style={styles.repeatToggleChevron}>
-              {repeatOpen ? "▾" : "▸"}
-            </Text>
-          </Pressable>
-          {repeatOpen ? (
-            <Reanimated.View
-              entering={BODY_FADE_IN}
-              exiting={BODY_FADE_OUT}
-              style={{ marginTop: 8 }}
-            >
-              <RepeatRow
-                value={current.recurrence_rule}
-                onChange={(rule) => setField("recurrence_rule", rule)}
-              />
-            </Reanimated.View>
-          ) : null}
         </Reanimated.View>
         </Reanimated.View>
         ) : null}
@@ -3601,10 +3584,13 @@ const useStyles = makeStyles((c) => ({
   sheetContent: { flex: 1, backgroundColor: c.surfaceRaised },
   drillLayer: { flex: 1 },
 
+  // 48dp, the size of a title bar's buttons. The negative margins keep the
+  // dots where they were, and the cover the height it was.
   menuBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 8,
+    width: 48,
+    height: 48,
+    margin: -9,
+    borderRadius: 24,
     alignItems: "center",
     justifyContent: "center",
     gap: 3,
@@ -4063,8 +4049,10 @@ const useStyles = makeStyles((c) => ({
     alignItems: "center",
   },
   expandChipText: { color: c.accentText, fontSize: 12, fontWeight: "600" },
+  // Two to a line. Four across left each about 90px, too narrow for its label.
   monthChip: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: "45%",
     backgroundColor: c.accentSoft,
     borderRadius: 7,
     paddingVertical: 7,
@@ -4076,13 +4064,15 @@ const useStyles = makeStyles((c) => ({
   // Sits inside the calendar's action row, so it is a flex child of it rather
   // than a row of its own.
   timeFieldRow: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: "45%",
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
   },
   timeField: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: "45%",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
@@ -4136,31 +4126,15 @@ const useStyles = makeStyles((c) => ({
   },
   timeSheetClearText: { fontSize: 13, fontWeight: "600", color: c.danger },
 
-  repeatToggle: {
+  placeToggle: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
     alignSelf: "flex-start",
     paddingVertical: 4,
   },
-  repeatToggleText: { fontSize: 12, fontWeight: "600", color: c.textFaint },
-  repeatToggleChevron: { fontSize: 11, color: c.textFaint },
-
-  repeatRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  repeatChip: {
-    backgroundColor: c.surfaceMuted,
-    borderWidth: 1,
-    borderColor: c.border,
-    borderRadius: 8,
-    paddingVertical: 7,
-    paddingHorizontal: 12,
-  },
-  repeatChipActive: {
-    backgroundColor: c.accentSoft,
-    borderColor: c.accentBorder,
-  },
-  repeatChipText: { fontSize: 12, color: c.textSecondary, fontWeight: "600" },
-  repeatChipTextActive: { color: c.accentText, fontWeight: "700" },
+  placeToggleText: { fontSize: 13, fontWeight: "600", color: c.textMuted },
+  placeToggleChevron: { fontSize: 11, color: c.textMuted },
 
   projectFieldDot: { width: 12, height: 12, borderRadius: 6 },
   projectFieldText: {

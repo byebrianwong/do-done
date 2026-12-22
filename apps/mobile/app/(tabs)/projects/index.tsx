@@ -6,7 +6,6 @@ import DraggableFlatList, {
 } from 'react-native-draggable-flatlist';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Project } from '@do-done/shared';
 import { splitProjects } from '@do-done/shared';
 
@@ -15,8 +14,10 @@ import { useRefreshOnFocus, usePullToRefresh } from '@/lib/query-client';
 import { useScreenActive } from '@/lib/screen-activity';
 import { useListLoadState } from '@/lib/list-load-state';
 import { makeStyles, useColors, useLift } from '@/lib/use-theme';
+import { ListActionsMenu } from '@/components/ListActionsMenu';
 import { openProjectForm } from '@/components/ProjectFormSheet';
 import QuickAddButton from '@/components/QuickAddButton';
+import { HeaderButton, ScreenHeader } from '@/components/ScreenHeader';
 import {
   ListError,
   ListSkeleton,
@@ -45,7 +46,6 @@ export default function ProjectsScreen() {
   // See lib/screen-activity.ts.
   const active = useScreenActive();
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const projectsQuery = useProjectsWithCounts({ subscribed: active });
   const { data: projects = [], refetch } = projectsQuery;
   const loadState = useListLoadState(projectsQuery);
@@ -199,22 +199,22 @@ export default function ProjectsScreen() {
 
   return (
     <View style={styles.container}>
-      <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
-        <Text style={styles.topTitle}>Projects</Text>
-        <View style={styles.topActions}>
-          {/* The other way the user's work is grouped. Settings also lists
-              Tags, but nobody looks for a browse surface in Settings — this
-              is the tab where "show me everything filed under X" lives. */}
-          <Pressable
-            onPress={() => router.push('/tags' as never)}
-            hitSlop={10}
-            style={styles.topBtn}
-            accessibilityLabel="Tags"
-          >
-            <Ionicons name="pricetags-outline" size={19} color={c.accent} />
-          </Pressable>
-        </View>
-      </View>
+      <ScreenHeader title="Projects">
+        {/* The other way the user's work is grouped. Settings also lists Tags,
+            but nobody looks for a browse surface in Settings. This is the tab
+            where "show me everything filed under X" lives. */}
+        <HeaderButton
+          icon="pricetags-outline"
+          label="Tags"
+          onPress={() => router.push('/tags' as never)}
+        />
+        <HeaderButton
+          icon="search"
+          label="Search"
+          onPress={() => router.push('/search' as never)}
+        />
+        <ListActionsMenu canSelect={false} />
+      </ScreenHeader>
       <UpdatingBar visible={loadState.showUpdating} />
 
       <DraggableFlatList
@@ -269,23 +269,6 @@ const useStyles = makeStyles((c) => ({
   container: {
     flex: 1,
     backgroundColor: c.background,
-  },
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingBottom: 4,
-  },
-  topTitle: { fontSize: 22, fontWeight: '700', color: c.text },
-  topActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  topBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: c.accentSoft,
   },
   listContent: {
     paddingTop: 8,

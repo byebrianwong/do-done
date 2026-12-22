@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { RECURRENCE_PRESETS } from "@do-done/shared";
+import { RECURRENCE_PRESETS } from "./task-row.js";
 import {
   NO_REPEAT_LABEL,
   repeatButtonLabel,
   repeatChoices,
-} from "./repeat-options";
+} from "./repeat-options.js";
 
 describe("repeatChoices", () => {
   it("offers every shared preset, in order, with the null one named as a choice", () => {

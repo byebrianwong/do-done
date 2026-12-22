@@ -1,12 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Pressable,
   RefreshControl,
   SectionList,
   Text,
   View,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import { Stack } from 'expo-router';
 import TaskItem from '@/components/TaskItem';
 import {
@@ -16,13 +14,15 @@ import {
 import DisplaySheet from '@/components/DisplaySheet';
 import GroupedTaskList from '@/components/GroupedTaskList';
 import { ListActionsMenu } from '@/components/ListActionsMenu';
+import { DisplayButton, HeaderActions } from '@/components/ScreenHeader';
 import {
   ListError,
   ListSkeleton,
   UpdatingBar,
 } from '@/components/ListPlaceholder';
-import { useCompletedTasks, useProjects } from '@/lib/task-queries';
+import { useCompletedTasks } from '@/lib/task-queries';
 import { useRefreshOnFocus, usePullToRefresh } from '@/lib/query-client';
+import { useDisplayProjects } from '@/lib/display-projects';
 import { useDisplayConfig } from '@/lib/use-display-config';
 import { useListLoadState } from '@/lib/list-load-state';
 import { makeStyles, useColors } from '@/lib/use-theme';
@@ -84,18 +84,11 @@ export default function CompletedScreen() {
   const completedQuery = useCompletedTasks();
   const { data: tasks = [], refetch } = completedQuery;
   const loadState = useListLoadState(completedQuery);
-  // Names and colours only. The counts query changes on every tick, which
-  // would hand `applyDisplay` a new project list each time.
-  const { data: projects } = useProjects();
+  const projectList = useDisplayProjects();
   const [showDisplay, setShowDisplay] = useState(false);
   const { config, setConfig, reset, isDefault } = useDisplayConfig('completed');
   useRefreshOnFocus(completedQuery);
   const { refreshing, onRefresh } = usePullToRefresh(refetch);
-
-  const projectList = useMemo(
-    () => (projects ?? []).map((p) => ({ id: p.id, name: p.name, color: p.color })),
-    [projects]
-  );
 
   const availableTags = useMemo(() => {
     const set = new Set<string>();
@@ -137,17 +130,13 @@ export default function CompletedScreen() {
         options={{
           title: 'Completed',
           headerRight: () => (
-            <View style={styles.headerActions}>
-              <Pressable
+            <HeaderActions>
+              <DisplayButton
+                isDefault={isDefault}
                 onPress={() => setShowDisplay(true)}
-                hitSlop={8}
-                style={styles.iconBtn}
-              >
-                <Ionicons name="options-outline" size={22} color={c.accent} />
-                {!isDefault ? <View style={styles.activeDot} /> : null}
-              </Pressable>
-              <ListActionsMenu />
-            </View>
+              />
+              <ListActionsMenu onCompleted />
+            </HeaderActions>
           ),
         }}
       />
@@ -200,17 +189,6 @@ export default function CompletedScreen() {
 
 const useStyles = makeStyles((c) => ({
   container: { flex: 1, backgroundColor: c.background },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  iconBtn: { padding: 4 },
-  activeDot: {
-    position: 'absolute',
-    top: 2,
-    right: 2,
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: c.accent,
-  },
   empty: { padding: 32, alignItems: 'center' },
   emptyText: { color: c.textFaint, fontSize: 14, textAlign: 'center' },
 }));

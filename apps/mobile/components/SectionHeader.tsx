@@ -1,5 +1,5 @@
 import React from 'react';
-import { Text } from 'react-native';
+import { Text, View } from 'react-native';
 import { BaseButton } from 'react-native-gesture-handler';
 import Animated from 'react-native-reanimated';
 
@@ -43,8 +43,6 @@ export const useSectionHeaderStyles = makeStyles((c) => ({
     letterSpacing: -0.1,
     flexShrink: 1,
   },
-  /** For a section whose whole point is that it is late. */
-  overdueText: {},
   dot: { width: 8, height: 8, borderRadius: 4 },
   /**
    * The date after "Today" or "Tomorrow". `textTertiary` rather than
@@ -146,3 +144,59 @@ export function SectionHeaderButton({
     </BaseButton>
   );
 }
+
+/**
+ * A word at the right of a section header that acts on the whole section, such
+ * as "Reschedule all". Put it beside the `SectionHeaderButton`, inside a
+ * `SectionHeaderRow`. A `BaseButton` for the reason given above.
+ */
+export function SectionHeaderAction({
+  label,
+  onPress,
+}: {
+  label: string;
+  onPress: () => void;
+}) {
+  const styles = useActionStyles();
+  const c = useColors();
+  return (
+    <BaseButton
+      style={styles.action}
+      onPress={onPress}
+      rippleColor={c.scheme === 'dark' ? 'rgba(255,255,255,0.08)' : 'rgba(17,24,39,0.06)'}
+      accessible
+      accessibilityRole="button"
+    >
+      <Text style={styles.actionLabel}>{label}</Text>
+    </BaseButton>
+  );
+}
+
+export function SectionHeaderRow({
+  children,
+  action,
+}: {
+  children: React.ReactNode;
+  action: React.ReactNode;
+}) {
+  const styles = useActionStyles();
+  return (
+    <View style={styles.row}>
+      <View style={styles.main}>{children}</View>
+      {action}
+    </View>
+  );
+}
+
+const useActionStyles = makeStyles((c) => ({
+  row: { flexDirection: 'row', alignItems: 'stretch', backgroundColor: c.background },
+  main: { flex: 1 },
+  // 48dp tall and centred, which puts its label on the same line as the
+  // header's own.
+  action: {
+    minHeight: 48,
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+  },
+  actionLabel: { fontSize: 14, fontWeight: '600', color: c.accentText },
+}));

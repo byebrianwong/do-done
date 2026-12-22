@@ -1,5 +1,5 @@
-# A task with attachments opens, its files load, and its notes can be typed
-# with the keyboard up.
+# A task with attachments opens, its files load, it can be made to repeat, and
+# its notes can be typed with the keyboard up.
 appId: com.beamer408.dodone
 env:
   FLOW: task-editor
@@ -9,6 +9,9 @@ env:
     text: "Tasks"
     waitToSettleTimeoutMs: 300
 - tapOn: "Fix the fence"
+- tapOn: "Repeat"
+- tapOn: "Weekly"
+- assertVisible: "Repeat: Weekly"
 - assertVisible: "Tap to add notes…"
 - tapOn: "Tap to add notes…"
 - inputText: "Ask next door first"
@@ -35,4 +38,4 @@ env:
       TEXT: "fence.png"
 - takeScreenshot: attachments
 - tapOn: "Close"
-- assertVisible: "Switch to Inbox"
+- assertVisible: ".*Switch to Inbox"

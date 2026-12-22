@@ -1,9 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Alert,
   BackHandler,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -17,16 +15,8 @@ import Animated, {
 } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import {
-  PRIORITY_CONFIG,
-  QUICK_SCHEDULE,
-  resolveQuickSchedule,
-} from '@do-done/shared';
-import type {
-  QuickScheduleKey,
-  TaskPriority,
-  UpdateTaskInput,
-} from '@do-done/shared';
+import { PRIORITY_CONFIG, resolveQuickSchedule } from '@do-done/shared';
+import type { QuickScheduleKey, TaskPriority } from '@do-done/shared';
 import { hapticLight, hapticMedium, hapticSuccess } from '@/lib/haptics';
 import {
   bulkCompleteTasks,
@@ -37,75 +27,17 @@ import {
   useProjects,
   type BulkWriteResult,
 } from '@/lib/task-queries';
+import { dayPhrase } from '@/lib/reschedule';
+import { TAB_BAR_ROW_HEIGHT } from '@/lib/tab-bar-motion';
 import { useTaskSelection } from '@/lib/task-selection';
-import { makeStyles, useColors, useLift } from '@/lib/use-theme';
+import { useBulkReport, type BulkWords } from '@/lib/use-bulk-report';
+import { makeStyles, useColors } from '@/lib/use-theme';
+import { OptionSheet, SCHEDULE_OPTIONS, type SheetOption } from './OptionSheet';
 import { ProjectPickerSheet } from './ProjectPickerSheet';
-import { BottomSheet } from './BottomSheet';
-import { QuickScheduleIcon } from './PhosphorIcon';
 
 type Sheet = 'schedule' | 'priority' | 'move' | null;
 
-interface Option {
-  key: string;
-  label: string;
-  color?: string;
-  destructive?: boolean;
-  /** A Phosphor name, drawn where a coloured dot would otherwise sit. The
-   *  schedule rows carry one; the priority rows keep their dot, which is the
-   *  rank's own colour. */
-  icon?: string;
-}
-
 const PRIORITY_ORDER: TaskPriority[] = ['p1', 'p2', 'p3', 'p4'];
-
-/**
- * A simple bottom-sheet list of options — the Schedule and Priority pickers for
- * the bulk bar. Mirrors ProjectPickerSheet's presentation.
- */
-function OptionSheet({
-  visible,
-  title,
-  options,
-  onPick,
-  onClose,
-}: {
-  visible: boolean;
-  title: string;
-  options: Option[];
-  onPick: (key: string) => void;
-  onClose: () => void;
-}) {
-  const styles = useStyles();
-  const lift = useLift();
-  return (
-    <BottomSheet visible={visible} onClose={onClose} style={styles.sheet}>
-      <Text style={styles.sheetTitle}>{title}</Text>
-      <ScrollView style={styles.sheetList}>
-        {options.map((o) => (
-          <Pressable
-            key={o.key}
-            onPress={() => onPick(o.key)}
-            style={styles.optionRow}
-          >
-            {o.icon ? (
-              <QuickScheduleIcon icon={o.icon} />
-            ) : o.color ? (
-              <View style={[styles.optionDot, { backgroundColor: lift(o.color) }]} />
-            ) : null}
-            <Text
-              style={[
-                styles.optionLabel,
-                o.destructive && styles.optionDestructive,
-              ]}
-            >
-              {o.label}
-            </Text>
-          </Pressable>
-        ))}
-      </ScrollView>
-    </BottomSheet>
-  );
-}
 
 function BarButton({
   icon,
@@ -124,6 +56,7 @@ function BarButton({
   return (
     <Pressable
       onPress={onPress}
+      accessibilityRole="button"
       style={({ pressed }) => [styles.barBtn, pressed && styles.barBtnPressed]}
     >
       <Ionicons name={icon} size={22} color={color} />
@@ -156,6 +89,7 @@ export function BulkActionBar() {
   const styles = useStyles();
   const { data: projects } = useProjects();
   const [sheet, setSheet] = useState<Sheet>(null);
+  const report = useBulkReport();
 
   const count = selection.count;
   const active = selection.isActive;
@@ -181,81 +115,73 @@ export function BulkActionBar() {
   const ids = () => [...selection.selectedIds];
 
   /**
-   * Run a bulk write and, if part of it didn't land, say so. The rows that
-   * failed have already snapped back to their old values by the time this
-   * runs — silently swallowing the error left that revert looking like the app
-   * had undone the action on its own.
+   * Leave selection mode and say what the write did.
+   *
+   * There is no "are you sure?" before a delete. Undo brings back the same
+   * tasks, so asking first would be asking twice, as on a single row.
    */
-  const report = (verb: string, run: Promise<BulkWriteResult>) => {
-    void run
-      .then(({ failed }) => {
-        if (failed === 0) return;
-        Alert.alert(
-          `Couldn't ${verb} ${failed} task${failed > 1 ? 's' : ''}`,
-          'Those tasks were left unchanged. Check your connection and try again.'
-        );
-      })
-      .catch(() => {});
-  };
-
-  const apply = (input: UpdateTaskInput, verb = 'update') => {
-    const targets = ids();
-    hapticLight();
-    report(verb, bulkUpdateTasks(targets, input));
+  const run = (write: Promise<BulkWriteResult>, words: BulkWords) => {
     setSheet(null);
-    selection.end();
+    end();
+    report(write, words);
   };
 
   const pickSchedule = (key: string) => {
+    hapticLight();
     if (key === 'remove') {
-      apply(
-        { scheduled_date: null, scheduled_time: null, deadline_date: null, deadline_time: null },
-        'unschedule'
+      run(
+        bulkUpdateTasks(ids(), {
+          scheduled_date: null,
+          scheduled_time: null,
+          deadline_date: null,
+          deadline_time: null,
+        }),
+        { done: 'Removed the dates from', verb: 'unschedule' }
       );
       return;
     }
-    const targets = ids();
+    const date = resolveQuickSchedule(key as QuickScheduleKey);
+    run(bulkRescheduleTasks(ids(), date), {
+      done: 'Scheduled',
+      rest: `for ${dayPhrase(date)}`,
+      verb: 'reschedule',
+    });
+  };
+
+  const pickPriority = (priority: TaskPriority) => {
     hapticLight();
-    report(
-      'reschedule',
-      bulkRescheduleTasks(targets, resolveQuickSchedule(key as QuickScheduleKey))
-    );
-    setSheet(null);
-    selection.end();
+    run(bulkUpdateTasks(ids(), { priority }), {
+      done: 'Set',
+      rest: `to ${PRIORITY_CONFIG[priority].label}`,
+      verb: 'update',
+    });
+  };
+
+  const pickProject = (projectId: string | null) => {
+    hapticLight();
+    const name = projects?.find((p) => p.id === projectId)?.name;
+    run(bulkUpdateTasks(ids(), { project_id: projectId }), {
+      done: 'Moved',
+      rest: projectId ? (name ? `to ${name}` : '') : 'to no project',
+      verb: 'move',
+    });
   };
 
   const complete = () => {
-    const targets = ids();
     hapticSuccess();
-    report('complete', bulkCompleteTasks(targets));
-    selection.end();
+    run(bulkCompleteTasks(ids()), { done: 'Completed', verb: 'complete' });
   };
 
-  const confirmDelete = () => {
-    const targets = ids();
-    Alert.alert(
-      `Delete ${targets.length} task${targets.length > 1 ? 's' : ''}?`,
-      'This cannot be undone.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: () => {
-            hapticMedium();
-            report('delete', bulkDeleteTasks(targets));
-            selection.end();
-          },
-        },
-      ]
-    );
+  const remove = () => {
+    hapticMedium();
+    run(bulkDeleteTasks(ids()), { done: 'Deleted', verb: 'delete' });
   };
 
-  const scheduleOptions: Option[] = [
-    ...QUICK_SCHEDULE.map((q) => ({ key: q.key, label: q.label, icon: q.icon })),
+  const scheduleOptions: SheetOption[] = [
+    ...SCHEDULE_OPTIONS,
     { key: 'remove', label: 'Remove dates', destructive: true },
   ];
-  const priorityOptions: Option[] = PRIORITY_ORDER.map((p) => ({
+  const priorityOptions: SheetOption[] = PRIORITY_ORDER.map((p) => ({
     key: p,
     label: PRIORITY_CONFIG[p].label,
     color: PRIORITY_CONFIG[p].color,
@@ -276,8 +202,12 @@ export function BulkActionBar() {
             <Text style={count > 0 ? styles.count : styles.prompt}>
               {count > 0 ? `${count} selected` : 'Tap tasks to select'}
             </Text>
-            <Pressable onPress={() => selection.end()} hitSlop={8}>
-              <Text style={styles.cancel}>Done</Text>
+            <Pressable
+              onPress={end}
+              accessibilityRole="button"
+              style={({ pressed }) => [styles.done, pressed && styles.barBtnPressed]}
+            >
+              <Text style={styles.doneLabel}>Done</Text>
             </Pressable>
           </View>
           {count > 0 ? (
@@ -310,7 +240,7 @@ export function BulkActionBar() {
                 icon="trash-outline"
                 label="Delete"
                 danger
-                onPress={confirmDelete}
+                onPress={remove}
               />
             </Animated.View>
           ) : null}
@@ -328,14 +258,14 @@ export function BulkActionBar() {
         visible={active && sheet === 'priority'}
         title="Priority"
         options={priorityOptions}
-        onPick={(key) => apply({ priority: key as TaskPriority }, 'reprioritize')}
+        onPick={(key) => pickPriority(key as TaskPriority)}
         onClose={() => setSheet(null)}
       />
       <ProjectPickerSheet
         visible={active && sheet === 'move'}
         projects={projects ?? []}
         selectedId={null}
-        onSelect={(projectId) => apply({ project_id: projectId }, 'move')}
+        onSelect={pickProject}
         onClose={() => setSheet(null)}
         onCreate={async (name, color) => {
           try {
@@ -358,7 +288,6 @@ const useStyles = makeStyles((c) => ({
     backgroundColor: c.surfaceRaised,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: c.border,
-    paddingTop: 8,
     shadowColor: c.shadow,
     shadowOffset: { width: 0, height: -3 },
     shadowOpacity: 0.08,
@@ -369,14 +298,23 @@ const useStyles = makeStyles((c) => ({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingBottom: 6,
+    // As tall as the tab bar's own row. Any shorter, and the tops of the tab
+    // icons showed above this bar.
+    height: TAB_BAR_ROW_HEIGHT,
+    paddingLeft: 16,
   },
   count: { fontSize: 14, fontWeight: '700', color: c.accentText },
   // The same slot, in the muted weight an instruction gets rather than the one
   // a count gets — the bar is waiting, not reporting.
   prompt: { fontSize: 14, fontWeight: '500', color: c.textMuted },
-  cancel: { fontSize: 14, fontWeight: '600', color: c.accentText },
+  // As tall as the row, so it is a full-size target.
+  done: {
+    height: '100%',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+    borderRadius: 10,
+  },
+  doneLabel: { fontSize: 15, fontWeight: '600', color: c.accentText },
   actions: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -392,28 +330,4 @@ const useStyles = makeStyles((c) => ({
   },
   barBtnPressed: { backgroundColor: c.fill },
   barBtnLabel: { fontSize: 11, fontWeight: '600' },
-
-  // BottomSheet draws the grabber, the background and the bottom padding.
-  sheet: { paddingHorizontal: 16 },
-  sheetTitle: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: c.textFaint,
-    textTransform: 'uppercase',
-    letterSpacing: 1,
-    marginBottom: 8,
-    paddingHorizontal: 4,
-  },
-  sheetList: { maxHeight: 360 },
-  optionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingVertical: 13,
-    paddingHorizontal: 8,
-    borderRadius: 10,
-  },
-  optionDot: { width: 10, height: 10, borderRadius: 5 },
-  optionLabel: { flex: 1, fontSize: 15, fontWeight: '500', color: c.text },
-  optionDestructive: { color: c.danger },
 }));

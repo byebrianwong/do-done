@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { gardenCaption, gardenSeed, todayLocalISO, type GardenState } from '@do-done/shared';
 import { useAccount } from '@/lib/account-store';
@@ -18,13 +19,19 @@ import {
   type GardenPicture,
 } from '@/lib/garden-picture';
 import { bundleId } from '@/lib/bundle-id';
-import { makeStyles } from '@/lib/use-theme';
+import { makeStyles, useColors } from '@/lib/use-theme';
 import type { GardenSceneHandle } from './GardenScene';
 
-const STRIP_HEIGHT = 160;
+const PICTURE_WIDTH = 112;
+const PICTURE_HEIGHT = 72;
 
 /**
- * The garden as a strip at the top of Today. A tap opens the full garden.
+ * The garden as a row at the top of Today. A tap opens the full garden.
+ *
+ * It was a 160dp banner. With a few overdue tasks and the day's events under
+ * it, the first task that could be ticked off started below the middle of the
+ * screen. A small picture beside the words says the same thing in half the
+ * height.
  *
  * It is a picture, not the live scene. See `lib/garden-picture.ts` for why.
  *
@@ -34,6 +41,7 @@ const STRIP_HEIGHT = 160;
  */
 export function GardenStrip({ active }: { active: boolean }) {
   const styles = useStyles();
+  const c = useColors();
   const router = useRouter();
   const { status, state } = useGarden();
   const userId = useAccount().session?.user.id;
@@ -50,16 +58,31 @@ export function GardenStrip({ active }: { active: boolean }) {
       style={styles.card}
       accessibilityRole="button"
       accessibilityLabel={
-        caption ? `Garden. ${caption.title}. ${caption.note ?? ''} Opens the garden.` : 'Opens the garden.'
+        // Some captions end in a full stop and some do not.
+        ['Garden', caption?.title, caption?.note, 'Opens the garden']
+          .filter((part): part is string => !!part)
+          .map((part) => `${part.replace(/\.$/, '')}.`)
+          .join(' ')
       }
     >
-      <GardenStill state={state} seed={seed} active={active} />
-      {caption ? (
-        <View style={styles.caption} pointerEvents="none">
-          <Text style={styles.title}>{caption.title}</Text>
-          {caption.wilting && caption.note ? <Text style={styles.wilt}>{caption.note}</Text> : null}
-        </View>
-      ) : null}
+      <View style={styles.picture}>
+        <GardenStill state={state} seed={seed} active={active} />
+      </View>
+      <View style={styles.caption}>
+        {caption ? (
+          <>
+            <Text style={styles.title} numberOfLines={2}>
+              {caption.title}
+            </Text>
+            {caption.wilting && caption.note ? (
+              <Text style={styles.wilt} numberOfLines={2}>
+                {caption.note}
+              </Text>
+            ) : null}
+          </>
+        ) : null}
+      </View>
+      <Ionicons name="chevron-forward" size={18} color={c.textFaint} />
     </Pressable>
   );
 }
@@ -72,7 +95,6 @@ export function GardenStrip({ active }: { active: boolean }) {
  * only once the one above it is on screen, so the strip never goes blank.
  */
 function GardenStill({ state, seed, active }: { state: GardenState | null; seed: number | null; active: boolean }) {
-  const [width, setWidth] = useState(0);
   // undefined until storage has been read, so a picture is not drawn again
   // just because the stored one has not arrived yet.
   const [latest, setLatest] = useState<GardenPicture | null | undefined>(currentPicture);
@@ -94,7 +116,9 @@ function GardenStill({ state, seed, active }: { state: GardenState | null; seed:
 
   const mine = pictureFor(latest ?? null, seed);
   const mineShown = pictureFor(shown, seed);
-  const key = state && width > 0 ? pictureKey(state, { width, height: STRIP_HEIGHT }, bundleId()) : null;
+  const key = state
+    ? pictureKey(state, { width: PICTURE_WIDTH, height: PICTURE_HEIGHT }, bundleId())
+    : null;
   const stale = latest !== undefined && key !== null && mine?.key !== key && drawing?.key !== key && failedKey !== key;
   const hasPicture = mine !== null;
 
@@ -127,11 +151,7 @@ function GardenStill({ state, seed, active }: { state: GardenState | null; seed:
   const layers = mineShown && mineShown.file !== mine?.file ? [mineShown, mine] : [mine];
   const Scene = drawing ? loadScene() : null;
   return (
-    <View
-      style={StyleSheet.absoluteFill}
-      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
-      pointerEvents="none"
-    >
+    <View style={StyleSheet.absoluteFill} pointerEvents="none">
       {Scene && drawing ? (
         <Scene
           key={drawing.key}
@@ -174,41 +194,26 @@ function loadScene() {
 
 const useStyles = makeStyles((c) => ({
   card: {
-    height: STRIP_HEIGHT,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingRight: 12,
     marginHorizontal: 16,
-    marginTop: 12,
+    marginTop: 8,
     marginBottom: 4,
-    borderRadius: 14,
+    borderRadius: 12,
     overflow: 'hidden',
+    backgroundColor: c.surface,
+  },
+  // The scene's own background, so the card is not white while a picture loads.
+  picture: {
+    width: PICTURE_WIDTH,
+    height: PICTURE_HEIGHT,
     backgroundColor: '#e8efe2',
   },
-  caption: {
-    position: 'absolute',
-    left: 10,
-    bottom: 10,
-    right: 10,
-    alignItems: 'flex-start',
-    gap: 4,
-  },
-  title: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#1f2a1a',
-    backgroundColor: 'rgba(255,255,255,0.82)',
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 999,
-    overflow: 'hidden',
-  },
-  wilt: {
-    fontSize: 12,
-    color: '#7a4a0e',
-    backgroundColor: 'rgba(255,248,235,0.9)',
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 10,
-    overflow: 'hidden',
-  },
+  caption: { flex: 1, gap: 2 },
+  title: { fontSize: 14, fontWeight: '600', color: c.text },
+  wilt: { fontSize: 12, color: c.textMuted },
   error: {
     fontSize: 13,
     color: c.textMuted,

@@ -106,7 +106,11 @@ export default function QuickAddModal() {
   return (
     <View style={styles.root}>
       <Animated.View style={[styles.backdrop, dimStyle]}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={close} />
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={close}
+          accessibilityLabel="Close"
+        />
       </Animated.View>
       <QuickAddComposer
         autoFocus={!autoRecord}

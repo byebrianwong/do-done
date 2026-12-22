@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { detectRecurrence, formatRrule } from "./recurrence.js";
+import { formatRrule } from "@do-done/shared";
+import { detectRecurrence } from "./recurrence.js";
 
 describe("detectRecurrence", () => {
   it("detects daily", () => {

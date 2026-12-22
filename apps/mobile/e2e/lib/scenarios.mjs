@@ -39,6 +39,10 @@ export const scenarios = {
       await ok(tasks.create({ title: "Call the bank", status: "next", scheduled_date: day(0) }));
       await ok(tasks.create({ title: "Renew the passport", status: "next", scheduled_date: day(1) }));
     },
+    async check({ row }, day) {
+      const { scheduled_date } = await row("Return the library books");
+      assert.equal(scheduled_date, day(1), '"Reschedule all" moves the overdue task');
+    },
   },
 
   "empty-account": { async seed() {} },
@@ -74,7 +78,7 @@ export const scenarios = {
         return false;
       };
       for (let attempt = 1; ; attempt++) {
-        await phone.swipe([8, 45.5], [85, 45.5]);
+        await phone.swipe([8, 46.3], [85, 46.3]);
         if (await done()) {
           console.log(`The swipe took ${attempt} of 4 tries.`);
           break;
@@ -89,6 +93,37 @@ export const scenarios = {
       assert.equal((await row("Mow the lawn")).status, "next", "undo reopens the task");
       assert.equal((await row("Sweep the porch")).status, "done");
       assert.equal((await row("Empty the bins")).scheduled_date, day(1));
+    },
+  },
+
+  "bulk-undo": {
+    async seed({ tasks }, day) {
+      for (const title of ["Mow the lawn", "Sweep the porch", "Empty the bins"]) {
+        await ok(tasks.create({ title, status: "next", scheduled_date: day(0) }));
+      }
+    },
+    /**
+     * Press Delete, then Undo once the delete has reached the database. Both are
+     * here because Maestro waits for the screen to settle after a tap. The
+     * toast's countdown never settles, so it waited 11 seconds and the toast was
+     * gone.
+     */
+    async gesture({ row }, phone) {
+      await phone.tap([89, 93]);
+      const deleted = async () =>
+        (await Promise.all(["Sweep the porch", "Empty the bins"].map(row))).every((t) => t.deleted_at);
+      for (const deadline = Date.now() + 8_000; !(await deleted()); await setTimeout(100)) {
+        if (Date.now() > deadline) throw new Error("The tasks were not deleted.");
+      }
+      await setTimeout(1_500);
+      // The toast is as wide as its text, so Undo is further left here than it
+      // is after a longer message.
+      await phone.tap([43, 87]);
+    },
+    async check({ row }) {
+      for (const title of ["Mow the lawn", "Sweep the porch", "Empty the bins"]) {
+        assert.equal((await row(title)).deleted_at, null, `"${title}" is back`);
+      }
     },
   },
 
@@ -113,7 +148,9 @@ export const scenarios = {
       }
     },
     async check({ row }) {
-      assert.equal((await row("Fix the fence")).description, "Ask next door first");
+      const task = await row("Fix the fence");
+      assert.equal(task.description, "Ask next door first");
+      assert.equal(task.recurrence_rule, "FREQ=WEEKLY");
     },
   },
 };

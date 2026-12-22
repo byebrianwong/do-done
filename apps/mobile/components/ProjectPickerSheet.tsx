@@ -134,10 +134,13 @@ function ProjectPickerBody({
           />
           {/* The raw palette, not lifted: a swatch is the value being picked. */}
           <View style={styles.swatchRow}>
-            {COMPACT_PROJECT_COLORS.map((hex) => (
+            {COMPACT_PROJECT_COLORS.map((hex, i) => (
               <Pressable
                 key={hex}
                 onPress={() => setColor(hex)}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: color === hex }}
+                accessibilityLabel={`Color ${i + 1}`}
                 style={[
                   styles.swatch,
                   { backgroundColor: hex },

@@ -7,7 +7,6 @@ import {
   StyleSheet,
   Alert,
   ActivityIndicator,
-  Switch,
   Linking,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -30,6 +29,7 @@ import {
 import { describeNoUpdate } from '@/lib/update-check';
 import { canPreviewPullRequests, prFromChannel } from '@/lib/pr-preview';
 import { hasWatchApp } from '@/modules/dodone-wear';
+import { AppSwitch } from '@/components/AppSwitch';
 import { makeStyles, useColors } from '@/lib/use-theme';
 
 interface SettingsRowProps {
@@ -322,12 +322,11 @@ export default function SettingsScreen() {
               <Text style={styles.retryText}>Retry</Text>
             </Pressable>
           ) : (
-            <Switch
+            <AppSwitch
               value={showEvents}
               onValueChange={(v) => {
                 void toggleShowEvents(v);
               }}
-              trackColor={{ false: c.borderStrong, true: c.accentFill }}
             />
           )}
         </View>

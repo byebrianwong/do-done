@@ -27,6 +27,8 @@ import {
   formatRelativeDay,
   formatTimeOfDay,
   hexToRgb,
+  repeatButtonLabel,
+  repeatChoices,
   taskSizeIndex,
   type Project,
   type Task,
@@ -56,7 +58,6 @@ import { LocationSection } from "./task-locations";
 import { ProjectIcon } from "@/components/project-icon";
 import { QuickScheduleIcon } from "@/components/phosphor-icon";
 import { playPickPop, usePopOnChange } from "@/lib/happy-motion";
-import { repeatButtonLabel, repeatChoices } from "@/lib/repeat-options";
 import { coverBase, coverGradient } from "@/lib/cover-color";
 import type { TaskSectionHandle } from "@/lib/task-section";
 import { useFileDrop } from "@/lib/use-file-drop";
@@ -2154,7 +2155,7 @@ function RepeatIcon({ className }: { className?: string }) {
  * How the task repeats. Sits in the schedule's action row with the time and
  * the deadline, because a repeat is a statement about when.
  *
- * The options are `repeatChoices` (`lib/repeat-options.ts`), built on the
+ * The options are `repeatChoices` (`@do-done/shared`), built on the
  * shared `RECURRENCE_PRESETS` that mobile's Repeat row uses. Picking one
  * writes `recurrence_rule` through the editor's autosave like any other field;
  * "Does not repeat" writes null.

@@ -246,3 +246,59 @@ export function nextOccurrenceDates(
   if (deadline) return { scheduled_date: null, deadline_date: next };
   return { scheduled_date: next, deadline_date: null };
 }
+
+/**
+ * Human-readable summary of an RRULE string for UI display.
+ */
+export function formatRrule(rrule: string): string {
+  const parts: Record<string, string> = {};
+  for (const part of rrule.split(";")) {
+    const [k, v] = part.split("=");
+    parts[k] = v;
+  }
+
+  const interval = parts.INTERVAL ? parseInt(parts.INTERVAL, 10) : 1;
+  const freq = parts.FREQ;
+  const byday = parts.BYDAY?.split(",") ?? [];
+
+  if (freq === "DAILY") return interval === 1 ? "Daily" : `Every ${interval} days`;
+  if (freq === "WEEKLY") {
+    if (byday.length > 0) {
+      const dayNames = byday.map(
+        (d) =>
+          ({ MO: "Mon", TU: "Tue", WE: "Wed", TH: "Thu", FR: "Fri", SA: "Sat", SU: "Sun" })[
+            d
+          ] ?? d
+      );
+      // weekdays
+      const isWeekdays =
+        byday.length === 5 &&
+        byday.every((d) => ["MO", "TU", "WE", "TH", "FR"].includes(d));
+      if (isWeekdays) return "Weekdays";
+      const isWeekend =
+        byday.length === 2 && byday.includes("SA") && byday.includes("SU");
+      if (isWeekend) return "Weekends";
+      return interval === 1
+        ? dayNames.join(", ")
+        : `Every ${interval}w on ${dayNames.join(", ")}`;
+    }
+    return interval === 1 ? "Weekly" : `Every ${interval} weeks`;
+  }
+  if (freq === "MONTHLY")
+    return interval === 1 ? "Monthly" : `Every ${interval} months`;
+  if (freq === "YEARLY")
+    return interval === 1 ? "Yearly" : `Every ${interval} years`;
+  return rrule;
+}
+
+/**
+ * A rule the way it reads after "Repeats": "daily", "every 2 weeks",
+ * "Mon, Wed, Fri". Day names keep their capital. A rule `formatRrule` cannot
+ * put into words reads "custom".
+ */
+export function repeatPhrase(rule: string): string {
+  const label = formatRrule(rule);
+  if (label === rule) return "custom";
+  if (/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b/.test(label)) return label;
+  return label.charAt(0).toLowerCase() + label.slice(1);
+}

@@ -1,8 +1,6 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { Pressable, RefreshControl, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { RefreshControl, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { TasksTitle } from '@/components/SwapTitle';
 import QuickAddButton from '@/components/QuickAddButton';
@@ -10,6 +8,7 @@ import TaskEditModalV2 from '@/components/TaskEditModalV2';
 import DisplaySheet from '@/components/DisplaySheet';
 import GroupedTaskList from '@/components/GroupedTaskList';
 import { ListActionsMenu } from '@/components/ListActionsMenu';
+import { DisplayButton, HeaderButton, ScreenHeader } from '@/components/ScreenHeader';
 import {
   ListError,
   ListSkeleton,
@@ -18,10 +17,10 @@ import {
 import {
   invalidateTasks,
   useAllTasks,
-  useProjects,
 } from '@/lib/task-queries';
 import { useRefreshOnFocus, usePullToRefresh } from '@/lib/query-client';
 import { useScreenActive } from '@/lib/screen-activity';
+import { useDisplayProjects } from '@/lib/display-projects';
 import { useDisplayConfig } from '@/lib/use-display-config';
 import { makeStyles, useColors } from '@/lib/use-theme';
 import { useListLoadState } from '@/lib/list-load-state';
@@ -34,13 +33,10 @@ export function AllView() {
   const styles = useStyles();
   const c = useColors();
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const tasksQuery = useAllTasks({ subscribed: active });
   const { data: tasks = [], refetch } = tasksQuery;
   const loadState = useListLoadState(tasksQuery);
-  // Names and colours only. The counts query changes on every tick, which
-  // would hand `applyDisplay` a new project list each time.
-  const { data: projects } = useProjects();
+  const projectList = useDisplayProjects();
   const [editing, setEditing] = useState<Task | null>(null);
   const [showDisplay, setShowDisplay] = useState(false);
   const { config, setConfig, reset, isDefault } = useDisplayConfig('all');
@@ -48,11 +44,6 @@ export function AllView() {
   const { refreshing, onRefresh } = usePullToRefresh(refetch);
 
   const handlePress = useCallback((t: Task) => setEditing(t), []);
-
-  const projectList = useMemo(
-    () => (projects ?? []).map((p) => ({ id: p.id, name: p.name, color: p.color })),
-    [projects]
-  );
 
   const availableTags = useMemo(() => {
     const set = new Set<string>();
@@ -85,32 +76,15 @@ export function AllView() {
 
   return (
     <View style={styles.container}>
-      <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
-        <TasksTitle />
-        <View style={styles.topActions}>
-          <Pressable onPress={() => setShowDisplay(true)} hitSlop={8} style={styles.iconBtn}>
-            <Ionicons name="options-outline" size={22} color={c.accent} />
-            {!isDefault ? <View style={styles.activeDot} /> : null}
-          </Pressable>
-          <Pressable
-            onPress={() => router.push('/search' as never)}
-            hitSlop={8}
-            style={styles.iconBtn}
-          >
-            <Ionicons name="search" size={22} color={c.accent} />
-          </Pressable>
-          <ListActionsMenu
-            actions={[
-              {
-                key: 'completed',
-                label: 'Completed',
-                icon: 'checkmark-done-circle-outline',
-                onPress: () => router.push('/completed' as never),
-              },
-            ]}
-          />
-        </View>
-      </View>
+      <ScreenHeader title={<TasksTitle />}>
+        <DisplayButton isDefault={isDefault} onPress={() => setShowDisplay(true)} />
+        <HeaderButton
+          icon="search"
+          label="Search"
+          onPress={() => router.push('/search' as never)}
+        />
+        <ListActionsMenu />
+      </ScreenHeader>
       <UpdatingBar visible={loadState.showUpdating} />
 
       {loadState.showSkeleton ? (
@@ -155,25 +129,6 @@ export function AllView() {
 
 const useStyles = makeStyles((c) => ({
   container: { flex: 1, backgroundColor: c.background },
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingBottom: 4,
-  },
-  topTitle: { fontSize: 22, fontWeight: '700', color: c.text },
-  topActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  iconBtn: { padding: 4 },
-  activeDot: {
-    position: 'absolute',
-    top: 2,
-    right: 2,
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: c.accent,
-  },
   listContent: { paddingBottom: 96, flexGrow: 1 },
   empty: {
     flex: 1,

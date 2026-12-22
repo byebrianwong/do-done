@@ -1,5 +1,6 @@
 import type { Task } from "./schemas.js";
 import { STATUS_CONFIG } from "./constants.js";
+import { repeatPhrase } from "./recurrence.js";
 import {
   formatCompletedDate,
   formatDuration,
@@ -113,9 +114,8 @@ export function nextOccurrenceNotice(
 }
 
 /**
- * The recurrence presets both the editor's picker and the row's subline read
- * from. They live here so the label a row prints can never drift from the option
- * the picker set.
+ * The rules both editors offer. The row prints a rule with `repeatPhrase`, which
+ * words each of these the same way.
  */
 export const RECURRENCE_PRESETS: { label: string; rule: string | null }[] = [
   { label: "None", rule: null },
@@ -124,11 +124,6 @@ export const RECURRENCE_PRESETS: { label: string; rule: string | null }[] = [
   { label: "Weekly", rule: "FREQ=WEEKLY" },
   { label: "Monthly", rule: "FREQ=MONTHLY" },
 ];
-
-export function recurrenceShortLabel(rule: string | null): string {
-  if (!rule) return "None";
-  return RECURRENCE_PRESETS.find((p) => p.rule === rule)?.label ?? "Custom";
-}
 
 // ── The subline ────────────────────────────────────────
 
@@ -253,7 +248,7 @@ export function rowSubline(
   }
 
   if (task.recurrence_rule) {
-    parts.push(`Repeats ${recurrenceShortLabel(task.recurrence_rule).toLowerCase()}`);
+    parts.push(`Repeats ${repeatPhrase(task.recurrence_rule)}`);
   }
   if (ctx.projectName) parts.push(ctx.projectName);
 
