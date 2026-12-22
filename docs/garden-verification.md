@@ -21,18 +21,26 @@ is the order to check it in once a build with expo-gl is installed.
    several seconds, almost all of it shader compiling on the first frame. On a
    phone it should be well under a second. If it isn't, that needs fixing
    before release.
-3. Watch it for a few seconds: flowers sway, butterflies move (from day 7).
-4. Tap it. The full garden opens. Drag sideways: it should turn smoothly. On
-   the simulator it did not visibly turn; check this first. The simulator needs
-   four to five seconds a frame and the app queues about 40 a second, so the
-   picture falls further and further behind. The drag itself arrives correctly.
+3. The strip is a still picture, so nothing in it moves. Quit and reopen the
+   app: the picture is there at once, before the tasks have loaded.
+4. Tap it. The full garden opens: flowers sway, butterflies move (from day 7).
+   Drag sideways: it should turn smoothly. On
+   the simulator it turns, at about one frame every two seconds.
 5. Pinch on one flower near the edge. It should grow and stay between your
    fingers. Move both fingers: the garden follows. Lift one finger first: the
    garden must not jump. Pinch back out: it ends on the whole garden, centred.
    The caption panel must not slide away during any of this.
 6. Finish a task, then go back to Today. Within a couple of seconds the day
    count includes today if it didn't before.
-7. Turn on Reduce Motion. The garden still draws, and stays still.
+7. Turn on Reduce Motion. The garden still draws, and stays still. Force-quit
+   and reopen the app a few times: the strip must never stay blank or solid
+   magenta.
+8. Leave the full garden open for five minutes, then close it and finish a task.
+   Both must respond at once. On Android, also drag, pinch and go in and out of
+   zen mode: the wait for each frame can block JS for a moment there (`glDrawn`
+   in `lib/garden-gl.ts`), and that has not been tried on a phone.
+9. Open and close the full garden ten times quickly. Nothing may crash or hang:
+   each close removes a scene that may still be drawing.
 
 ## Zen mode (iOS and Android)
 
