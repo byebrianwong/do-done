@@ -51,6 +51,7 @@ import { liftColor } from '@/lib/theme';
 import { makeStyles, useColors, useLift } from '@/lib/use-theme';
 import {
   addDaysLocalISO,
+  dropDayInput,
   OVERDUE_COLOR,
   filterByConfig,
   groupCalendarEventsByDay,
@@ -61,7 +62,6 @@ import {
   todayLocalISO,
   type CalendarEvent,
   type Task,
-  type UpdateTaskInput,
 } from '@do-done/shared';
 
 const HORIZON_DAYS = 14;
@@ -77,14 +77,14 @@ function isDayKey(key: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(key);
 }
 
-// What dropping into a date section should do to a task's schedule. Every
-// section maps to a concrete date (or clears it) — no soft buckets.
-function sectionTarget(key: string): UpdateTaskInput {
-  if (key === 'overdue') return { scheduled_date: todayLocalISO() };
-  if (key === 'anytime') return { scheduled_date: null };
+// The day a drop into a section schedules a task for. Every section is a real
+// date, or null for the undated one. `dropDayInput` turns it into the write.
+function sectionDay(key: string): string | null {
+  if (key === 'overdue') return todayLocalISO();
+  if (key === 'anytime') return null;
   // "Later" = beyond the horizon; drop lands on the first day past it.
-  if (key === 'later') return { scheduled_date: addDaysLocalISO(HORIZON_DAYS + 1) };
-  return { scheduled_date: key }; // a YYYY-MM-DD day
+  if (key === 'later') return addDaysLocalISO(HORIZON_DAYS + 1);
+  return key; // a YYYY-MM-DD day
 }
 
 /**
@@ -237,6 +237,8 @@ export function UpcomingView() {
     [liveIds]
   );
 
+  const tasksRef = useRef(tasks);
+  tasksRef.current = tasks;
   const onMove = useCallback(
     (taskId: string, _from: string, toKey: string, destIds: string[]) => {
       // A collapsed day isn't a drop target (v1) — snap back.
@@ -244,9 +246,11 @@ export function UpcomingView() {
         invalidateTasks();
         return;
       }
-      void moveTask(taskId, sectionTarget(toKey), liveIds(toKey, destIds)).catch(
-        () => {}
+      const input = dropDayInput(
+        tasksRef.current.find((t) => t.id === taskId),
+        sectionDay(toKey)
       );
+      void moveTask(taskId, input, liveIds(toKey, destIds)).catch(() => {});
     },
     [config, liveIds]
   );

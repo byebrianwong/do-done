@@ -24,11 +24,11 @@ import {
   applyDisplay,
   isCollapsed,
   isManualSort,
+  patchForDrop,
   toggleCollapsed,
   withSort,
   type DisplayConfig,
   type DisplayGroup,
-  type GroupDropTarget,
   type Project,
   type Task,
   type UpdateTaskInput,
@@ -76,20 +76,6 @@ export interface DraggableTaskGroupsProps {
 }
 
 const dropId = (groupKey: string) => `g:${groupKey}`;
-
-/** Turn a group's drop target into the task patch a cross-group drop implies. */
-function patchForDrop(drop: GroupDropTarget): UpdateTaskInput {
-  switch (drop.field) {
-    case "status":
-      return { status: drop.value as Task["status"] };
-    case "priority":
-      return { priority: drop.value as Task["priority"] };
-    case "project_id":
-      return { project_id: drop.value };
-    case "scheduled_date":
-      return { scheduled_date: drop.value };
-  }
-}
 
 export function DraggableTaskGroups({
   tasks,
@@ -233,7 +219,10 @@ export function DraggableTaskGroups({
       if (!fromGroup || !toGroup || fromGroup.key === toGroup.key || !toGroup.drop)
         return prev;
 
-      const patch = patchForDrop(toGroup.drop);
+      // From the task as it was picked up. The preview has already changed the
+      // local copy's dates if the drag crossed another day on the way here.
+      const picked = dragSnapshot.current?.find((t) => t.id === activeId);
+      const patch = patchForDrop(toGroup.drop, picked);
       const toIds = toGroup.tasks
         .map((t) => t.id)
         .filter((id) => id !== activeId);
@@ -339,7 +328,12 @@ export function DraggableTaskGroups({
 
     const api = await getClientTasksApi();
     const patch: UpdateTaskInput | undefined =
-      !sameGroup && toGroup.drop ? patchForDrop(toGroup.drop) : undefined;
+      !sameGroup && toGroup.drop
+        ? patchForDrop(
+            toGroup.drop,
+            snapshot?.find((t) => t.id === activeId)
+          )
+        : undefined;
 
     let result: { error: Error | null };
     if (convert) {

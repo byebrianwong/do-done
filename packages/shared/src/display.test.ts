@@ -7,6 +7,7 @@ import {
   dateGroupNamesTheDay,
   DEFAULT_DISPLAY,
   defaultDisplayFor,
+  filterableProjects,
   filterByConfig,
   hasFlagFilter,
   isCollapsed,
@@ -14,6 +15,7 @@ import {
   isDisplayDefault,
   isManualSort,
   parseDisplayConfig,
+  patchForDrop,
   selectedFilterValues,
   sortTasks,
   toggleCollapsed,
@@ -638,6 +640,39 @@ describe("filterByConfig", () => {
     expect(
       filterByConfig(tasks, { ...DEFAULT_DISPLAY, showCompleted: true }, ctx())
     ).toHaveLength(2);
+  });
+});
+
+describe("filterableProjects", () => {
+  const projects = [
+    { id: "work", kind: "tasks" as const },
+    { id: "food", kind: "list" as const },
+    // A row read before the `kind` column existed is an ordinary project.
+    { id: "old", kind: undefined },
+  ];
+  const offered = (selected: string[]) =>
+    filterableProjects(projects, selected).map((p) => p.id);
+
+  it("leaves out lists, whose items no task view shows", () => {
+    expect(offered([])).toEqual(["work", "old"]);
+  });
+
+  it("keeps a list that is already selected, so it can be switched off", () => {
+    expect(offered(["food"])).toEqual(["work", "food", "old"]);
+  });
+});
+
+describe("patchForDrop", () => {
+  const late = { deadline_date: addDaysLocalISO(-2) };
+
+  it("moves a passed deadline only when the group is a day", () => {
+    expect(patchForDrop({ field: "scheduled_date", value: TODAY }, late)).toEqual({
+      scheduled_date: TODAY,
+      deadline_date: TODAY,
+    });
+    expect(patchForDrop({ field: "status", value: "next" }, late)).toEqual({
+      status: "next",
+    });
   });
 });
 

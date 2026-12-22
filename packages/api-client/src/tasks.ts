@@ -1191,6 +1191,31 @@ export class TasksApi {
   }
 
   /**
+   * Every subtask under these tasks, at any depth, as it stands now.
+   *
+   * For a caller that offers to undo a move to another project. The move takes
+   * the subtasks along (`cascadeProject`), wherever each one was filed, and
+   * afterwards nothing says where that was. So it has to be read first.
+   */
+  async listDescendants(
+    ids: string[]
+  ): Promise<{ data: Task[]; error: Error | null }> {
+    const found = new Map<string, Task>();
+    let frontier = ids;
+    // Two levels, the depth the database allows. See `subtreeIds`.
+    for (let level = 0; level < 2 && frontier.length > 0; level++) {
+      const { data, error } = await this.base().in("parent_task_id", frontier);
+      if (error) return { data: [], error: error as Error };
+      const rows = normalizeTasks((data as Task[] | null) ?? []).filter(
+        (t) => !found.has(t.id)
+      );
+      for (const row of rows) found.set(row.id, row);
+      frontier = rows.map((t) => t.id);
+    }
+    return { data: [...found.values()], error: null };
+  }
+
+  /**
    * Move every descendant of `id` into `projectId`. Best-effort: the parent's
    * own move has already landed and there is nothing to roll back to, so a
    * failure here leaves the subtree behind rather than failing the write the

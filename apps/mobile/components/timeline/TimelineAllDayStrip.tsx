@@ -13,21 +13,33 @@ import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import type { Task } from '@do-done/shared';
 
-import type { AllDayItem, DayContent } from '@/lib/timeline-layout';
+import {
+  GUTTER_MAX_FONT_SCALE,
+  GUTTER_PADDING,
+  type AllDayItem,
+  type DayContent,
+} from '@/lib/timeline-layout';
 import { makeStyles, useColors, useLift } from '@/lib/use-theme';
 
 const COLLAPSED_ROWS = 3;
-export const GUTTER_WIDTH = 48;
 
 interface Props {
   contents: DayContent[];
+  /** From `gutterWidth`, so the columns line up with the grid below. */
+  gutter: number;
   colorFor: (task: Task) => string;
   onPress: (task: Task) => void;
   /** Whether to say the range is empty. Only once the tasks have loaded. */
   canShowEmpty: boolean;
 }
 
-function TimelineAllDayStripInner({ contents, colorFor, onPress, canShowEmpty }: Props) {
+function TimelineAllDayStripInner({
+  contents,
+  gutter,
+  colorFor,
+  onPress,
+  canShowEmpty,
+}: Props) {
   const styles = useStyles();
   const c = useColors();
   const [open, setOpen] = useState(false);
@@ -35,10 +47,20 @@ function TimelineAllDayStripInner({ contents, colorFor, onPress, canShowEmpty }:
   const most = Math.max(0, ...contents.map((c) => c.allDay.length));
   const empty = contents.every((c) => c.allDay.length === 0 && c.timed.length === 0);
 
+  const label = (
+    <Text
+      style={[styles.gutterLabel, { width: gutter }]}
+      numberOfLines={1}
+      maxFontSizeMultiplier={GUTTER_MAX_FONT_SCALE}
+    >
+      Anytime
+    </Text>
+  );
+
   if (most === 0) {
     return (
       <View style={styles.row}>
-        <Text style={styles.gutterLabel}>Anytime</Text>
+        {label}
         <View style={styles.emptyCell}>
           {canShowEmpty && empty ? (
             <Text style={styles.emptyText}>
@@ -54,7 +76,7 @@ function TimelineAllDayStripInner({ contents, colorFor, onPress, canShowEmpty }:
 
   return (
     <View style={styles.row}>
-      <Text style={styles.gutterLabel}>Anytime</Text>
+      {label}
       {contents.map((c, i) => {
         const shown = c.allDay.slice(0, limit);
         const hidden = c.allDay.length - shown.length;
@@ -152,11 +174,10 @@ const useStyles = makeStyles((c) => ({
     minHeight: 30,
   },
   gutterLabel: {
-    width: GUTTER_WIDTH,
     fontSize: 10,
     color: c.textMuted,
     textAlign: 'right',
-    paddingRight: 6,
+    paddingRight: GUTTER_PADDING,
     paddingTop: 5,
   },
   cell: { flex: 1, paddingHorizontal: 2, gap: 2 },

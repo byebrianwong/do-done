@@ -28,6 +28,7 @@ import type {
 } from "@do-done/shared";
 import {
   addDaysLocalISO,
+  dropDayInput,
   planPlacement,
   resolveQuickSchedule,
   todayLocalISO,
@@ -493,13 +494,11 @@ export function DraggableUpcoming({
       // Cross-section: update scheduled_date on the moved task. Both ends can be the
       // No-date sentinel — moving INTO no-date clears scheduled_date; moving OUT of
       // no-date sets scheduled_date to the target day.
-      const nextScheduledDate = toDate === NO_DATE_KEY ? null : toDate;
-      patch = { scheduled_date: nextScheduledDate };
-
       const moved = tasks.get(activeId);
+      patch = dropDayInput(moved, toDate === NO_DATE_KEY ? null : toDate);
       if (moved) {
         const nextTasks = new Map(tasks);
-        nextTasks.set(activeId, { ...moved, scheduled_date: nextScheduledDate });
+        nextTasks.set(activeId, { ...moved, ...patch } as Task);
         setTasks(nextTasks);
       }
     }

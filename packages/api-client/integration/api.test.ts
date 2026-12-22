@@ -255,6 +255,31 @@ describe("projects and lists", () => {
     expect((await ok(user.tasks.getById(child.id))).data?.project_id).toBe(project!.id);
   });
 
+  it("reads every subtask under a task, so undoing a move can put each one back", async () => {
+    const project = async (name: string) =>
+      (await ok(user.projects.create({ name, color: "#6366f1" }))).data!.id;
+    const [from, own, to] = [await project("From"), await project("Own"), await project("To")];
+    const parent = await task({ title: "Parent", project_id: from });
+    const child = await task({ title: "Filed elsewhere", parent_task_id: parent.id, project_id: own });
+    const grandchild = await task({ title: "Below it", parent_task_id: child.id });
+
+    // The middle one is passed in too, as when both are selected. No repeats.
+    const { data: before } = await ok(user.tasks.listDescendants([parent.id, child.id]));
+    expect(before.map((t) => [t.id, t.project_id])).toEqual([
+      [child.id, own],
+      [grandchild.id, own],
+    ]);
+
+    const projectOf = async (id: string) =>
+      (await ok(user.tasks.getById(id))).data?.project_id;
+    await ok(user.tasks.update(parent.id, { project_id: to }));
+    expect(await projectOf(grandchild.id)).toBe(to);
+    // The order the undo writes in: the parent, then the subtask it dragged along.
+    await ok(user.tasks.update(parent.id, { project_id: from }));
+    await ok(user.tasks.update(child.id, { project_id: own }));
+    expect([await projectOf(child.id), await projectOf(grandchild.id)]).toEqual([own, own]);
+  });
+
   it("keeps list items out of every task view, and remembers what was bought", async () => {
     const { data: list } = await ok(
       user.projects.create({ name: "Groceries", color: "#22c55e", kind: "list" })

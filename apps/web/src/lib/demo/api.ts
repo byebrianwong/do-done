@@ -488,6 +488,20 @@ class DemoTasksApiImpl {
     return ok(this.tasks.find((t) => t.id === id) ?? null);
   }
 
+  async listDescendants(ids: string[]) {
+    const found = new Map<string, Task>();
+    let frontier = new Set(ids);
+    while (frontier.size > 0) {
+      const rows = this.liveTasks.filter(
+        (t) =>
+          t.parent_task_id && frontier.has(t.parent_task_id) && !found.has(t.id)
+      );
+      for (const row of rows) found.set(row.id, row);
+      frontier = new Set(rows.map((t) => t.id));
+    }
+    return ok([...found.values()]);
+  }
+
   async create(input: CreateTaskInput) {
     const parent = input.parent_task_id
       ? this.tasks.find((t) => t.id === input.parent_task_id)

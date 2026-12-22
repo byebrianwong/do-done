@@ -915,6 +915,8 @@ while it is on screen. Events and tasks share the layout.
   the time on today's column and ticks once a minute inside `NowLine`, so the
   grid does not re-render to move it. "Today" in the header returns to today
   when you have paged away.
+- **The hour column widens with the phone's text size** (`gutterWidth`, up to 2×). It
+  was a fixed 48, and "Anytime" broke across two lines from about 1.15×.
 - **The plus button seeds the first visible day**, the way Today's seeds today.
 - **Reduce Motion lands on the end state**: no page nudge, no lift or spring on
   a drag.
@@ -997,9 +999,9 @@ had no Display menu, and so no way to hide subtasks. They now use
 laptop is the one the phone opens with.
 
 - **The Display sheet does not offer shopping lists as project filters**
-  (`filterableProjects` in `lib/display-projects.ts`). No task view shows a list's
-  items, so filtering by one always gave an empty screen. One that is already
-  selected stays, so it can be switched off.
+  (`filterableProjects` in `packages/shared/src/display.ts`), and neither does web's
+  Display menu. No task view shows a list's items, so filtering by one always gave an
+  empty screen. One that is already selected stays, so it can be switched off.
 - **`project` and `tag` each have one config, not one per project or tag** — same
   as web. A per-id key would reset itself every time a tag was coined.
 - **Their defaults are web's defaults.** This changed two screens visibly: a
@@ -4125,6 +4127,11 @@ opened or completed from Today, and "Select tasks" skipped it.
 - **`rescheduleInput` (`lib/reschedule.ts`) builds every one of these writes.** It
   moves a deadline that would be left in the past. Left behind, the deadline keeps the
   task overdue.
+- **A drag to another day, everywhere else, goes through `dropDayInput`**
+  (`packages/shared/src/utils.ts`): Upcoming and the lists grouped by date, on web and
+  mobile. It moves a deadline only when that deadline has already passed, and clears it
+  on a drop among undated tasks. A deadline still to come stays, because a drag says
+  when you plan to do the task, not when it has to be finished.
 
 ### A row that moves to another list (web)
 
@@ -4326,8 +4333,11 @@ undone", which was false. It does not ask now, the same as deleting one task.
 - **The auto-sync notice goes in the same toast** (`callerShowsNotice`). One toast shows
   at a time, so a second would replace the first and take its Undo away.
 - **Undoing a bulk move sends parents before subtasks**, because moving a parent moves
-  its subtasks. A subtask that was filed elsewhere, and was not selected, stays in its
-  parent's project.
+  its subtasks.
+- **A subtask filed in a different project from its parent goes back to its own.** The
+  move takes it along, and afterwards nothing says where it was. So a bulk move reads
+  the subtasks first (`TasksApi.listDescendants`), and the undo writes those ones after
+  their parents (`strayedSubtasks`).
 
 ### The undo window
 

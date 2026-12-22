@@ -4,7 +4,7 @@ Supabase client wrapper and typed API classes.
 
 ## Key Files
 - `src/supabase.ts` — Client factories (service role for the stdio MCP server, anon for apps)
-- `src/tasks.ts` — TasksApi: list, listOpen, create, update, complete, place, adoptOrder, search, getInbox, getToday, getUpcoming, getDatedBetween, getOverdue, listTags, listByTag, suggestionHistory, delete, restore, purgeDeleted; list items through `readItems()`: listItems, listItemsIn, listCounts, clearGot, clearGotIn
+- `src/tasks.ts` — TasksApi: list, listOpen, create, update, complete, place, adoptOrder, search, getInbox, getToday, getUpcoming, getDatedBetween, getOverdue, listTags, listByTag, suggestionHistory, delete, restore, purgeDeleted, listDescendants; list items through `readItems()`: listItems, listItemsIn, listCounts, clearGot, clearGotIn
 - `src/projects.ts` — ProjectsApi: list, getById, create
 - `src/locations.ts` — LocationsApi: list, listAll, create, update, remove, linkTask, unlinkTask, getTaskLocations, listTaskLinks, save, listWithPendingTasks
 

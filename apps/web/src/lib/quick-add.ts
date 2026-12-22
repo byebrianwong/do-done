@@ -133,7 +133,7 @@ export function applyOverride(
 
 /**
  * Turn a group's drop target into the quick-add seed for that section. Mirrors
- * `patchForDrop` in draggable-task-groups.tsx so "drop into" and "add into" a
+ * `patchForDrop` in @do-done/shared so "drop into" and "add into" a
  * group agree. Groups with no single mutable axis (no-date, tags) and
  * `value: null` groups ("No project") seed nothing — a plain quick-add.
  */
