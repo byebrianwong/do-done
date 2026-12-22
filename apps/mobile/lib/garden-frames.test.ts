@@ -7,8 +7,10 @@ function setup() {
   let id = 0;
   const waiting: Array<{ resolve: () => void; reject: (e: Error) => void }> = [];
   const draw = vi.fn();
+  const onReady = vi.fn();
   const pacer = createFramePacer({
     draw,
+    onReady,
     drawn: () => new Promise<void>((resolve, reject) => waiting.push({ resolve, reject })),
     requestFrame: (cb) => {
       callbacks.set(++id, cb);
@@ -16,20 +18,32 @@ function setup() {
     },
     cancelFrame: (n) => callbacks.delete(n),
   });
+  async function finish() {
+    waiting.shift()?.resolve();
+    await new Promise((r) => setTimeout(r, 0));
+  }
+  function vsync(t = 0) {
+    const due = callbacks;
+    callbacks = new Map();
+    due.forEach((cb) => cb(t));
+  }
   return {
     pacer,
     draw,
+    onReady,
+    /** Past the two frames every garden starts with. */
+    async start() {
+      pacer.invalidate();
+      vsync();
+      await finish();
+      vsync();
+      await finish();
+      draw.mockClear();
+    },
     /** One screen refresh. */
-    vsync(t = 0) {
-      const due = callbacks;
-      callbacks = new Map();
-      due.forEach((cb) => cb(t));
-    },
+    vsync,
     /** The GL thread finishes the frame it has. */
-    async finish() {
-      waiting.shift()?.resolve();
-      await new Promise((r) => setTimeout(r, 0));
-    },
+    finish,
     async fail() {
       waiting.shift()?.reject(new Error('context gone'));
       await new Promise((r) => setTimeout(r, 0));
@@ -62,6 +76,7 @@ describe('createFramePacer', () => {
 
   it('draws a still garden once per change, then stops', async () => {
     const s = setup();
+    await s.start();
     s.pacer.invalidate();
     s.pacer.invalidate();
     s.vsync();
@@ -73,6 +88,7 @@ describe('createFramePacer', () => {
 
   it('keeps a change that arrives mid-frame and draws it next', async () => {
     const s = setup();
+    await s.start();
     s.pacer.invalidate();
     s.vsync();
     s.pacer.invalidate();
@@ -125,6 +141,43 @@ describe('createFramePacer', () => {
     s.vsync();
     expect(s.draw).toHaveBeenCalledTimes(1);
     expect(s.scheduled()).toBe(0);
+  });
+});
+
+describe('onReady', () => {
+  it('waits until a second frame has been drawn, with the loop off', async () => {
+    const s = setup();
+    s.pacer.invalidate();
+    s.vsync();
+    await s.finish();
+    expect(s.onReady).not.toHaveBeenCalled();
+    s.vsync();
+    expect(s.draw).toHaveBeenCalledTimes(2);
+    expect(s.onReady).not.toHaveBeenCalled();
+    await s.finish();
+    expect(s.onReady).toHaveBeenCalledTimes(1);
+    expect(s.scheduled()).toBe(0);
+  });
+
+  it('is called once, however many frames follow', async () => {
+    const s = setup();
+    s.pacer.setLooping(true);
+    for (let i = 0; i < 6; i++) {
+      s.vsync(i);
+      await s.finish();
+    }
+    expect(s.onReady).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not called when the scene is removed while its frame is being drawn', async () => {
+    const s = setup();
+    s.pacer.invalidate();
+    s.vsync();
+    await s.finish();
+    s.vsync();
+    s.pacer.dispose();
+    await s.finish();
+    expect(s.onReady).not.toHaveBeenCalled();
   });
 });
 

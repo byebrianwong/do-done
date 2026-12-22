@@ -19,6 +19,12 @@ export interface FramePacerOptions {
   draw(timeMs: number, animate: boolean): void;
   /** Resolves once everything recorded so far has been drawn. */
   drawn(): Promise<void>;
+  /**
+   * Called once, when the garden is really on screen: after its second frame
+   * has been drawn. The first can land before the surface is showing, so a
+   * second is always drawn, even with the loop off. Never called after dispose.
+   */
+  onReady?(): void;
   requestFrame(cb: (timeMs: number) => void): number;
   cancelFrame(id: number): void;
 }
@@ -40,6 +46,7 @@ export function createFramePacer(opts: FramePacerOptions): FramePacer {
   let looping = false;
   let paused = false;
   let disposed = false;
+  let framesDrawn = 0;
 
   function schedule() {
     if (disposed || paused || drawing || frameId !== null) return;
@@ -59,6 +66,14 @@ export function createFramePacer(opts: FramePacerOptions): FramePacer {
     opts.draw(timeMs, looping);
     const next = () => {
       drawing = false;
+      // The scene can be removed while its frame is still being drawn. It must
+      // not report ready then: Today would photograph the scene that replaced it.
+      if (disposed) return;
+      if (framesDrawn < 2) {
+        framesDrawn++;
+        if (framesDrawn === 1) dirty = true;
+        else opts.onReady?.();
+      }
       schedule();
     };
     // A failure still means the wait is over. Stopping for good would leave

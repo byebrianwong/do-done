@@ -60,7 +60,7 @@ export const GardenScene = forwardRef<GardenSceneHandle, {
    */
   bottomInset?: number;
   style?: StyleProp<ViewStyle>;
-  /** Called once the first frame is on the surface, e.g. to take a snapshot. */
+  /** Called once the garden is on the surface, e.g. to take a snapshot. */
   onReady?: () => void;
 }>(function GardenScene({ state, active, interactive = false, onPress, zen = false, bottomInset = 0, style, onReady }, ref) {
   const GLView = loadGLView();
@@ -115,11 +115,6 @@ export const GardenScene = forwardRef<GardenSceneHandle, {
       viewRef.current = null;
       return;
     }
-    // Draw the first two frames whatever happens. With the loop off (Reduce
-    // Motion, or a screen not in view) nothing else would draw again, and a
-    // first frame can land before the surface is on screen: the garden stayed
-    // blank on a cold start.
-    let first = 0;
     const pacer = createFramePacer({
       draw: (t, animate) => {
         try {
@@ -132,13 +127,8 @@ export const GardenScene = forwardRef<GardenSceneHandle, {
           console.warn('Garden: a frame could not be drawn', e instanceof Error ? e.message : String(e));
         }
       },
-      drawn: async () => {
-        await glDrawn(gl);
-        if (first >= 2) return;
-        first++;
-        if (first === 1) pacer.invalidate();
-        else onReady?.();
-      },
+      drawn: () => glDrawn(gl),
+      onReady,
       requestFrame: requestAnimationFrame,
       cancelFrame: cancelAnimationFrame,
     });

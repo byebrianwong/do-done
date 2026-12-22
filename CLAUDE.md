@@ -3029,8 +3029,8 @@ the virtual pet.
   days 1.5s after every task write, and most writes do not add a day. `rebuild()`
   in `lib/garden.ts` keeps the account, the date and the days the garden was
   built from, and publishes a new state only when one of them changes. A new
-  state rebuilds the whole scene and can compile shaders, so it used to cost
-  that after every write.
+  state rebuilds the whole scene of a garden on screen and can compile shaders,
+  so it used to cost that after every write.
 - **The phone draws one garden frame at a time.** expo-gl records GL calls on the
   JS thread and runs them on its own, from a queue with no limit. A loop that
   drew on every `requestAnimationFrame` filled that queue whenever the GPU was
@@ -3042,6 +3042,8 @@ the virtual pet.
     `setState`, `resize`, `rotateBy`, `zoomBy`, `resetZoom`, `resetView`,
     `setZen` and `setBottomInset` change the scene without drawing it. A new
     call that draws must do the same.
+  - `onReady` waits until a second frame has really been drawn, and is never
+    called once the scene is gone. Today and the widget take their picture then.
   - It draws nothing while the app is away. On iOS expo-gl stops running its
     queue the moment the app resigns active.
   - expo-gl has no call that says a frame is drawn, and `fenceSync` is not
