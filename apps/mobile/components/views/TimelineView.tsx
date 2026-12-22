@@ -18,6 +18,7 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
   type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
@@ -46,10 +47,7 @@ import QuickAddButton from '@/components/QuickAddButton';
 import { HeaderButton, HeaderTextButton, ScreenHeader } from '@/components/ScreenHeader';
 import TaskEditModalV2 from '@/components/TaskEditModalV2';
 import { useUndoToast } from '@/components/UndoToast';
-import {
-  GUTTER_WIDTH,
-  TimelineAllDayStrip,
-} from '@/components/timeline/TimelineAllDayStrip';
+import { TimelineAllDayStrip } from '@/components/timeline/TimelineAllDayStrip';
 import { TimelineDayColumn } from '@/components/timeline/TimelineDayColumn';
 import { useCalendarEvents, useLocalDay } from '@/lib/calendar-queries';
 import { listLoadState } from '@/lib/list-load-state';
@@ -68,9 +66,12 @@ import {
 } from '@/lib/task-queries';
 import {
   DAY_MINUTES,
+  GUTTER_MAX_FONT_SCALE,
+  GUTTER_PADDING,
   clockMinutes,
   dayContent,
   formatClock,
+  gutterWidth,
   hourLabel,
   initialScrollY,
   mergeTaskLists,
@@ -83,6 +84,8 @@ import {
 const NO_EVENTS: CalendarEvent[] = [];
 const GRID_HEIGHT = minutesToY(DAY_MINUTES);
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
+/** Two digits stop fitting the date circle past this. At 2× text, "22" read "2". */
+const DATE_MAX_FONT_SCALE = 1.3;
 /** How far the new days start from rest when a swipe turns the page. */
 const PAGE_NUDGE = 48;
 
@@ -273,7 +276,8 @@ export function TimelineView({ dayCount }: Props) {
     opacity: pageOpacity.value,
   }));
 
-  const columnWidth = width > 0 ? (width - GUTTER_WIDTH) / dayCount : 0;
+  const gutter = gutterWidth(useWindowDimensions().fontScale);
+  const columnWidth = width > 0 ? (width - gutter) / dayCount : 0;
 
   return (
     <View style={styles.container}>
@@ -303,11 +307,13 @@ export function TimelineView({ dayCount }: Props) {
             <DayHeader
               days={days}
               localDay={localDay}
+              gutter={gutter}
               onPrev={() => turn(-1)}
               onNext={() => turn(1)}
             />
             <TimelineAllDayStrip
               contents={contents}
+              gutter={gutter}
               colorFor={colorFor}
               onPress={openTask}
               canShowEmpty={loadState.canShowEmpty}
@@ -324,7 +330,7 @@ export function TimelineView({ dayCount }: Props) {
               showsVerticalScrollIndicator={false}
             >
               <View style={styles.grid}>
-                <HourGutter />
+                <HourGutter width={gutter} />
                 <View style={styles.columns}>
                   <HourLines />
                   {/* No blocks until the days have loaded: an empty grid with
@@ -385,11 +391,13 @@ function parts(day: string): { weekday: string; month: string; date: number } {
 const DayHeader = React.memo(function DayHeader({
   days,
   localDay,
+  gutter,
   onPrev,
   onNext,
 }: {
   days: string[];
   localDay: string;
+  gutter: number;
   onPrev: () => void;
   onNext: () => void;
 }) {
@@ -402,7 +410,7 @@ const DayHeader = React.memo(function DayHeader({
         onPress={onPrev}
         accessibilityRole="button"
         accessibilityLabel={single ? 'Previous day' : 'Previous days'}
-        style={styles.prev}
+        style={[styles.prev, { width: gutter }]}
       >
         <Ionicons name="chevron-back" size={20} color={c.accent} />
       </Pressable>
@@ -423,7 +431,12 @@ const DayHeader = React.memo(function DayHeader({
           <View key={day} style={styles.dayCell} accessible accessibilityLabel={`${p.weekday} ${p.month} ${p.date}${isToday ? ', today' : ''}`}>
             <Text style={[styles.weekday, isToday && styles.todayText]}>{p.weekday}</Text>
             <View style={[styles.dateBubble, isToday && styles.dateBubbleToday]}>
-              <Text style={[styles.dateNum, isToday && styles.dateNumToday]}>{p.date}</Text>
+              <Text
+                style={[styles.dateNum, isToday && styles.dateNumToday]}
+                maxFontSizeMultiplier={DATE_MAX_FONT_SCALE}
+              >
+                {p.date}
+              </Text>
             </View>
           </View>
         );
@@ -440,14 +453,18 @@ const DayHeader = React.memo(function DayHeader({
   );
 });
 
-/** The hour labels down the left. Static, so drawn once and never again. */
-const HourGutter = React.memo(function HourGutter() {
+/** The hour labels down the left. Redrawn only when the text size changes. */
+const HourGutter = React.memo(function HourGutter({ width }: { width: number }) {
   const styles = useStyles();
   return (
-    <View style={styles.gutter}>
+    <View style={{ width }}>
       {HOURS.map((h) =>
         h === 0 ? null : (
-          <Text key={h} style={[styles.hourLabel, { top: minutesToY(h * 60) - 7 }]}>
+          <Text
+            key={h}
+            style={[styles.hourLabel, { top: minutesToY(h * 60) - 7 }]}
+            maxFontSizeMultiplier={GUTTER_MAX_FONT_SCALE}
+          >
             {hourLabel(h)}
           </Text>
         )
@@ -481,7 +498,6 @@ const useStyles = makeStyles((c) => ({
   // One arrow at each end. They were side by side in the gutter, 22px apart,
   // and their touch targets overlapped.
   prev: {
-    width: GUTTER_WIDTH,
     height: 48,
     alignItems: 'center',
     justifyContent: 'center',
@@ -524,10 +540,9 @@ const useStyles = makeStyles((c) => ({
   todayText: { color: c.accent },
   scroll: { flex: 1 },
   grid: { flexDirection: 'row', height: GRID_HEIGHT, marginTop: 8 },
-  gutter: { width: GUTTER_WIDTH },
   hourLabel: {
     position: 'absolute',
-    right: 6,
+    right: GUTTER_PADDING,
     fontSize: 10,
     // textMuted on a surface: the labels are read, not skimmed past.
     color: c.textMuted,

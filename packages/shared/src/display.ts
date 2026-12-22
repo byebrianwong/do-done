@@ -1,12 +1,24 @@
 import { z } from "zod";
-import type { Project, Task, TaskPriority, TaskStatus } from "./schemas.js";
+import {
+  projectKind,
+  type Project,
+  type Task,
+  type TaskPriority,
+  type TaskStatus,
+  type UpdateTaskInput,
+} from "./schemas.js";
 import {
   PRIORITY_CONFIG,
   STATUS_CONFIG,
   STATUS_ORDER,
   TERMINAL_STATUSES,
 } from "./constants.js";
-import { isOverdue, todayLocalISO, addDaysLocalISO } from "./utils.js";
+import {
+  addDaysLocalISO,
+  dropDayInput,
+  isOverdue,
+  todayLocalISO,
+} from "./utils.js";
 import { compareTaskOrder } from "./task-order.js";
 
 /**
@@ -414,6 +426,39 @@ export function activeFilterCount(config: DisplayConfig): number {
 export interface GroupDropTarget {
   field: "status" | "priority" | "project_id" | "scheduled_date";
   value: string | null;
+}
+
+/** The patch that dropping `task` into a group writes. */
+export function patchForDrop(
+  drop: GroupDropTarget,
+  task: Pick<Task, "deadline_date"> | undefined
+): UpdateTaskInput {
+  switch (drop.field) {
+    case "status":
+      return { status: drop.value as TaskStatus };
+    case "priority":
+      return { priority: drop.value as TaskPriority };
+    case "project_id":
+      return { project_id: drop.value };
+    case "scheduled_date":
+      return dropDayInput(task, drop.value);
+  }
+}
+
+/**
+ * The projects a Display menu offers as filters.
+ *
+ * Lists are left out: no task view shows a list's items, so filtering by one
+ * always gave an empty screen. One that is already selected stays, so a filter
+ * saved before this can still be switched off.
+ */
+export function filterableProjects<P extends Pick<Project, "id" | "kind">>(
+  projects: readonly P[],
+  selected: readonly string[]
+): P[] {
+  return projects.filter(
+    (p) => projectKind(p) !== "list" || selected.includes(p.id)
+  );
 }
 
 export interface DisplayGroup {

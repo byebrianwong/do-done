@@ -45,7 +45,13 @@ import { notifyAutoSync } from './auto-sync-notice';
 import { noteLocalWrite } from './local-write';
 import { markArriving, reinsertTask } from './row-arrival';
 import { rescheduleInput } from './reschedule';
-import { fieldsBefore, statusRepairs, undoWaves, type FieldChange } from './undo-write';
+import {
+  fieldsBefore,
+  statusRepairs,
+  strayedSubtasks,
+  undoWaves,
+  type FieldChange,
+} from './undo-write';
 import { createsAsTheyStand, overlayOutbox, replayVerdict, type OutboxScope } from './outbox';
 import { outboxStore } from './outbox-store';
 import { isOffline } from './connectivity';
@@ -1418,8 +1424,14 @@ async function bulkPatchTasks(
   patchCachedTasks(byId);
 
   let failedIds: string[];
+  let descendants: Task[] = [];
   try {
     const api = await getTasksApi();
+    // Read before the move, for its undo (`strayedSubtasks`). A failed read
+    // comes back empty and does not stop the move.
+    if (patches.some((p) => 'project_id' in p.input)) {
+      descendants = (await api.listDescendants([...byId.keys()])).data;
+    }
     ({ failedIds } = await api.bulkUpdate(patches));
   } catch {
     // bulkUpdate contains per-row failures itself, so reaching here means the
@@ -1444,7 +1456,14 @@ async function bulkPatchTasks(
     updated: patches.length - failed.size,
     failed: failed.size,
     landed: changes.map((c) => c.before),
-    undo: changes.length > 0 ? () => undoFieldChanges(changes, prev) : null,
+    undo:
+      changes.length > 0
+        ? () =>
+            undoFieldChanges(
+              [...changes, ...strayedSubtasks(changes, descendants)],
+              prev
+            )
+        : null,
   };
 }
 

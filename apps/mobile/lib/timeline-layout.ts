@@ -65,6 +65,26 @@ export function formatClock(minutes: number): string {
   return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 }
 
+/** The largest text the gutter grows for. Past this its labels stop growing too. */
+export const GUTTER_MAX_FONT_SCALE = 2;
+
+/** Space between a gutter label and the first column. */
+export const GUTTER_PADDING = 6;
+
+/** What "Anytime" needs at the default text size, with a little to spare. */
+const GUTTER_LABEL_WIDTH = 42;
+
+/**
+ * How wide the column of hours is, for the phone's text size.
+ *
+ * It was a fixed 48. "Anytime" is the longest label in it, and from about 1.15×
+ * text it broke across two lines in the middle of the word.
+ */
+export function gutterWidth(fontScale: number): number {
+  const scale = Math.min(Math.max(fontScale, 1), GUTTER_MAX_FONT_SCALE);
+  return Math.round(GUTTER_LABEL_WIDTH * scale) + GUTTER_PADDING;
+}
+
 /** "9 AM", "12 PM", for the hour gutter. */
 export function hourLabel(hour: number): string {
   const h = ((hour % 24) + 24) % 24;

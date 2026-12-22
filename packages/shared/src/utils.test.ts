@@ -4,6 +4,7 @@ import {
   calendarEventsOnDay,
   datesBetweenLocalISO,
   daysUntilLocalISO,
+  dropDayInput,
   formatCompletedDate,
   formatFullDate,
   formatRelativeDay,
@@ -159,6 +160,37 @@ describe("nextWeekdayLocalISO", () => {
 
   it("wraps to next week for weekdays earlier in the week", () => {
     expect(nextWeekdayLocalISO(1, wed)).toBe("2026-06-22"); // Monday
+  });
+});
+
+describe("dropDayInput", () => {
+  const now = new Date(2026, 11, 22, 9);
+
+  it("moves a deadline that has passed, so the task leaves Overdue", () => {
+    const late = { deadline_date: "2026-12-20" };
+    expect(dropDayInput(late, "2026-12-24", now)).toEqual({
+      scheduled_date: "2026-12-24",
+      deadline_date: "2026-12-24",
+    });
+  });
+
+  it("clears a passed deadline, time included, on a drop among undated tasks", () => {
+    expect(dropDayInput({ deadline_date: "2026-12-20" }, null, now)).toEqual({
+      scheduled_date: null,
+      deadline_date: null,
+      deadline_time: null,
+    });
+  });
+
+  it("leaves a deadline that has not passed alone, even one before the new day", () => {
+    for (const deadline_date of ["2026-12-22", "2026-12-23", null]) {
+      expect(dropDayInput({ deadline_date }, "2026-12-24", now)).toEqual({
+        scheduled_date: "2026-12-24",
+      });
+    }
+    expect(dropDayInput(undefined, "2026-12-24", now)).toEqual({
+      scheduled_date: "2026-12-24",
+    });
   });
 });
 

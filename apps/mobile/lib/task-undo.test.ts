@@ -17,6 +17,7 @@ vi.mock('./query-client', () => ({ queryClient }));
 const api = {
   update: vi.fn(),
   bulkUpdate: vi.fn(),
+  listDescendants: vi.fn(),
   reopen: vi.fn(),
   delete: vi.fn(),
   restore: vi.fn(),
@@ -68,6 +69,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   api.update.mockResolvedValue({ data: null, error: null });
   api.bulkUpdate.mockResolvedValue({ data: [], error: null, failedIds: [] });
+  api.listDescendants.mockResolvedValue({ data: [], error: null });
   api.reopen.mockResolvedValue({ data: null, error: null });
   api.restore.mockResolvedValue({ error: null });
   queryClient.setQueryData(taskKeys.today(), [task('a'), task('b'), task('c')]);
@@ -140,6 +142,35 @@ describe('undoing a bulk action', () => {
       { id: 'a', input: { scheduled_date: '2026-12-19', deadline_date: '2026-12-20' } },
       { id: 'b', input: { scheduled_date: '2026-12-22' } },
     ]);
+  });
+
+  it('puts a subtask back in its own project after its parent, not beside it', async () => {
+    queryClient.setQueryData(taskKeys.today(), [task('a', { project_id: 'work' })]);
+    api.listDescendants.mockResolvedValue({
+      data: [
+        task('with-a', { parent_task_id: 'a', depth: 1, project_id: 'work' }),
+        task('stray', { parent_task_id: 'a', depth: 1, project_id: 'home' }),
+      ],
+      error: null,
+    });
+    const result = await bulkUpdateTasks(['a'], { project_id: 'finance' });
+    // Read before the move. Afterwards every subtask is in the new project.
+    expect(api.listDescendants.mock.invocationCallOrder[0]).toBeLessThan(
+      api.bulkUpdate.mock.invocationCallOrder[0]
+    );
+    expect(result.landed.map((t) => t.id)).toEqual(['a']);
+
+    api.bulkUpdate.mockClear();
+    await result.undo!();
+    expect(api.bulkUpdate.mock.calls).toEqual([
+      [[{ id: 'a', input: { project_id: 'work' } }]],
+      [[{ id: 'stray', input: { project_id: 'home' } }]],
+    ]);
+  });
+
+  it('reads subtasks only for a move to another project', async () => {
+    await bulkUpdateTasks(['a'], { priority: 'p1' });
+    expect(api.listDescendants).not.toHaveBeenCalled();
   });
 
   it('reopens completed tasks at the status each one had', async () => {

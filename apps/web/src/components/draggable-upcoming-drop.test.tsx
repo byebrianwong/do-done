@@ -108,7 +108,7 @@ vi.mock("./task-edit-modal-v2", async (importOriginal) => ({
   TaskEditModalV2: () => null,
 }));
 
-import { DraggableUpcoming, NO_DATE_KEY } from "./draggable-upcoming";
+import { DraggableUpcoming, NO_DATE_KEY, OVERDUE_KEY } from "./draggable-upcoming";
 import { makeTask } from "./__stories__/mocks";
 
 const TODAY = addDaysLocalISO(0);
@@ -241,5 +241,23 @@ describe("DraggableUpcoming — what a cross-day drop writes", () => {
 
     expect(update.mock.calls).toEqual([["x", { scheduled_date: null }]]);
     expect(place).not.toHaveBeenCalled();
+  });
+
+  it("moves a passed deadline out of Overdue along with the task", async () => {
+    // Left behind, the old deadline sent the task straight back to Overdue.
+    const late = makeTask({ id: "x", title: "X", deadline_date: addDaysLocalISO(-2) });
+    render(
+      <DraggableUpcoming
+        groups={[
+          { date: OVERDUE_KEY, label: "Overdue", tasks: [late] },
+          { date: TODAY, label: "Today", tasks: [] },
+        ]}
+      />
+    );
+    await dragOnto({ id: `group:${TODAY}`, rect: overRow("c").rect });
+
+    expect(update.mock.calls).toEqual([
+      ["x", { scheduled_date: TODAY, deadline_date: TODAY }],
+    ]);
   });
 });

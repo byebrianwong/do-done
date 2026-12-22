@@ -1,5 +1,5 @@
 import type { PhosphorWeight } from "./phosphor.js";
-import type { CalendarEvent, Task } from "./schemas.js";
+import type { CalendarEvent, Task, UpdateTaskInput } from "./schemas.js";
 import { compareTaskOrder } from "./task-order.js";
 
 /**
@@ -365,6 +365,28 @@ export function isOverdue(task: Task, now: Date = new Date()): boolean {
   if (task.deadline_date && task.deadline_date < today) return true;
   if (task.scheduled_date && task.scheduled_date < today) return true;
   return false;
+}
+
+/**
+ * What dropping a task on a day writes. `date` is null for a section that holds
+ * undated tasks.
+ *
+ * A deadline that has passed goes with it: moved to the day, or cleared.
+ * `isOverdue` reads both dates, so a task that kept the old deadline would go
+ * straight back to Overdue. A deadline still to come is left alone, because a
+ * drag says when you plan to do the task, not when it has to be finished.
+ */
+export function dropDayInput(
+  task: Pick<Task, "deadline_date"> | undefined,
+  date: string | null,
+  now: Date = new Date()
+): UpdateTaskInput {
+  const input: UpdateTaskInput = { scheduled_date: date };
+  if (task?.deadline_date && task.deadline_date < todayLocalISO(now)) {
+    input.deadline_date = date;
+    if (date === null) input.deadline_time = null;
+  }
+  return input;
 }
 
 export function isDeadlineToday(task: Task, now: Date = new Date()): boolean {

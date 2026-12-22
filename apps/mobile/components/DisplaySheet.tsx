@@ -10,6 +10,7 @@ import {
   OVERDUE_COLOR,
   PRIORITY_CONFIG,
   SORT_OPTIONS,
+  filterableProjects,
   hasFlagFilter,
   isManualSort,
   selectedFilterValues,
@@ -22,7 +23,7 @@ import {
   type DisplayConfig,
   type TaskPriority,
 } from '@do-done/shared';
-import { filterableProjects, type DisplayProject } from '@/lib/display-projects';
+import type { DisplayProject } from '@/lib/display-projects';
 import { makeStyles, useLift } from '@/lib/use-theme';
 import { AppSwitch } from './AppSwitch';
 import { BottomSheet } from './BottomSheet';

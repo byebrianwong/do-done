@@ -11,6 +11,7 @@ import {
   dropTarget,
   eventSpan,
   formatClock,
+  gutterWidth,
   hourLabel,
   initialScrollY,
   layoutOverlaps,
@@ -66,6 +67,14 @@ describe('axis', () => {
     expect(minutesToY(60)).toBe(HOUR_HEIGHT);
     expect(minutesToY(90, 40)).toBe(60);
     expect(yToMinutes(HOUR_HEIGHT * 2)).toBe(120);
+  });
+
+  it('widens the hour column with the text, so its labels stay on one line', () => {
+    expect(gutterWidth(1)).toBe(48);
+    expect(gutterWidth(1.5)).toBe(69);
+    // Small text keeps the default column, and very large text stops at 2×.
+    expect(gutterWidth(0.85)).toBe(48);
+    expect(gutterWidth(3)).toBe(gutterWidth(2));
   });
 
   it('formats clocks for writing and reading', () => {

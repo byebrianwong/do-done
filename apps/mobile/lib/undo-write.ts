@@ -21,6 +21,36 @@ export function fieldsBefore({ before, written }: FieldChange): UpdateTaskInput 
 }
 
 /**
+ * The subtasks a move to another project took along that its undo would leave in
+ * the wrong project.
+ *
+ * Moving a task files its subtasks with it, wherever they were. Moving it back
+ * does the same again, so a subtask that had its own project ends up in its
+ * parent's. Each one returned here gets a write of its own.
+ *
+ * `descendants` is every task under the moved ones, read before the move. The
+ * ones already in `changes` are left out, since the undo writes those anyway. So
+ * are the ones filed with their parent, which the undo of the parent puts back.
+ */
+export function strayedSubtasks(
+  changes: FieldChange[],
+  descendants: Task[]
+): FieldChange[] {
+  const moved = new Map(changes.map((c) => [c.before.id, c.before]));
+  const strayed: FieldChange[] = [];
+  // Shallowest first: a sub-subtask is reached through its own parent.
+  for (const task of [...descendants].sort((a, b) => a.depth - b.depth)) {
+    const parent = task.parent_task_id ? moved.get(task.parent_task_id) : undefined;
+    if (!parent || moved.has(task.id)) continue;
+    moved.set(task.id, task);
+    if (task.project_id !== parent.project_id) {
+      strayed.push({ before: task, written: { project_id: parent.project_id } });
+    }
+  }
+  return strayed;
+}
+
+/**
  * The order to send the undo in: parents, then subtasks.
  *
  * Moving a task to another project takes its subtasks with it. If a parent and

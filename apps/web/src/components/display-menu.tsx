@@ -9,6 +9,7 @@ import {
   PRIORITY_CONFIG,
   SORT_OPTIONS,
   activeFilterCount,
+  filterableProjects,
   withDensity,
   withRowStyle,
   hasFlagFilter,
@@ -71,6 +72,7 @@ export function DisplayMenu({
   const filterCount = activeFilterCount(config);
   const selectedPriorities = selectedFilterValues(config, "priority");
   const selectedProjects = selectedFilterValues(config, "project");
+  const filterProjects = filterableProjects(projects, selectedProjects);
   const selectedTags = selectedFilterValues(config, "tag");
 
   return (
@@ -230,9 +232,9 @@ export function DisplayMenu({
                 </Pill>
               </div>
 
-              {projects.length ? (
+              {filterProjects.length ? (
                 <div className="flex flex-wrap gap-1.5">
-                  {projects.map((p) => (
+                  {filterProjects.map((p) => (
                     <Pill
                       key={p.id}
                       active={selectedProjects.includes(p.id)}

@@ -30,17 +30,11 @@ import {
   dateGroupNamesTheDay,
   isCollapsed,
   isManualSort,
+  patchForDrop,
   toggleCollapsed,
   withSort,
 } from '@do-done/shared';
-import type {
-  DisplayConfig,
-  GroupDropTarget,
-  Task,
-  TaskPriority,
-  TaskStatus,
-  UpdateTaskInput,
-} from '@do-done/shared';
+import type { DisplayConfig, Task } from '@do-done/shared';
 
 interface DisplayProject {
   id: string;
@@ -104,20 +98,6 @@ interface Props {
    * still in that narrower set. Feeds the reschedule exit, not rendering.
    */
   inView?: (task: Task) => boolean;
-}
-
-/** Translate a group's drop target into the task patch a cross-section drop implies. */
-function patchForDrop(drop: GroupDropTarget): UpdateTaskInput {
-  switch (drop.field) {
-    case 'status':
-      return { status: drop.value as TaskStatus };
-    case 'priority':
-      return { priority: drop.value as TaskPriority };
-    case 'project_id':
-      return { project_id: drop.value };
-    case 'scheduled_date':
-      return { scheduled_date: drop.value };
-  }
 }
 
 /**
@@ -258,8 +238,12 @@ function GroupedTaskList({
       if (isCollapsed(configRef.current, toKey)) return false;
       const drop = metaRef.current.get(toKey)?.drop;
       if (!drop) return false;
+      const task = sectionsRef.current
+        .flatMap((s) => s.data)
+        .find((t) => t.id === taskId);
+      const patch = patchForDrop(drop, task);
       if (manualRef.current) {
-        void moveTask(taskId, patchForDrop(drop), destIds).catch(() => {});
+        void moveTask(taskId, patch, destIds).catch(() => {});
         return;
       }
       // Sorted view: apply the field change AND adopt the full displayed order
@@ -273,9 +257,7 @@ function GroupedTaskList({
           : s.data.map((t) => t.id).filter((id) => id !== taskId)
       );
       const undo = makeManual(convert);
-      void moveTask(taskId, patchForDrop(drop), allIds, { adopt: true }).catch(
-        undo
-      );
+      void moveTask(taskId, patch, allIds, { adopt: true }).catch(undo);
     },
     [makeManual]
   );
