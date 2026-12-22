@@ -23,7 +23,12 @@ env:
     visible: "Close"
     timeout: 20000
 - tapOn: "Close"
-- assertVisible: "Reschedule all"
+- tapOn: "Reschedule all"
+- tapOn: "Tomorrow"
+- extendedWaitUntil:
+    notVisible: "Reschedule all.*"
+    timeout: 20000
+- takeScreenshot: rescheduled-all
 - tapOn:
     text: ".*Switch to Upcoming"
     waitToSettleTimeoutMs: 300

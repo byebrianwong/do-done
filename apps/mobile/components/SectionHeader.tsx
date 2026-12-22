@@ -191,12 +191,11 @@ export function SectionHeaderRow({
 const useActionStyles = makeStyles((c) => ({
   row: { flexDirection: 'row', alignItems: 'stretch', backgroundColor: c.background },
   main: { flex: 1 },
-  // 48dp tall. The padding matches the header's own, so the two labels sit on
-  // one line.
+  // 48dp tall and centred, which puts its label on the same line as the
+  // header's own.
   action: {
     minHeight: 48,
     justifyContent: 'center',
-    paddingTop: 6,
     paddingHorizontal: 16,
   },
   actionLabel: { fontSize: 14, fontWeight: '600', color: c.accentText },

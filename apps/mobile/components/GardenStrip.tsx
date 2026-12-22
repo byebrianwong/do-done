@@ -58,7 +58,11 @@ export function GardenStrip({ active }: { active: boolean }) {
       style={styles.card}
       accessibilityRole="button"
       accessibilityLabel={
-        caption ? `Garden. ${caption.title}. ${caption.note ?? ''} Opens the garden.` : 'Opens the garden.'
+        // Some captions end in a full stop and some do not.
+        ['Garden', caption?.title, caption?.note, 'Opens the garden']
+          .filter((part): part is string => !!part)
+          .map((part) => `${part.replace(/\.$/, '')}.`)
+          .join(' ')
       }
     >
       <View style={styles.picture}>
