@@ -319,7 +319,12 @@ function AttachmentCard({
   }
 
   return (
-    <Pressable style={styles.card} onPress={() => void openExternally()}>
+    <Pressable
+      style={styles.card}
+      onPress={() => void openExternally()}
+      accessibilityRole="button"
+      accessibilityLabel={`Open ${attachment.file_name}`}
+    >
       {meta}
     </Pressable>
   );
@@ -623,7 +628,12 @@ function AttachmentsSectionImpl({
         animationType="fade"
         onRequestClose={() => setLightbox(null)}
       >
-        <Pressable style={styles.lightbox} onPress={() => setLightbox(null)}>
+        <Pressable
+          style={styles.lightbox}
+          onPress={() => setLightbox(null)}
+          accessibilityRole="button"
+          accessibilityLabel="Close image"
+        >
           {lightboxUri ? (
             <Image
               source={{ uri: lightboxUri }}

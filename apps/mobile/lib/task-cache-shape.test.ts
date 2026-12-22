@@ -107,7 +107,7 @@ describe("a single-task cache under taskKeys.all", () => {
 
     const result = await bulkRescheduleTasks(["a", "b"], "2026-08-14");
 
-    expect(result).toEqual({ updated: 2, failed: 0 });
+    expect(result).toMatchObject({ updated: 2, failed: 0 });
     expect(bulkUpdate).toHaveBeenCalled();
   });
 });

@@ -24,7 +24,6 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Gesture,
   GestureDetector,
@@ -40,11 +39,11 @@ import Animated, {
 import type { CalendarEvent, Task } from '@do-done/shared';
 
 import { AgendaTitle } from '@/components/SwapTitle';
-import { AgendaLayoutToggle } from '@/components/AgendaLayoutToggle';
 import CalendarEventsNotice from '@/components/CalendarEventsNotice';
-import { ListActionsMenu } from '@/components/ListActionsMenu';
+import { ListActionsMenu, SHOW_AS_LIST } from '@/components/ListActionsMenu';
 import { ListError, UpdatingBar } from '@/components/ListPlaceholder';
 import QuickAddButton from '@/components/QuickAddButton';
+import { HeaderButton, HeaderTextButton, ScreenHeader } from '@/components/ScreenHeader';
 import TaskEditModalV2 from '@/components/TaskEditModalV2';
 import { useUndoToast } from '@/components/UndoToast';
 import {
@@ -95,7 +94,6 @@ interface Props {
 export function TimelineView({ dayCount }: Props) {
   const active = useScreenActive();
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const reduceMotion = useReduceMotion();
   const toast = useUndoToast();
   const tabBar = useTabBarScrollSync();
@@ -279,47 +277,18 @@ export function TimelineView({ dayCount }: Props) {
 
   return (
     <View style={styles.container}>
-      <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
-        <AgendaTitle />
-        <View style={styles.topActions}>
-          {!showsToday ? (
-            <Pressable
-              onPress={goToday}
-              hitSlop={6}
-              style={({ pressed }) => [styles.todayPill, pressed && styles.pressed]}
-              accessibilityRole="button"
-              accessibilityLabel="Go to today"
-            >
-              <Text style={styles.todayPillText}>Today</Text>
-            </Pressable>
-          ) : null}
-          <AgendaLayoutToggle />
-          <Pressable
-            onPress={() => router.push('/search' as never)}
-            hitSlop={8}
-            style={styles.iconBtn}
-            accessibilityLabel="Search"
-          >
-            <Ionicons name="search" size={22} color={c.accent} />
-          </Pressable>
-          <ListActionsMenu
-            actions={[
-              {
-                key: 'completed',
-                label: 'Completed',
-                icon: 'checkmark-done-circle-outline',
-                onPress: () => router.push('/completed' as never),
-              },
-              {
-                key: 'settings',
-                label: 'Settings',
-                icon: 'settings-outline',
-                onPress: () => router.push('/settings' as never),
-              },
-            ]}
-          />
-        </View>
-      </View>
+      <ScreenHeader title={<AgendaTitle />}>
+        {!showsToday ? (
+          <HeaderTextButton label="Today" onPress={goToday} />
+        ) : null}
+        <HeaderButton
+          icon="search"
+          label="Search"
+          onPress={() => router.push('/search' as never)}
+        />
+        {/* No task rows here to select: a hold on a block drags it. */}
+        <ListActionsMenu canSelect={false} actions={LAYOUT_ACTIONS} />
+      </ScreenHeader>
       <UpdatingBar visible={loadState.showUpdating} />
       <CalendarEventsNotice visible={eventsQuery.isError} />
 
@@ -397,6 +366,8 @@ export function TimelineView({ dayCount }: Props) {
   );
 }
 
+const LAYOUT_ACTIONS = [SHOW_AS_LIST];
+
 const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -427,24 +398,14 @@ const DayHeader = React.memo(function DayHeader({
   const single = days.length === 1;
   return (
     <View style={styles.dayHeader}>
-      <View style={styles.arrows}>
-        <Pressable
-          onPress={onPrev}
-          hitSlop={6}
-          accessibilityRole="button"
-          accessibilityLabel={single ? 'Previous day' : 'Previous days'}
-        >
-          <Ionicons name="chevron-back" size={18} color={c.accent} />
-        </Pressable>
-        <Pressable
-          onPress={onNext}
-          hitSlop={6}
-          accessibilityRole="button"
-          accessibilityLabel={single ? 'Next day' : 'Next days'}
-        >
-          <Ionicons name="chevron-forward" size={18} color={c.accent} />
-        </Pressable>
-      </View>
+      <Pressable
+        onPress={onPrev}
+        accessibilityRole="button"
+        accessibilityLabel={single ? 'Previous day' : 'Previous days'}
+        style={styles.prev}
+      >
+        <Ionicons name="chevron-back" size={20} color={c.accent} />
+      </Pressable>
       {days.map((day) => {
         const p = parts(day);
         const isToday = day === localDay;
@@ -467,6 +428,14 @@ const DayHeader = React.memo(function DayHeader({
           </View>
         );
       })}
+      <Pressable
+        onPress={onNext}
+        accessibilityRole="button"
+        accessibilityLabel={single ? 'Next day' : 'Next days'}
+        style={styles.next}
+      >
+        <Ionicons name="chevron-forward" size={20} color={c.accent} />
+      </Pressable>
     </View>
   );
 });
@@ -501,39 +470,31 @@ const HourLines = React.memo(function HourLines() {
 
 const useStyles = makeStyles((c) => ({
   container: { flex: 1, backgroundColor: c.surface },
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingBottom: 4,
-    backgroundColor: c.background,
-  },
-  topActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  iconBtn: { padding: 4 },
-  pressed: { opacity: 0.6 },
-  todayPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
-    backgroundColor: c.accentSoftStrong,
-    marginRight: 2,
-  },
-  todayPillText: { fontSize: 13, fontWeight: '600', color: c.accentText },
   body: { flex: 1 },
   dayHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 6,
     backgroundColor: c.background,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: c.borderStrong,
   },
-  arrows: {
+  // One arrow at each end. They were side by side in the gutter, 22px apart,
+  // and their touch targets overlapped.
+  prev: {
     width: GUTTER_WIDTH,
-    flexDirection: 'row',
+    height: 48,
+    alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
+  },
+  // Over the end of the last column, beside its date. In the row, it would take
+  // width from the columns, which have to line up with the grid below.
+  next: {
+    position: 'absolute',
+    right: 0,
+    width: 44,
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   singleDay: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 6 },
   singleDayText: { fontSize: 15, fontWeight: '600', color: c.text },

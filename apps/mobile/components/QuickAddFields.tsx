@@ -1589,6 +1589,7 @@ export function QuickAddMenuScrim({ fields }: { fields: QuickAddFields }) {
     <Pressable
       style={StyleSheet.absoluteFill}
       onPress={() => fields.setMenu(null)}
+      accessibilityLabel="Close menu"
     />
   );
 }

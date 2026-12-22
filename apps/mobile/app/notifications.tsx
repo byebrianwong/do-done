@@ -5,7 +5,6 @@ import {
   ScrollView,
   Pressable,
   StyleSheet,
-  Switch,
   ActivityIndicator,
   Alert,
   Linking,
@@ -32,6 +31,7 @@ import {
   rearmTaskReminders,
   sendTestTaskReminder,
 } from '@/lib/task-reminders';
+import { AppSwitch } from '@/components/AppSwitch';
 import { makeStyles, useColors } from '@/lib/use-theme';
 
 /**
@@ -392,11 +392,10 @@ export default function NotificationsScreen() {
             style={styles.rowIcon}
           />
           <Text style={styles.rowLabel}>Remind me about scheduled tasks</Text>
-          <Switch
+          <AppSwitch
             value={s.notify_task_reminders}
             disabled={saving}
             onValueChange={(v) => void toggle('notify_task_reminders', v)}
-            trackColor={{ false: c.borderStrong, true: c.accentFill }}
           />
         </View>
         <Text style={styles.hint}>
@@ -422,13 +421,12 @@ export default function NotificationsScreen() {
                 style={styles.rowIcon}
               />
               <Text style={styles.rowLabel}>Round up the rest each morning</Text>
-              <Switch
+              <AppSwitch
                 value={s.notify_day_start_roundup}
                 disabled={saving}
                 onValueChange={(v) =>
                   void save({ notify_day_start_roundup: v })
                 }
-                trackColor={{ false: c.borderStrong, true: c.accentFill }}
               />
             </View>
             {/* Most tasks carry a day and no time, so without this the switch
@@ -483,11 +481,10 @@ export default function NotificationsScreen() {
             style={styles.rowIcon}
           />
           <Text style={styles.rowLabel}>Send a daily digest</Text>
-          <Switch
+          <AppSwitch
             value={s.notify_daily_digest}
             disabled={saving}
             onValueChange={(v) => void toggle('notify_daily_digest', v)}
-            trackColor={{ false: c.borderStrong, true: c.accentFill }}
           />
         </View>
         <Text style={styles.hint}>
@@ -512,11 +509,10 @@ export default function NotificationsScreen() {
             style={styles.rowIcon}
           />
           <Text style={styles.rowLabel}>Send a weekly digest</Text>
-          <Switch
+          <AppSwitch
             value={s.notify_weekly_digest}
             disabled={saving}
             onValueChange={(v) => void toggle('notify_weekly_digest', v)}
-            trackColor={{ false: c.borderStrong, true: c.accentFill }}
           />
         </View>
         <Text style={styles.hint}>

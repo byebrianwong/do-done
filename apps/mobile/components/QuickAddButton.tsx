@@ -51,6 +51,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTabBarMinimize } from '@/lib/tab-bar-minimize';
 import { TAB_BAR_ROW_HEIGHT, tabRowHeight } from '@/lib/tab-bar-motion';
+import { useTaskSelection } from '@/lib/task-selection';
 import { makeStyles, useColors } from '@/lib/use-theme';
 
 /** The button's gap from whatever is below it — the bar, or the screen edge. */
@@ -93,6 +94,7 @@ export default function QuickAddButton({
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const minimize = useTabBarMinimize();
+  const selecting = useTaskSelection().isActive;
   // A local stand-in so the animated style below is not a conditional hook.
   // It never moves, which is exactly right where there is no bar.
   const fallback = useSharedValue(0);
@@ -120,6 +122,10 @@ export default function QuickAddButton({
         ...(defaultStatus === 'not_started' ? { status: defaultStatus } : {}),
       },
     });
+
+  // The bulk bar takes this corner while tasks are being selected, and used to
+  // cover the lower half of the button.
+  if (selecting) return null;
 
   return (
     <Animated.View

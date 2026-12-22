@@ -1,11 +1,9 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
-  Pressable,
   RefreshControl,
   Text,
   View,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { decodeTagParam, type Task } from '@do-done/shared';
 
@@ -13,6 +11,7 @@ import TaskEditModalV2 from '@/components/TaskEditModalV2';
 import DisplaySheet from '@/components/DisplaySheet';
 import GroupedTaskList from '@/components/GroupedTaskList';
 import { ListActionsMenu } from '@/components/ListActionsMenu';
+import { DisplayButton, HeaderActions } from '@/components/ScreenHeader';
 import {
   ListError,
   ListSkeleton,
@@ -20,10 +19,10 @@ import {
 } from '@/components/ListPlaceholder';
 import {
   invalidateTasks,
-  useProjects,
   useTaggedTasks,
 } from '@/lib/task-queries';
 import { useRefreshOnFocus, usePullToRefresh } from '@/lib/query-client';
+import { useDisplayProjects } from '@/lib/display-projects';
 import { useDisplayConfig } from '@/lib/use-display-config';
 import { useListLoadState } from '@/lib/list-load-state';
 import { makeStyles, useColors } from '@/lib/use-theme';
@@ -49,9 +48,7 @@ export default function TagDetailScreen() {
   const tasksQuery = useTaggedTasks(tag);
   const { data: tasks = [], refetch } = tasksQuery;
   const loadState = useListLoadState(tasksQuery);
-  // Names and colours only. The counts query changes on every tick, which
-  // would hand `applyDisplay` a new project list each time.
-  const { data: projects } = useProjects();
+  const projectList = useDisplayProjects();
   useRefreshOnFocus(tasksQuery);
   const { refreshing, onRefresh } = usePullToRefresh(refetch);
 
@@ -59,11 +56,6 @@ export default function TagDetailScreen() {
   const [showDisplay, setShowDisplay] = useState(false);
   const { config, setConfig, reset, isDefault } = useDisplayConfig('tag');
   const handlePress = useCallback((t: Task) => setEditing(t), []);
-
-  const projectList = useMemo(
-    () => (projects ?? []).map((p) => ({ id: p.id, name: p.name, color: p.color })),
-    [projects]
-  );
 
   const availableTags = useMemo(() => {
     const set = new Set<string>();
@@ -105,17 +97,13 @@ export default function TagDetailScreen() {
         options={{
           title: `#${tag}`,
           headerRight: () => (
-            <View style={styles.headerActions}>
-              <Pressable
+            <HeaderActions>
+              <DisplayButton
+                isDefault={isDefault}
                 onPress={() => setShowDisplay(true)}
-                hitSlop={8}
-                style={styles.iconBtn}
-              >
-                <Ionicons name="options-outline" size={22} color={c.accent} />
-                {!isDefault ? <View style={styles.activeDot} /> : null}
-              </Pressable>
+              />
               <ListActionsMenu />
-            </View>
+            </HeaderActions>
           ),
         }}
       />
@@ -160,17 +148,6 @@ export default function TagDetailScreen() {
 const useStyles = makeStyles((c) => ({
   container: { flex: 1, backgroundColor: c.background },
   listContent: { paddingBottom: 40, flexGrow: 1 },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  iconBtn: { padding: 4 },
-  activeDot: {
-    position: 'absolute',
-    top: 2,
-    right: 2,
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: c.accent,
-  },
   empty: {
     flex: 1,
     alignItems: 'center',

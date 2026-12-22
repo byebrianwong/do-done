@@ -36,7 +36,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
@@ -57,6 +56,7 @@ import { createProject, deleteProject, updateProject } from '@/lib/task-queries'
 import { invalidateLists } from '@/lib/list-queries';
 import { pinListShortcut } from '@/lib/list-shortcuts';
 import type { Project, ProjectKind } from '@do-done/shared';
+import { AppSwitch } from './AppSwitch';
 import { ProjectIconPicker } from '@/components/ProjectIconPicker';
 import { useSheetMotion } from '@/components/BottomSheet';
 import { makeStyles, useColors } from '@/lib/use-theme';
@@ -418,11 +418,10 @@ function ProjectFormSheet({
                       : 'A plain checklist. No aisles, shops or pantry.'}
                   </Text>
                 </View>
-                <Switch
+                <AppSwitch
                   value={shopping}
                   onValueChange={setShopping}
                   disabled={saving}
-                  trackColor={{ true: c.accentFill, false: c.borderStrong }}
                   accessibilityLabel="Shopping list"
                 />
               </View>

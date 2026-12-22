@@ -1,10 +1,9 @@
 /**
  * What the cache holds while a row that is leaving its list plays its exit.
  *
- * A reschedule off Today, a reopen on Completed and a bulk reschedule from the
- * Overdue card all patch the cache, and a patch is what moves the row. Landing
- * it on the tap is what made those rows vanish in one frame. With a hold the
- * write goes out at once and the cache waits, so these tests assert on the
+ * A reschedule off Today and a reopen on Completed patch the cache, and a patch
+ * is what moves the row. Landing it on the tap is what made those rows vanish in
+ * one frame. With a hold the write goes out at once and the cache waits, so these tests assert on the
  * cache in between, the same way `task-move.test.ts` does.
  *
  * The second half covers "Show completed": a completion on a list that keeps
@@ -20,11 +19,10 @@ const queryClient = new QueryClient({
 vi.mock('./query-client', () => ({ queryClient }));
 
 const update = vi.fn();
-const bulkUpdate = vi.fn();
 const complete = vi.fn();
 const reopen = vi.fn();
 vi.mock('./supabase', () => ({
-  getTasksApi: async () => ({ update, bulkUpdate, complete, reopen }),
+  getTasksApi: async () => ({ update, complete, reopen }),
   getProjectsApi: async () => ({}),
 }));
 // Native seams `invalidateTasks` fans out to; absent in node.
@@ -37,7 +35,6 @@ vi.mock('./auto-sync-notice', () => ({ notifyAutoSync: vi.fn() }));
 const {
   taskKeys,
   updateTask,
-  bulkRescheduleTasks,
   toggleComplete,
   completionPatch,
 } = await import('./task-queries');
@@ -68,7 +65,6 @@ beforeEach(() => {
   queryClient.clear();
   vi.clearAllMocks();
   update.mockResolvedValue({ data: null, error: null });
-  bulkUpdate.mockResolvedValue({ failedIds: [] });
   complete.mockResolvedValue({ data: null, error: null });
   reopen.mockResolvedValue({ data: null, error: null });
 });
@@ -115,27 +111,6 @@ describe('updateTask with a hold', () => {
     ).rejects.toThrow('offline');
 
     expect(find(taskKeys.today(), 'a')?.scheduled_date).toBe('2026-10-29');
-  });
-});
-
-describe('bulkRescheduleTasks with a hold', () => {
-  it('leaves every row in place until the hold ends, then moves the ones that landed', async () => {
-    queryClient.setQueryData(taskKeys.today(), [
-      task('a', { scheduled_date: '2026-10-20' }),
-      task('b', { scheduled_date: '2026-10-21' }),
-    ]);
-    bulkUpdate.mockResolvedValue({ failedIds: ['b'] });
-
-    const pending = bulkRescheduleTasks(['a', 'b'], '2026-10-30', { holdMs: 40 });
-    await flush();
-    expect(bulkUpdate).toHaveBeenCalled();
-    // The Overdue card is still fading: nothing has moved yet.
-    expect(find(taskKeys.today(), 'a')?.scheduled_date).toBe('2026-10-20');
-    expect(find(taskKeys.today(), 'b')?.scheduled_date).toBe('2026-10-21');
-
-    expect(await pending).toEqual({ updated: 1, failed: 1 });
-    expect(find(taskKeys.today(), 'a')?.scheduled_date).toBe('2026-10-30');
-    expect(find(taskKeys.today(), 'b')?.scheduled_date).toBe('2026-10-21');
   });
 });
 

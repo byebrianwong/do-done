@@ -44,6 +44,8 @@ import { scheduleGardenRefresh } from './garden';
 import { notifyAutoSync } from './auto-sync-notice';
 import { noteLocalWrite } from './local-write';
 import { markArriving, reinsertTask } from './row-arrival';
+import { rescheduleInput } from './reschedule';
+import { fieldsBefore, statusRepairs, undoWaves, type FieldChange } from './undo-write';
 import { createsAsTheyStand, overlayOutbox, replayVerdict, type OutboxScope } from './outbox';
 import { outboxStore } from './outbox-store';
 import { isOffline } from './connectivity';
@@ -862,21 +864,26 @@ function restoreDrops(ids: Iterable<string>): boolean {
     const lists = droppedFrom.get(id);
     if (!lists) continue;
     droppedFrom.delete(id);
-    let any = false;
-    for (const [key, before] of lists) {
-      if (!Array.isArray(before)) continue;
-      queryClient.setQueryData<Task[]>(key, (current) => {
-        if (!Array.isArray(current)) return current;
-        const next = reinsertTask(current, before, id);
-        if (!next) return current;
-        any = true;
-        return next;
-      });
-    }
-    if (any) arrived.push(id);
+    if (reinsertInto(lists, id)) arrived.push(id);
   }
   markArriving(arrived);
   return arrived.length > 0;
+}
+
+/** Put one row back into each of `lists` it was in. True if any took it. */
+function reinsertInto(lists: TaskListSnapshot, id: string): boolean {
+  let any = false;
+  for (const [key, before] of lists) {
+    if (!Array.isArray(before)) continue;
+    queryClient.setQueryData<Task[]>(key, (current) => {
+      if (!Array.isArray(current)) return current;
+      const next = reinsertTask(current, before, id);
+      if (!next) return current;
+      any = true;
+      return next;
+    });
+  }
+  return any;
 }
 
 export interface ToggleCompleteOptions {
@@ -1149,6 +1156,19 @@ export interface UpdateTaskOptions {
    * for any write that leaves the row where it is.
    */
   holdMs?: number;
+  /**
+   * The caller shows its own toast, and puts the returned `notice` in it. One
+   * toast shows at a time, so a separate one for the auto-sync would replace
+   * the caller's and take its Undo away.
+   */
+  callerShowsNotice?: boolean;
+}
+
+export interface UpdateTaskResult {
+  /** What the status ↔ schedule setting also changed, in words. */
+  notice: string | null;
+  /** Put the edited fields back. Null when the task was in no cached list. */
+  undo: (() => Promise<void>) | null;
 }
 
 /** Patch a task in place across every cached list (reschedule, field edits). */
@@ -1156,10 +1176,12 @@ export async function updateTask(
   id: string,
   input: UpdateTaskInput,
   options: UpdateTaskOptions = {}
-) {
+): Promise<UpdateTaskResult> {
   const holdMs = options.holdMs ?? 0;
   await cancelTaskFetches();
   const prev = snapshotTaskLists();
+  const before = snapshotTasksById(new Set([id])).get(id);
+  let notice: string | null = null;
   const applyPatch = () =>
     patchTaskLists((old) =>
       old.map((t) => (t.id === id ? ({ ...t, ...input } as Task) : t))
@@ -1177,7 +1199,8 @@ export async function updateTask(
     // at the one door every mobile write goes through, rather than at each of
     // the swipe / drag / editor / bulk call sites that would each have to
     // remember to.
-    notifyAutoSync(autoSync?.notice);
+    notice = autoSync?.notice ?? null;
+    if (!options.callerShowsNotice) notifyAutoSync(notice);
   } catch (e) {
     // A no-op when the patch was held, which is right: the caller un-collapses
     // the row and it was never missing from the list.
@@ -1196,6 +1219,57 @@ export async function updateTask(
   // Held until now on purpose: a refetch landing mid-animation would move the
   // row out from under its own exit.
   invalidateTasks();
+  return {
+    notice,
+    undo: before
+      ? () => undoFieldChanges([{ before, written: input }], prev)
+      : null,
+  };
+}
+
+/**
+ * Take field edits back: the Undo on a reschedule and on a bulk edit.
+ *
+ * The rows go back into `listsBefore`, the lists they were in, with their old
+ * values, on the tap. The refetch after the edit has usually dropped them from
+ * the ones they no longer belong to. Throws if any did not land, so the toast
+ * can say so.
+ */
+async function undoFieldChanges(
+  changes: FieldChange[],
+  listsBefore: TaskListSnapshot
+): Promise<void> {
+  await cancelTaskFetches();
+  const prev = snapshotTaskLists();
+  markArriving(
+    changes.map((c) => c.before.id).filter((id) => reinsertInto(listsBefore, id))
+  );
+  patchCachedTasks(
+    new Map(
+      changes.map((c) => [
+        c.before.id,
+        { ...fieldsBefore(c), status: c.before.status },
+      ])
+    )
+  );
+  try {
+    const api = await getTasksApi();
+    for (const wave of undoWaves(changes)) {
+      const sent = await api.bulkUpdate(
+        wave.map((c) => ({ id: c.before.id, input: fieldsBefore(c) }))
+      );
+      if (sent.error) throw sent.error;
+      const repairs = statusRepairs(wave, sent.data);
+      if (repairs.length === 0) continue;
+      const repaired = await api.bulkUpdate(repairs);
+      if (repaired.error) throw repaired.error;
+    }
+  } catch (e) {
+    restoreTaskLists(prev);
+    throw e;
+  } finally {
+    invalidateTasks();
+  }
 }
 
 export interface DeleteTaskOptions {
@@ -1311,7 +1385,18 @@ export interface BulkWriteResult {
   updated: number;
   /** Rows that didn't land and were rolled back locally. */
   failed: number;
+  /** The rows that landed, as they stood before, for the toast to name. */
+  landed: Task[];
+  /** Take back the rows that landed. Null when none did. */
+  undo: (() => Promise<void>) | null;
 }
+
+const NOTHING_WRITTEN: BulkWriteResult = {
+  updated: 0,
+  failed: 0,
+  landed: [],
+  undo: null,
+};
 
 /**
  * Apply per-task patches in one go (bulk reschedule / move / priority).
@@ -1323,18 +1408,14 @@ export interface BulkWriteResult {
  * failed is what made a bulk reschedule look like it silently undid itself.
  */
 async function bulkPatchTasks(
-  patches: Array<{ id: string; input: UpdateTaskInput }>,
-  options: UpdateTaskOptions = {}
+  patches: Array<{ id: string; input: UpdateTaskInput }>
 ): Promise<BulkWriteResult> {
-  if (patches.length === 0) return { updated: 0, failed: 0 };
-  const holdMs = options.holdMs ?? 0;
+  if (patches.length === 0) return NOTHING_WRITTEN;
   await cancelTaskFetches();
   const byId = new Map(patches.map((p) => [p.id, p.input]));
+  const prev = snapshotTaskLists();
   const prevById = snapshotTasksById(new Set(byId.keys()));
-  // With a hold the cache is left alone until the caller's exit has played;
-  // the re-assert below then applies the rows that landed.
-  if (holdMs === 0) patchCachedTasks(byId);
-  const startedAt = Date.now();
+  patchCachedTasks(byId);
 
   let failedIds: string[];
   try {
@@ -1347,18 +1428,24 @@ async function bulkPatchTasks(
   }
 
   const failed = new Set(failedIds);
-  if (holdMs > 0) {
-    const remaining = holdMs - (Date.now() - startedAt);
-    if (remaining > 0) await new Promise((r) => setTimeout(r, remaining));
-  }
   // Re-assert the patch for everything that landed. A background refetch kicked
   // off mid-write (screen focus, app resume) can resolve *after* the optimistic
   // patch and overwrite it with pre-write rows — the longer the batch, the wider
   // that window, which is why it bit bulk actions and not single-row edits.
   patchCachedTasks(new Map([...byId].filter(([id]) => !failed.has(id))));
   restoreCachedTasks(prevById, failed);
+  const changes: FieldChange[] = [];
+  for (const [id, written] of byId) {
+    const before = prevById.get(id);
+    if (before && !failed.has(id)) changes.push({ before, written });
+  }
   invalidateTasks();
-  return { updated: patches.length - failed.size, failed: failed.size };
+  return {
+    updated: patches.length - failed.size,
+    failed: failed.size,
+    landed: changes.map((c) => c.before),
+    undo: changes.length > 0 ? () => undoFieldChanges(changes, prev) : null,
+  };
 }
 
 /** Apply one patch to many tasks at once. */
@@ -1371,27 +1458,15 @@ export async function bulkUpdateTasks(
 
 /**
  * Bulk reschedule: set the do-date, dragging a now-stale hard deadline along
- * with it exactly as the single-row swipe reschedule does (see
- * TaskItem.buildReschedule).
- *
- * Without the deadline_date bump, pushing an overdue task to a later day leaves
- * `deadline_date` in the past, so `isOverdue()` stays true and the task never leaves
- * Today's Overdue section — the reschedule reads as though it reverted.
+ * with it exactly as the single-row swipe reschedule does (`rescheduleInput`).
  */
 export async function bulkRescheduleTasks(
   ids: string[],
-  date: string,
-  options: UpdateTaskOptions = {}
+  date: string
 ): Promise<BulkWriteResult> {
   const byId = snapshotTasksById(new Set(ids));
   return bulkPatchTasks(
-    ids.map((id) => {
-      const task = byId.get(id);
-      const input: UpdateTaskInput = { scheduled_date: date };
-      if (task?.deadline_date && task.deadline_date < date) input.deadline_date = date;
-      return { id, input };
-    }),
-    options
+    ids.map((id) => ({ id, input: rescheduleInput(byId.get(id), date) }))
   );
 }
 
@@ -1404,12 +1479,14 @@ export async function bulkRescheduleTasks(
 async function bulkRemoveTasks(
   ids: string[],
   scope: readonly unknown[],
-  write: (api: Awaited<ReturnType<typeof getTasksApi>>) => Promise<string[]>
+  write: (api: Awaited<ReturnType<typeof getTasksApi>>) => Promise<string[]>,
+  undo: (landed: Task[]) => Promise<void>
 ): Promise<BulkWriteResult> {
-  if (ids.length === 0) return { updated: 0, failed: 0 };
+  if (ids.length === 0) return NOTHING_WRITTEN;
   await cancelTaskFetches();
   const prev = snapshotTaskLists();
   const idSet = new Set(ids);
+  const prevById = snapshotTasksById(idSet);
   patchTaskLists((old) => old.filter((t) => !idSet.has(t.id)), scope);
 
   let failedIds: string[];
@@ -1419,35 +1496,91 @@ async function bulkRemoveTasks(
     failedIds = ids;
   }
   if (failedIds.length === ids.length) restoreTaskLists(prev);
+  const failed = new Set(failedIds);
+  const landed = ids.flatMap((id) => {
+    const before = prevById.get(id);
+    return before && !failed.has(id) ? [before] : [];
+  });
+  for (const t of landed) rememberDrop(t.id, prev);
   invalidateTasks();
-  return { updated: ids.length - failedIds.length, failed: failedIds.length };
+  return {
+    updated: ids.length - failedIds.length,
+    failed: failedIds.length,
+    landed,
+    undo: landed.length > 0 ? () => undo(landed) : null,
+  };
 }
 
 /** Complete many tasks at once, optimistically dropping them from active lists. */
 export async function bulkCompleteTasks(ids: string[]): Promise<BulkWriteResult> {
   // status→done routes through update(), which stamps completed_at.
-  return bulkRemoveTasks(ids, taskKeys.lists(), async (api) => {
-    const { failedIds } = await api.bulkUpdate(
-      ids.map((id) => ({ id, input: { status: 'done' as const } }))
-    );
-    return failedIds;
-  });
+  return bulkRemoveTasks(
+    ids,
+    taskKeys.lists(),
+    async (api) => {
+      const { failedIds } = await api.bulkUpdate(
+        ids.map((id) => ({ id, input: { status: 'done' as const } }))
+      );
+      return failedIds;
+    },
+    // A task that was already done was not changed, so it stays done.
+    (landed) => reopenTasks(landed.filter((t) => t.status !== 'done'))
+  );
+}
+
+/**
+ * Undo a bulk completion: each task goes back to the status it had. Reopening
+ * also withdraws the next occurrence a repeating task's completion created.
+ */
+async function reopenTasks(tasks: Task[]): Promise<void> {
+  await cancelTaskFetches();
+  const prev = snapshotTaskLists();
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  restoreDrops(byId.keys());
+  patchTaskLists((old) =>
+    old
+      .filter((t) => !(t.repeated_from && byId.has(t.repeated_from) && t.status !== 'done'))
+      .map((t) => {
+        const before = byId.get(t.id);
+        return before ? { ...t, ...completionPatch(false, before.status) } : t;
+      })
+  );
+  try {
+    const api = await getTasksApi();
+    const results = await Promise.all(tasks.map((t) => api.reopen(t.id, t.status)));
+    const error = results.find((r) => r.error)?.error;
+    if (error) throw error;
+  } catch (e) {
+    restoreTaskLists(prev);
+    throw e;
+  } finally {
+    invalidateTasks();
+  }
 }
 
 /** Delete many tasks at once, optimistically removing them from every list. */
 export async function bulkDeleteTasks(ids: string[]): Promise<BulkWriteResult> {
-  return bulkRemoveTasks(ids, taskKeys.all, async (api) => {
-    const results = await Promise.all(
-      ids.map(async (id) => {
-        try {
-          return { id, error: (await api.delete(id)).error };
-        } catch (e) {
-          return { id, error: e as Error };
-        }
-      })
-    );
-    return results.filter((r) => r.error).map((r) => r.id);
-  });
+  // Every row the deletes took, subtasks included. This is the undo token.
+  const taken = new Set<string>();
+  return bulkRemoveTasks(
+    ids,
+    taskKeys.all,
+    async (api) => {
+      const results = await Promise.all(
+        ids.map(async (id) => {
+          try {
+            const { error, ids: deleted } = await api.delete(id);
+            if (!error) for (const d of deleted) taken.add(d);
+            return { id, error };
+          } catch (e) {
+            return { id, error: e as Error };
+          }
+        })
+      );
+      return results.filter((r) => r.error).map((r) => r.id);
+    },
+    () => restoreTasks([...taken])
+  );
 }
 
 /** Create a project, then refetch project lists. Returns the new project. */

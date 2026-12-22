@@ -1,32 +1,33 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
-  Pressable,
   RefreshControl,
   Text,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import Animated, { FadeIn } from 'react-native-reanimated';
 
 import TaskItem from '@/components/TaskItem';
+import { FoldAway } from '@/components/FoldAway';
 import { RowLift } from '@/components/RowLift';
-import OverdueSection from '@/components/OverdueSection';
 import { GardenStrip } from '@/components/GardenStrip';
 import { AgendaTitle } from '@/components/SwapTitle';
-import { AgendaLayoutToggle } from '@/components/AgendaLayoutToggle';
 import QuickAddButton from '@/components/QuickAddButton';
 import TaskEditModalV2 from '@/components/TaskEditModalV2';
 import DisplaySheet from '@/components/DisplaySheet';
 import GroupedTaskList from '@/components/GroupedTaskList';
 import CalendarEventRow from '@/components/CalendarEventRow';
 import CalendarEventsNotice from '@/components/CalendarEventsNotice';
-import { ListActionsMenu } from '@/components/ListActionsMenu';
+import { ListActionsMenu, SHOW_AS_TIMELINE } from '@/components/ListActionsMenu';
+import { OptionSheet, SCHEDULE_OPTIONS } from '@/components/OptionSheet';
+import { DisplayButton, HeaderButton, ScreenHeader } from '@/components/ScreenHeader';
 import {
   SectionCount,
+  SectionHeaderAction,
   SectionHeaderButton,
+  SectionHeaderRow,
   useSectionHeaderStyles,
 } from '@/components/SectionHeader';
 import SectionedDraggableList, {
@@ -37,21 +38,25 @@ import {
   ListSkeleton,
   UpdatingBar,
 } from '@/components/ListPlaceholder';
+import { hapticLight } from '@/lib/haptics';
 import { useListLoadState } from '@/lib/list-load-state';
+import { dayPhrase, rescheduleInput } from '@/lib/reschedule';
 import { inTodayUniverse, leavesBySection } from '@/lib/row-leave';
 import {
+  bulkRescheduleTasks,
   invalidateTasks,
   moveTask,
   reorderTasks,
-  useProjects,
   useTodayTasks,
 } from '@/lib/task-queries';
 import { useSectionOpenCounts } from '@/lib/section-counts';
 import { addDaysISO, useCalendarEvents, useLocalDay } from '@/lib/calendar-queries';
 import { useRefreshOnFocus, usePullToRefresh } from '@/lib/query-client';
 import { useScreenActive } from '@/lib/screen-activity';
+import { useDisplayProjects } from '@/lib/display-projects';
 import { useDisplayConfig } from '@/lib/use-display-config';
 import { useSectionTransitions } from '@/lib/use-section-transitions';
+import { useBulkReport } from '@/lib/use-bulk-report';
 import { makeStyles, useColors } from '@/lib/use-theme';
 import { partitionToday, todayUniverse } from '@do-done/task-engine';
 import {
@@ -59,14 +64,21 @@ import {
   filterByConfig,
   isCollapsed,
   isManualSort,
+  resolveQuickSchedule,
   toggleCollapsed,
   todayLocalISO,
 } from '@do-done/shared';
-import type { CalendarEvent, Task } from '@do-done/shared';
+import type {
+  CalendarEvent,
+  QuickScheduleKey,
+  Task,
+  UpdateTaskInput,
+} from '@do-done/shared';
 
 const FOCUS = 'focus';
 /** Stable while events load, so the memoised list header keeps its identity. */
 const NO_EVENTS: CalendarEvent[] = [];
+const LAYOUT_ACTIONS = [SHOW_AS_TIMELINE];
 /**
  * Stable while the tasks load. A `= []` default is a new array on every
  * render, and the sections built from it are handed to
@@ -74,15 +86,16 @@ const NO_EVENTS: CalendarEvent[] = [];
  */
 const NO_TASKS: Task[] = [];
 const OTHER = 'other';
+const OVERDUE = 'overdue';
 
 /**
- * Focus rows are keyed apart from Other rows, so a task that moves between the
- * two mounts fresh where it lands. That is what lets it open up there while
- * its old row folds shut below the header, rather than the two swapping places
- * in one frame. Every id the list hands back is still the task's own.
+ * Rows are keyed by section, so a task that moves between two of them mounts
+ * fresh where it lands. That is what lets it open up there while its old row
+ * folds shut, rather than the two swapping places in one frame. Every id the
+ * list hands back is still the task's own.
  */
 const rowKey = (task: Task, sectionKey: string) =>
-  sectionKey === FOCUS ? `focus:${task.id}` : task.id;
+  sectionKey === OTHER ? task.id : `${sectionKey}:${task.id}`;
 
 /** What Today says when there is nothing on it. Fades in rather than cutting. */
 function TodayEmpty() {
@@ -139,16 +152,14 @@ export function TodayView() {
   const sectionHeaderStyles = useSectionHeaderStyles();
   const c = useColors();
   const router = useRouter();
-  const insets = useSafeAreaInsets();
+  const report = useBulkReport();
   const todayQuery = useTodayTasks({ subscribed: active });
   const { data: allTasks = NO_TASKS, refetch } = todayQuery;
   // Whether we have an answer at all — "Nothing scheduled today" is only ever
   // shown once we do. On a cold start that's the restored cache; failing that,
   // a skeleton until the fetch lands.
   const loadState = useListLoadState(todayQuery);
-  // Names and colours only. The counts query changes on every tick,
-  // which would hand `applyDisplay` a new project list each time.
-  const { data: projects } = useProjects();
+  const projectList = useDisplayProjects();
   // Today only, in the device's local day (the fetch passes the device
   // timezone so the server resolves the same day the user is looking at;
   // useLocalDay rolls the window over when the app foregrounds on a new day).
@@ -164,11 +175,6 @@ export function TodayView() {
   const { refreshing, onRefresh } = usePullToRefresh(refetch);
 
   const handlePress = useCallback((t: Task) => setEditing(t), []);
-
-  const projectList = useMemo(
-    () => (projects ?? []).map((p) => ({ id: p.id, name: p.name, color: p.color })),
-    [projects]
-  );
 
   const universe = useMemo(
     () => todayUniverse(allTasks, todayLocalISO()),
@@ -191,19 +197,24 @@ export function TodayView() {
     [filtered]
   );
 
-
   const sections = useMemo<DraggableSection[]>(
     () => [
+      // An ordinary section, so a late task can be opened, ticked, swiped,
+      // selected and dragged like any other. It was a card in the list's
+      // header, and its rows could only be rescheduled.
+      ...(overdue.length > 0
+        ? [{ key: OVERDUE, title: 'Overdue', data: overdue }]
+        : []),
       { key: FOCUS, title: 'Focus', data: focus },
       { key: OTHER, title: 'Other tasks', data: other },
     ],
-    [focus, other]
+    [overdue, focus, other]
   );
 
   // Collapsed sections keep their header but drop their rows from the list.
-  // Folding one, opening one, and a task moving between Focus and Other all
-  // animate; see lib/section-transitions.ts. The sections never change here,
-  // so only a change of sort or filter resets.
+  // Folding one, opening one, a task moving between sections and the Overdue
+  // section leaving all animate; see lib/section-transitions.ts. Only a change
+  // of sort or filter resets.
   const resetKey = useMemo(
     () => JSON.stringify({ ...config, collapsed: [] }),
     [config]
@@ -212,6 +223,7 @@ export function TodayView() {
     collapsed: config.collapsed,
     resetKey,
     trackMoves: true,
+    foldRemovedSections: true,
   });
   const renderSections = transitions.sections;
   const countByKey = useMemo(
@@ -231,7 +243,8 @@ export function TodayView() {
 
   // Ghosts are rows folding out of view; they are not part of the order a
   // drop writes.
-  const { liveIds, isArriving, isDeparting } = transitions;
+  const { liveIds, isArriving, isDeparting, isDepartingSection, noteDragged, noteLeaving } =
+    transitions;
   const onReorder = useCallback(
     (key: string, ids: string[], taskId: string) => {
       void reorderTasks(taskId, liveIds(key, ids)).catch(() => {});
@@ -239,32 +252,52 @@ export function TodayView() {
     [liveIds]
   );
 
-  // Dragging across the Focus ↔ Other boundary pins the task in or forces it
-  // out, then persists the destination order. A collapsed destination isn't a
-  // drop target (v1) — snap back.
+  const allTasksRef = useRef(allTasks);
+  allTasksRef.current = allTasks;
+
+  // Dragging into Focus pins the task there, and dragging into Other forces it
+  // out. Out of Overdue it is also rescheduled for today, or it would go
+  // straight back. Returning false puts the row back where it was: a collapsed
+  // section takes no drops, and nothing can be made overdue by hand.
   const onMove = useCallback(
-    (taskId: string, _from: string, toKey: string, destIds: string[]) => {
-      if (isCollapsed(config, toKey)) {
-        invalidateTasks();
-        return;
+    (taskId: string, fromKey: string, toKey: string, destIds: string[]) => {
+      if (toKey === OVERDUE || isCollapsed(config, toKey)) return false;
+      const input: UpdateTaskInput = {
+        focus_override: toKey === FOCUS ? 'include' : 'exclude',
+      };
+      if (fromKey === OVERDUE) {
+        const task = allTasksRef.current.find((t) => t.id === taskId);
+        Object.assign(input, rescheduleInput(task, todayLocalISO()));
       }
-      const focus_override = toKey === FOCUS ? 'include' : 'exclude';
       // The drop already put the row there; the move it causes in the data is
       // not one to animate again.
-      transitions.noteDragged(taskId);
-      void moveTask(taskId, { focus_override }, liveIds(toKey, destIds)).catch(
-        () => {}
-      );
+      noteDragged(taskId);
+      void moveTask(taskId, input, liveIds(toKey, destIds)).catch(() => {});
     },
-    [config, transitions.noteDragged, liveIds]
+    [config, noteDragged, liveIds]
   );
+
+  const [reschedulingAll, setReschedulingAll] = useState(false);
+  const rescheduleAll = (key: string) => {
+    setReschedulingAll(false);
+    hapticLight();
+    const ids = overdue.map((t) => t.id);
+    const date = resolveQuickSchedule(key as QuickScheduleKey);
+    noteLeaving(ids);
+    report(bulkRescheduleTasks(ids, date), {
+      done: 'Scheduled',
+      rest: `for ${dayPhrase(date)}`,
+      verb: 'reschedule',
+    });
+  };
 
   const renderHeader = useCallback(
     (section: DraggableSection) => {
       const isFocus = section.key === FOCUS;
+      const isOverdue = section.key === OVERDUE;
       const collapsed = isCollapsed(configRef.current, section.key);
       const count = countByKeyRef.current.get(section.key) ?? section.data.length;
-      return (
+      const header = (
         <SectionHeaderButton
           collapsed={collapsed}
           onToggle={() => setConfig(toggleCollapsed(configRef.current, section.key))}
@@ -272,11 +305,15 @@ export function TodayView() {
           <Ionicons
             name={collapsed ? 'chevron-forward' : 'chevron-down'}
             size={14}
-            color={c.textFaint}
+            color={isOverdue ? c.dangerStrong : c.textFaint}
           />
           {isFocus ? <Ionicons name="flash" size={13} color={c.accent} /> : null}
           <Text
-            style={[sectionHeaderStyles.text, isFocus && styles.focusHeaderText]}
+            style={[
+              sectionHeaderStyles.text,
+              isFocus && styles.focusHeaderText,
+              isOverdue && styles.overdueHeaderText,
+            ]}
             numberOfLines={1}
           >
             {section.title}
@@ -284,16 +321,29 @@ export function TodayView() {
           <SectionCount value={count} />
         </SectionHeaderButton>
       );
+      if (!isOverdue) return header;
+      return (
+        <FoldAway departing={isDepartingSection(section.key)}>
+          <SectionHeaderRow
+            action={
+              <SectionHeaderAction
+                label="Reschedule all"
+                onPress={() => setReschedulingAll(true)}
+              />
+            }
+          >
+            {header}
+          </SectionHeaderRow>
+        </FoldAway>
+      );
     },
-    [setConfig, sectionHeaderStyles, styles, c]
+    [setConfig, isDepartingSection, sectionHeaderStyles, styles, c]
   );
 
   // A reschedule leaves Today when the task is no longer in Today's universe
   // (scheduled after today and not a Focus pick), or the filters now hide it.
   // Moving between Focus and Other is a move within the list, not an exit.
   // Read through refs so the predicate, and `renderTask`, stay stable.
-  const allTasksRef = useRef(allTasks);
-  allTasksRef.current = allTasks;
   const inView = useCallback(
     (t: Task) => inTodayUniverse(allTasksRef.current, t, todayLocalISO()),
     []
@@ -364,51 +414,23 @@ export function TodayView() {
       <>
         <GardenStrip active={active} />
         <TodaySchedule events={events} />
-        <OverdueSection tasks={overdue} />
       </>
     ),
-    [events, overdue, active]
+    [events, active]
   );
   const emptyState = useMemo(() => <TodayEmpty />, []);
 
   return (
     <View style={styles.container}>
-      <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
-        <AgendaTitle />
-        <View style={styles.topActions}>
-          <Pressable onPress={() => setShowDisplay(true)} hitSlop={8} style={styles.completedBtn}>
-            <Ionicons name="options-outline" size={22} color={c.accent} />
-            {!isDefault ? <View style={styles.activeDot} /> : null}
-          </Pressable>
-          <AgendaLayoutToggle />
-          <Pressable
-            onPress={() => router.push('/search' as never)}
-            hitSlop={8}
-            style={styles.completedBtn}
-          >
-            <Ionicons name="search" size={22} color={c.accent} />
-          </Pressable>
-          {/* Completed and Settings moved in here when the ⋯ arrived: both are
-              destinations rather than actions on this list, and five icons
-              beside "Today" was the bar competing with the day. */}
-          <ListActionsMenu
-            actions={[
-              {
-                key: 'completed',
-                label: 'Completed',
-                icon: 'checkmark-done-circle-outline',
-                onPress: () => router.push('/completed' as never),
-              },
-              {
-                key: 'settings',
-                label: 'Settings',
-                icon: 'settings-outline',
-                onPress: () => router.push('/settings' as never),
-              },
-            ]}
-          />
-        </View>
-      </View>
+      <ScreenHeader title={<AgendaTitle />}>
+        <DisplayButton isDefault={isDefault} onPress={() => setShowDisplay(true)} />
+        <HeaderButton
+          icon="search"
+          label="Search"
+          onPress={() => router.push('/search' as never)}
+        />
+        <ListActionsMenu actions={LAYOUT_ACTIONS} />
+      </ScreenHeader>
       <UpdatingBar visible={loadState.showUpdating} />
       <CalendarEventsNotice visible={eventsFailed} />
 
@@ -422,9 +444,8 @@ export function TodayView() {
         // frame. Kept mounted, the message fades in where the rows were.
         //
         // Passed only when the day really is empty, not merely when no rows
-        // are drawn: with both sections collapsed there are no rows and still
-        // work to do, and with overdue work there is something above. Both
-        // keep their headers, as before.
+        // are drawn: with every section collapsed there are no rows and still
+        // work to do, so the headers stay.
         <SectionedDraggableList
           sections={renderSections}
           rowKey={rowKey}
@@ -465,6 +486,15 @@ export function TodayView() {
         onClose={() => setEditing(null)}
         onSaved={invalidateTasks}
       />
+      <OptionSheet
+        visible={reschedulingAll}
+        // No count: the section empties on the tap, while the sheet is still
+        // closing, and it would read "0".
+        title="Reschedule all overdue tasks"
+        options={SCHEDULE_OPTIONS}
+        onPick={rescheduleAll}
+        onClose={() => setReschedulingAll(false)}
+      />
       <DisplaySheet
         visible={showDisplay}
         onClose={() => setShowDisplay(false)}
@@ -483,26 +513,6 @@ const useStyles = makeStyles((c) => ({
   container: {
     flex: 1,
     backgroundColor: c.background,
-  },
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 4,
-  },
-  topTitle: { fontSize: 22, fontWeight: '700', color: c.text },
-  topActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  completedBtn: { padding: 4 },
-  activeDot: {
-    position: 'absolute',
-    top: 2,
-    right: 2,
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: c.accent,
   },
   listContent: {
     paddingBottom: 96,
@@ -529,4 +539,5 @@ const useStyles = makeStyles((c) => ({
   // Focus keeps the accent: it is the one section that is a claim about the
   // day rather than a bucket, and the ⚡ beside it is already indigo.
   focusHeaderText: { color: c.accent },
+  overdueHeaderText: { color: c.dangerStrong },
 }));

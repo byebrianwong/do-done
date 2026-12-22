@@ -2,7 +2,6 @@ import React from 'react';
 import {
   Pressable,
   ScrollView,
-  Switch,
   Text,
   View,
 } from 'react-native';
@@ -23,16 +22,12 @@ import {
   type DisplayConfig,
   type TaskPriority,
 } from '@do-done/shared';
-import { makeStyles, useColors, useLift } from '@/lib/use-theme';
+import { filterableProjects, type DisplayProject } from '@/lib/display-projects';
+import { makeStyles, useLift } from '@/lib/use-theme';
+import { AppSwitch } from './AppSwitch';
 import { BottomSheet } from './BottomSheet';
 
 const PRIORITIES: TaskPriority[] = ['p1', 'p2', 'p3', 'p4'];
-
-interface DisplayProject {
-  id: string;
-  name: string;
-  color: string;
-}
 
 interface Props {
   visible: boolean;
@@ -65,12 +60,12 @@ function DisplayBody({
   availableTags = [],
 }: Omit<Props, 'visible' | 'onClose'>) {
   const styles = useStyles();
-  const c = useColors();
   const sortField = config.sort[0]?.field ?? 'manual';
   const sortDir = config.sort[0]?.dir ?? 'asc';
   const selectedPriorities = selectedFilterValues(config, 'priority');
   const selectedProjects = selectedFilterValues(config, 'project');
   const selectedTags = selectedFilterValues(config, 'tag');
+  const filterProjects = filterableProjects(projects, selectedProjects);
 
   return (
     <>
@@ -147,9 +142,9 @@ function DisplayBody({
               onPress={() => onChange(toggleFlagFilter(config, 'overdue'))}
             />
           </View>
-          {projects.length ? (
+          {filterProjects.length ? (
             <View style={styles.pillWrap}>
-              {projects.map((p) => (
+              {filterProjects.map((p) => (
                 <Pill
                   key={p.id}
                   label={p.name}
@@ -176,19 +171,19 @@ function DisplayBody({
 
         <View style={styles.switchRow}>
           <Text style={styles.switchLabel}>Show completed</Text>
-          <Switch
+          <AppSwitch
+            accessibilityLabel="Show completed"
             value={config.showCompleted}
             onValueChange={(v) => onChange({ ...config, showCompleted: v })}
-            trackColor={{ true: c.accentFill, false: c.borderStrong }}
           />
         </View>
 
         <View style={styles.switchRow}>
           <Text style={styles.switchLabel}>Show subtasks</Text>
-          <Switch
+          <AppSwitch
+            accessibilityLabel="Show subtasks"
             value={config.showSubtasks}
             onValueChange={(v) => onChange({ ...config, showSubtasks: v })}
-            trackColor={{ true: c.accentFill, false: c.borderStrong }}
           />
         </View>
       </ScrollView>

@@ -1,12 +1,10 @@
-import { RECURRENCE_PRESETS } from "@do-done/shared";
-import { formatRrule } from "@do-done/task-engine";
+import { formatRrule } from "./recurrence.js";
+import { RECURRENCE_PRESETS } from "./task-row.js";
 
 /**
  * The rows of the task editor's Repeat picker.
  *
- * The presets come from `RECURRENCE_PRESETS`, the list mobile's Repeat row and
- * the row subline also read, so a rule picked here prints the same label
- * everywhere. Two web additions:
+ * Both apps use it. The presets come from `RECURRENCE_PRESETS`. Two additions:
  *
  * - The preset with no rule is labelled "Does not repeat" rather than "None".
  *   In a list of frequencies, "None" reads as a missing value rather than a

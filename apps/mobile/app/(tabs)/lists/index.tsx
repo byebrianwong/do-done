@@ -9,7 +9,6 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Project } from '@do-done/shared';
 import {
   ALL_SHOPPING_ID,
@@ -47,9 +46,11 @@ import {
   ListSkeleton,
   UpdatingBar,
 } from '@/components/ListPlaceholder';
+import { ListActionsMenu } from '@/components/ListActionsMenu';
 import { openProjectForm } from '@/components/ProjectFormSheet';
 import { ProjectIcon } from '@/components/ProjectIcon';
 import QuickAddButton from '@/components/QuickAddButton';
+import { HeaderButton, ScreenHeader } from '@/components/ScreenHeader';
 
 export default function ListsScreen() {
   const styles = useStyles();
@@ -59,7 +60,6 @@ export default function ListsScreen() {
   // See lib/screen-activity.ts.
   const active = useScreenActive();
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const listsQuery = useLists({ subscribed: active });
   const { data: lists, refetch } = listsQuery;
   const { data: counts } = useListCounts({ subscribed: active });
@@ -271,14 +271,15 @@ export default function ListsScreen() {
   return (
     <View style={styles.container}>
       {/* An in-content bar rather than the stack's native header: this is a
-          tab root now, and it has to match the three beside it. */}
-      <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
-        {/* As tall as the buttons in the other tabs' title bars, so the title
-            does not move when switching tabs. */}
-        <View style={styles.titleSlot}>
-          <Text style={styles.topTitle}>Lists</Text>
-        </View>
-      </View>
+          tab root, and it has to match the three beside it. */}
+      <ScreenHeader title="Lists">
+        <HeaderButton
+          icon="search"
+          label="Search"
+          onPress={() => router.push('/search' as never)}
+        />
+        <ListActionsMenu canSelect={false} />
+      </ScreenHeader>
       <UpdatingBar visible={loadState.showUpdating} />
 
       <FlatList
@@ -338,15 +339,6 @@ export default function ListsScreen() {
 
 const useStyles = makeStyles((c) => ({
   container: { flex: 1, backgroundColor: c.background },
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingBottom: 4,
-  },
-  titleSlot: { height: 36, justifyContent: 'center' },
-  topTitle: { fontSize: 22, fontWeight: '700', color: c.text },
   listContent: { paddingTop: 8 },
   row: {
     flexDirection: 'row',

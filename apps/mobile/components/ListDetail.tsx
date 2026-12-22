@@ -134,6 +134,11 @@ import SectionedDraggableList, {
 } from '@/components/SectionedDraggableList';
 import QuickAddButton from '@/components/QuickAddButton';
 import {
+  HeaderActions,
+  HeaderButton,
+  HeaderTextButton,
+} from '@/components/ScreenHeader';
+import {
   SectionCount,
   useSectionHeaderStyles,
 } from '@/components/SectionHeader';
@@ -866,7 +871,7 @@ export function ListDetail({ listId }: { listId: string }) {
         </View>
       ),
       headerRight: () => (
-        <View style={styles.headerRight}>
+        <HeaderActions>
           {hasGot && (
             /*
               "Put away", not "Clear bought". The write is the same — items
@@ -874,9 +879,7 @@ export function ListDetail({ listId }: { listId: string }) {
               because each was recorded in the pantry when it was ticked.
               That is why it stays one unconfirmed tap.
             */
-            <Pressable onPress={onClear} hitSlop={10}>
-              <Text style={styles.clear}>{copy.clear}</Text>
-            </Pressable>
+            <HeaderTextButton label={copy.clear} onPress={onClear} />
           )}
           {combined ? (
             /*
@@ -887,23 +890,19 @@ export function ListDetail({ listId }: { listId: string }) {
               icon on the home screen.
             */
             Platform.OS === 'android' ? (
-              <Pressable
+              <HeaderButton
+                icon="phone-portrait-outline"
+                label={`Add ${ALL_SHOPPING_NAME} to the home screen`}
                 onPress={() => void pinCombined()}
-                hitSlop={10}
-                accessibilityLabel={`Add ${ALL_SHOPPING_NAME} to the home screen`}
-              >
-                <Ionicons
-                  name="phone-portrait-outline"
-                  size={20}
-                  color={c.accent}
-                />
-              </Pressable>
+              />
             ) : null
           ) : (
             /* The list's name, icon and colour were only settable at the
                moment it was created. This is the way back to them, and the
                only way to delete a list from the phone. */
-            <Pressable
+            <HeaderButton
+              icon="create-outline"
+              label="Edit list"
               onPress={() => {
                 // Not before the row has loaded: with no list the form
                 // would open as "New list".
@@ -915,13 +914,9 @@ export function ListDetail({ listId }: { listId: string }) {
                   onDeleted: () => router.back(),
                 });
               }}
-              hitSlop={10}
-              accessibilityLabel="Edit list"
-            >
-              <Ionicons name="create-outline" size={21} color={c.accent} />
-            </Pressable>
+            />
           )}
-        </View>
+        </HeaderActions>
       ),
     }),
     [
@@ -1146,7 +1141,7 @@ export function ListDetail({ listId }: { listId: string }) {
             entering={FadeIn.duration(160)}
             exiting={FadeOut.duration(120)}
           >
-            <QuickAddButton onPress={openComposer} />
+            <QuickAddButton onPress={openComposer} accessibilityLabel="Add item" />
           </Animated.View>
         )}
       </LayoutAnimationConfig>
@@ -1854,8 +1849,6 @@ const useStyles = makeStyles((c) => ({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  clear: { fontSize: 13, fontWeight: '600', color: c.accent },
   // Dims the list behind the sheet. Tapping it closes the sheet.
   composerScrim: {
     ...StyleSheet.absoluteFillObject,

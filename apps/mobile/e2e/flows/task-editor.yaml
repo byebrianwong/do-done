@@ -35,4 +35,4 @@ env:
       TEXT: "fence.png"
 - takeScreenshot: attachments
 - tapOn: "Close"
-- assertVisible: "Switch to Inbox"
+- assertVisible: ".*Switch to Inbox"

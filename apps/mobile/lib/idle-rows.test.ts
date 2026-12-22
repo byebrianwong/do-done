@@ -18,7 +18,6 @@ const root = join(__dirname, '..');
 const ROW_FILES = [
   'components/TaskItem.tsx',
   'components/ListItemRow.tsx',
-  'components/OverdueSection.tsx',
   'components/SwipeRow.tsx',
   'components/RowLift.tsx',
   'components/FoldAway.tsx',
