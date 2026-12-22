@@ -1,12 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  createElement,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+} from 'react';
 import {
   AccessibilityInfo,
   type LayoutChangeEvent,
-  type TextStyle,
+  type StyleProp,
   type ViewStyle,
 } from 'react-native';
 import {
-  type SharedValue,
   useAnimatedStyle,
   useSharedValue,
   withDelay,
@@ -15,6 +23,7 @@ import {
   withTiming,
   Easing,
   type AnimatedStyle,
+  type SharedValue,
 } from 'react-native-reanimated';
 import {
   ARRIVE_RING_DELAY_MS,
@@ -23,7 +32,6 @@ import {
   SPARK_MS,
   TASK_COMPLETE_ANTICIPATE_MS,
   TASK_COMPLETE_ANTICIPATE_SCALE,
-  TASK_COMPLETE_CHECK_MS,
   TASK_COMPLETE_COLLAPSE_MS,
   TASK_COMPLETE_HALO_MS,
   TASK_COMPLETE_HOLD_MS,
@@ -98,11 +106,28 @@ const UNCLAMPED = 10_000;
  */
 export const ROW_ARRIVE_MS = TASK_COMPLETE_COLLAPSE_MS;
 
+/**
+ * What a view that clamps its own height wears while it does.
+ *
+ * `scroll`, not `hidden`. They crop the same, but they lay out differently.
+ * Under `hidden`, the layout engine offers the content only the clamped height,
+ * so the content shrinks with its shell. An arriving row then measured itself
+ * as 0 high, had nothing to open towards, and popped in when the clamp came
+ * off. Under `scroll` the content keeps its natural height.
+ */
+export const CLAMPED_SHELL = { overflow: 'scroll' } as const;
+
 export interface RowExit {
   /** Spread onto the row's outermost `Animated.View`. */
-  style: AnimatedStyle<ViewStyle>;
+  style: StyleProp<AnimatedStyle<ViewStyle>>;
   /**
-   * True once the row is shrinking. Drives `overflow: 'hidden'`, which is what
+   * Render it anywhere inside that view. It draws nothing. It holds the
+   * animation, and is null until the row first needs one: see
+   * {@link RowExitMotion}. Leave it out and the row never animates.
+   */
+  motion: ReactElement | null;
+  /**
+   * True once the row is shrinking. Drives {@link CLAMPED_SHELL}, which is what
    * makes the clamped height crop rather than just overlap — and which must be
    * off the rest of the time so it can't interfere with the swipe actions the
    * row renders beside itself.
@@ -114,8 +139,8 @@ export interface RowExit {
    *
    * Inside rather than on the shell itself, because an arriving row's shell is
    * clamped to zero when it first lays out. The content under it still lays out
-   * at its natural height (nothing in a column shrinks it), so that is where
-   * the height has to be read from.
+   * at its natural height, because the shell wears {@link CLAMPED_SHELL}, so
+   * that is where the height has to be read from.
    */
   onLayout: (e: LayoutChangeEvent) => void;
   /**
@@ -165,10 +190,6 @@ export interface RowExit {
    * new section at zero height, the row-key trap in CLAUDE.md.
    */
   reset: () => void;
-  /** Scale for the check mark; 0 when open, springs to 1 when completed. */
-  checkStyle: AnimatedStyle<TextStyle>;
-  /** Drive the check from the row's (optimistic) completed state. */
-  setChecked: (checked: boolean) => void;
   /**
    * Scale for the ring itself: it squashes and springs back as the task is
    * ticked off, so the control answers the finger instead of only reporting
@@ -179,9 +200,12 @@ export interface RowExit {
    * exactly the moment a press-driven squash would be visible, and swipe-to-
    * complete has no press to anticipate from at all.
    */
-  ringStyle: AnimatedStyle<ViewStyle>;
-  /** A hairline ring expanding out of the checkbox. Spread onto the halo view. */
-  haloStyle: AnimatedStyle<ViewStyle>;
+  ringStyle: StyleProp<AnimatedStyle<ViewStyle>>;
+  /**
+   * Counts the completions whose halo is still in the air, or 0. Mount a
+   * `CompletionHalo` keyed on it while it is not 0.
+   */
+  haloing: number;
   /**
    * Squash-and-spring the ring, and ring the halo once.
    *
@@ -197,8 +221,6 @@ export interface RowExit {
    * earned it. See `sparkReason` in `@do-done/shared`.
    */
   sparking: boolean;
-  /** 0 → 1 across the burst. The particles derive their own arcs from it. */
-  sparkProgress: SharedValue<number>;
   /** Throw the burst. */
   spark: () => void;
 }
@@ -211,48 +233,63 @@ export interface RowExitOptions {
   arrive?: boolean;
 }
 
-export function useRowExit(
-  initiallyChecked: boolean,
-  options: RowExitOptions = {}
-): RowExit {
-  // Decided once. A row is arriving on the frame it mounts and never again.
-  const [arriving] = useState(
-    () => options.arrive === true && !prefersReducedMotion()
-  );
-  const arriveStarted = useRef(false);
-  const arriveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+/** What an arriving row draws until its animation is attached: nothing. */
+const SHUT: ViewStyle = { opacity: 0, maxHeight: 0 };
+const RING_SMALL: ViewStyle = { transform: [{ scale: ARRIVE_RING_FROM_SCALE }] };
+
+/** The values the exits drive. */
+interface ExitValues {
+  progress: SharedValue<number>;
+  naturalHeight: SharedValue<number>;
+  /**
+   * The condemned dim, on its own clock: it runs across the deletion's *hold*,
+   * while `progress` is still waiting to start the collapse.
+   */
+  dim: SharedValue<number>;
+  /** The move exit's fade, also on its own clock ahead of the collapse. */
+  fade: SharedValue<number>;
+  /**
+   * Which way the row leaves, and how hard. Held as shared values rather than
+   * branched inside the worklet so the style has one expression for both exits
+   * — the animation is the same, only its vector differs.
+   */
+  slidePx: SharedValue<number>;
+  slideScale: SharedValue<number>;
+  ringScale: SharedValue<number>;
+}
+
+interface ExitMotion {
+  values: ExitValues;
+  style: AnimatedStyle<ViewStyle>;
+  ringStyle: AnimatedStyle<ViewStyle>;
+}
+
+/**
+ * The animation itself. It draws nothing and hands its styles to the row.
+ *
+ * A component of its own so that a row builds it on first use. Seven shared
+ * values and two animated styles used to be set up for every row as it scrolled
+ * into view, and most rows are never completed, deleted or moved. An idle
+ * animated style also costs work on every frame of a scroll: see "An idle
+ * animated view costs work on every frame" in CLAUDE.md.
+ */
+function RowExitMotion({
+  arriving,
+  onReady,
+}: {
+  arriving: boolean;
+  onReady: (motion: ExitMotion) => void;
+}) {
   const progress = useSharedValue(arriving ? 1 : 0);
   const naturalHeight = useSharedValue(0);
-  // The condemned dim, on its own clock: it runs across the deletion's *hold*,
-  // while `progress` is still waiting to start the collapse.
   const dim = useSharedValue(0);
-  // The move exit's fade, also on its own clock ahead of the collapse.
   const fade = useSharedValue(0);
-  // Which way the row leaves, and how hard. Held as shared values rather than
-  // branched inside the worklet so the style has one expression for both exits
-  // — the animation is the same, only its vector differs.
   const slidePx = useSharedValue(arriving ? 0 : TASK_COMPLETE_SLIDE_PX);
   const slideScale = useSharedValue(arriving ? 1 : TASK_COMPLETE_SLIDE_SCALE);
-  const checkScale = useSharedValue(initiallyChecked ? 1 : 0);
   // An arriving row's ring starts small and pops up as the row opens. The
   // height does not overshoot (it would push the rows below down and back);
   // the ring moves nothing else, so it is the part that bounces.
   const ringScale = useSharedValue(arriving ? ARRIVE_RING_FROM_SCALE : 1);
-  const halo = useSharedValue(0);
-  const sparkProgress = useSharedValue(0);
-  // An arriving row starts cropped: its shell is clamped shut until it opens.
-  const [collapsing, setCollapsing] = useState(arriving);
-  const [deleting, setDeleting] = useState(false);
-  const [sparking, setSparking] = useState(false);
-  const sparkTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(
-    () => () => {
-      if (sparkTimer.current) clearTimeout(sparkTimer.current);
-      if (arriveTimer.current) clearTimeout(arriveTimer.current);
-    },
-    []
-  );
 
   const style = useAnimatedStyle(() => ({
     // Two fades multiplied: the deletion's dim, which runs first and stops
@@ -282,38 +319,104 @@ export function useRowExit(
     ],
   }));
 
-  const checkStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: checkScale.value }],
-    opacity: checkScale.value,
-  }));
-
   const ringStyle = useAnimatedStyle(() => ({
     transform: [{ scale: ringScale.value }],
   }));
 
-  // 0 → 1 drives both, so the halo can't get out of step with itself.
-  const haloStyle = useAnimatedStyle(() => ({
-    opacity: halo.value === 0 ? 0 : 0.6 * (1 - halo.value),
-    transform: [{ scale: 1 + halo.value * 1.5 }],
-  }));
+  // Layout, so the styles are on the row before this frame is painted.
+  useLayoutEffect(() => {
+    onReady({
+      values: { progress, naturalHeight, dim, fade, slidePx, slideScale, ringScale },
+      style,
+      ringStyle,
+    });
+    // Once. Everything handed over keeps its identity for this mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return null;
+}
+
+export function useRowExit(
+  options: RowExitOptions = {}
+): RowExit {
+  // Decided once. A row is arriving on the frame it mounts and never again.
+  const [arriving] = useState(
+    () => options.arrive === true && !prefersReducedMotion()
+  );
+  const arriveStarted = useRef(false);
+  const arriveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Whether this row has needed the animation yet. Sticky.
+  const [engaged, setEngaged] = useState(arriving);
+  const [motion, setMotion] = useState<ExitMotion | null>(null);
+  const values = useRef<ExitValues | null>(null);
+  const waiting = useRef<((v: ExitValues) => void)[]>([]);
+  // The content's natural height, kept here until there is a value to hold it.
+  const height = useRef(0);
+
+  const onReady = useCallback((ready: ExitMotion) => {
+    values.current = ready.values;
+    ready.values.naturalHeight.value = height.current;
+    setMotion(ready);
+    const steps = waiting.current;
+    waiting.current = [];
+    for (const step of steps) step(ready.values);
+  }, []);
+
+  /**
+   * Drive the animation, building it first if this is the first time. The
+   * build lands in the same React commit as whatever the caller is changing,
+   * so a tap still starts its animation on the frame it is drawn.
+   */
+  const drive = useCallback((step: (v: ExitValues) => void) => {
+    if (values.current) {
+      step(values.current);
+      return;
+    }
+    waiting.current.push(step);
+    setEngaged(true);
+  }, []);
+
+  // An arriving row starts cropped: its shell is clamped shut until it opens.
+  const [collapsing, setCollapsing] = useState(arriving);
+  const [deleting, setDeleting] = useState(false);
+  const [sparking, setSparking] = useState(false);
+  const sparkTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [haloing, setHaloing] = useState(0);
+  const haloCount = useRef(0);
+  const haloTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(
+    () => () => {
+      if (sparkTimer.current) clearTimeout(sparkTimer.current);
+      if (haloTimer.current) clearTimeout(haloTimer.current);
+      if (arriveTimer.current) clearTimeout(arriveTimer.current);
+    },
+    []
+  );
 
   const onLayout = useCallback(
     (e: LayoutChangeEvent) => {
       // Read from the content inside the shell, which keeps its natural height
       // however far the shell is clamped, so this is right mid-collapse too.
-      naturalHeight.value = e.nativeEvent.layout.height;
+      const natural = e.nativeEvent.layout.height;
+      height.current = natural;
+      if (values.current) values.current.naturalHeight.value = natural;
       // An arriving row opens once it knows how tall it is. Before this frame
       // the shell is at zero and there is nothing to interpolate towards.
       if (arriving && !arriveStarted.current) {
         arriveStarted.current = true;
-        progress.value = withTiming(0, {
-          duration: ROW_ARRIVE_MS,
-          easing: Easing.out(Easing.quad),
+        drive(({ progress, ringScale }) => {
+          progress.value = withTiming(0, {
+            duration: ROW_ARRIVE_MS,
+            easing: Easing.out(Easing.quad),
+          });
+          ringScale.value = withDelay(
+            ARRIVE_RING_DELAY_MS,
+            withSpring(1, { ...HAPPY_SPRING })
+          );
         });
-        ringScale.value = withDelay(
-          ARRIVE_RING_DELAY_MS,
-          withSpring(1, { ...HAPPY_SPRING })
-        );
         // Uncrop once it is open, so the swipe panels are not clipped.
         arriveTimer.current = setTimeout(() => {
           arriveTimer.current = null;
@@ -321,7 +424,7 @@ export function useRowExit(
         }, ROW_ARRIVE_MS);
       }
     },
-    [naturalHeight, progress, ringScale, arriving]
+    [arriving, drive]
   );
 
   const depart = useCallback(() => {
@@ -331,44 +434,37 @@ export function useRowExit(
       arriveTimer.current = null;
     }
     setCollapsing(true);
-    slidePx.value = 0;
-    slideScale.value = 1;
-    // The arrival's curve, so a row opening above this one cancels it out.
-    progress.value = withTiming(1, {
-      duration: ROW_ARRIVE_MS,
-      easing: Easing.out(Easing.quad),
+    drive(({ progress, slidePx, slideScale }) => {
+      slidePx.value = 0;
+      slideScale.value = 1;
+      // The arrival's curve, so a row opening above this one cancels it out.
+      progress.value = withTiming(1, {
+        duration: ROW_ARRIVE_MS,
+        easing: Easing.out(Easing.quad),
+      });
     });
-  }, [progress, slidePx, slideScale]);
+  }, [drive]);
 
   const undepart = useCallback(() => {
     if (arriveTimer.current) clearTimeout(arriveTimer.current);
     if (prefersReducedMotion()) {
-      progress.value = 0;
+      drive(({ progress }) => {
+        progress.value = 0;
+      });
       setCollapsing(false);
       return;
     }
-    progress.value = withTiming(0, {
-      duration: ROW_ARRIVE_MS,
-      easing: Easing.out(Easing.quad),
+    drive(({ progress }) => {
+      progress.value = withTiming(0, {
+        duration: ROW_ARRIVE_MS,
+        easing: Easing.out(Easing.quad),
+      });
     });
     arriveTimer.current = setTimeout(() => {
       arriveTimer.current = null;
       setCollapsing(false);
     }, ROW_ARRIVE_MS);
-  }, [progress]);
-
-  const setChecked = useCallback(
-    (checked: boolean) => {
-      if (prefersReducedMotion()) {
-        checkScale.value = checked ? 1 : 0;
-        return;
-      }
-      checkScale.value = checked
-        ? withSpring(1, { damping: 9, stiffness: 260 })
-        : withTiming(0, { duration: TASK_COMPLETE_CHECK_MS });
-    },
-    [checkScale]
-  );
+  }, [drive]);
 
   const start = useCallback(() => {
     if (prefersReducedMotion()) return;
@@ -377,16 +473,18 @@ export function useRowExit(
       arriveTimer.current = null;
     }
     setCollapsing(true);
-    slidePx.value = TASK_COMPLETE_SLIDE_PX;
-    slideScale.value = TASK_COMPLETE_SLIDE_SCALE;
-    progress.value = withDelay(
-      TASK_COMPLETE_HOLD_MS,
-      withTiming(1, {
-        duration: TASK_COMPLETE_COLLAPSE_MS,
-        easing: Easing.out(Easing.quad),
-      })
-    );
-  }, [progress, slidePx, slideScale]);
+    drive(({ progress, slidePx, slideScale }) => {
+      slidePx.value = TASK_COMPLETE_SLIDE_PX;
+      slideScale.value = TASK_COMPLETE_SLIDE_SCALE;
+      progress.value = withDelay(
+        TASK_COMPLETE_HOLD_MS,
+        withTiming(1, {
+          duration: TASK_COMPLETE_COLLAPSE_MS,
+          easing: Easing.out(Easing.quad),
+        })
+      );
+    });
+  }, [drive]);
 
   const startDelete = useCallback(() => {
     if (prefersReducedMotion()) return;
@@ -396,100 +494,121 @@ export function useRowExit(
     }
     setDeleting(true);
     setCollapsing(true);
-    slidePx.value = TASK_DELETE_SLIDE_PX;
-    slideScale.value = TASK_DELETE_SLIDE_SCALE;
-    // The dim fills the hold exactly, so the row is at its condemned opacity on
-    // the frame the collapse begins rather than jumping to it.
-    dim.value = withTiming(1, { duration: TASK_DELETE_HOLD_MS });
-    progress.value = withDelay(
-      TASK_DELETE_HOLD_MS,
-      withTiming(1, {
-        duration: TASK_DELETE_COLLAPSE_MS,
-        // In rather than out: a row being taken out of the list shouldn't
-        // decelerate on the way, the way a completion settling into place does.
-        easing: Easing.in(Easing.quad),
-      })
-    );
-  }, [progress, dim, slidePx, slideScale]);
+    drive(({ progress, dim, slidePx, slideScale }) => {
+      slidePx.value = TASK_DELETE_SLIDE_PX;
+      slideScale.value = TASK_DELETE_SLIDE_SCALE;
+      // The dim fills the hold exactly, so the row is at its condemned opacity
+      // on the frame the collapse begins rather than jumping to it.
+      dim.value = withTiming(1, { duration: TASK_DELETE_HOLD_MS });
+      progress.value = withDelay(
+        TASK_DELETE_HOLD_MS,
+        withTiming(1, {
+          duration: TASK_DELETE_COLLAPSE_MS,
+          // In rather than out: a row being taken out of the list shouldn't
+          // decelerate on the way, the way a completion settling into place does.
+          easing: Easing.in(Easing.quad),
+        })
+      );
+    });
+  }, [drive]);
 
   const startMove = useCallback(() => {
     if (prefersReducedMotion()) return;
     setCollapsing(true);
-    // No travel: the row is not filed and not removed, only moved.
-    slidePx.value = 0;
-    slideScale.value = 1;
-    fade.value = withTiming(1, {
-      duration: TASK_MOVE_FADE_MS,
-      easing: Easing.out(Easing.quad),
+    drive(({ progress, fade, slidePx, slideScale }) => {
+      // No travel: the row is not filed and not removed, only moved.
+      slidePx.value = 0;
+      slideScale.value = 1;
+      fade.value = withTiming(1, {
+        duration: TASK_MOVE_FADE_MS,
+        easing: Easing.out(Easing.quad),
+      });
+      progress.value = withDelay(
+        TASK_MOVE_FADE_MS,
+        withTiming(1, {
+          duration: TASK_MOVE_COLLAPSE_MS,
+          easing: Easing.inOut(Easing.quad),
+        })
+      );
     });
-    progress.value = withDelay(
-      TASK_MOVE_FADE_MS,
-      withTiming(1, {
-        duration: TASK_MOVE_COLLAPSE_MS,
-        easing: Easing.inOut(Easing.quad),
-      })
-    );
-  }, [progress, fade, slidePx, slideScale]);
+  }, [drive]);
 
   const cancel = useCallback(() => {
     setCollapsing(false);
     setDeleting(false);
-    progress.value = withTiming(0, { duration: 150 });
-    dim.value = withTiming(0, { duration: 150 });
-    fade.value = withTiming(0, { duration: 150 });
+    waiting.current = [];
+    // A row that never animated is already where it belongs.
+    const v = values.current;
+    if (v) {
+      v.progress.value = withTiming(0, { duration: 150 });
+      v.dim.value = withTiming(0, { duration: 150 });
+      v.fade.value = withTiming(0, { duration: 150 });
+      v.ringScale.value = withTiming(1, {
+        duration: TASK_COMPLETE_ANTICIPATE_MS,
+      });
+    }
     // A write that failed gets no celebration.
-    halo.value = 0;
-    ringScale.value = withTiming(1, { duration: TASK_COMPLETE_ANTICIPATE_MS });
+    if (haloTimer.current) clearTimeout(haloTimer.current);
+    setHaloing(0);
     if (sparkTimer.current) clearTimeout(sparkTimer.current);
-    sparkProgress.value = 0;
     setSparking(false);
-  }, [progress, dim, fade, halo, ringScale, sparkProgress]);
+  }, []);
 
   const reset = useCallback(() => {
     setCollapsing(false);
     setDeleting(false);
-    progress.value = 0;
-    dim.value = 0;
-    fade.value = 0;
-  }, [progress, dim, fade]);
+    waiting.current = [];
+    const v = values.current;
+    if (!v) return;
+    v.progress.value = 0;
+    v.dim.value = 0;
+    v.fade.value = 0;
+  }, []);
 
   const spark = useCallback(() => {
     if (prefersReducedMotion()) return;
     if (sparkTimer.current) clearTimeout(sparkTimer.current);
-    // Reset without animating, or a second burst sweeps the particles backwards
-    // from wherever the last one had got to.
-    sparkProgress.value = 0;
     setSparking(true);
-    sparkProgress.value = withTiming(1, {
-      duration: SPARK_MS,
-      easing: Easing.bezier(0.18, 0.7, 0.35, 1),
-    });
     // Unmounted once it has run: ten views per row is cheap for half a second
     // and pure waste for the rest of the row's life.
     sparkTimer.current = setTimeout(() => setSparking(false), SPARK_MS);
-  }, [sparkProgress]);
+  }, []);
 
   const punch = useCallback(() => {
     if (prefersReducedMotion()) return;
-    ringScale.value = withSequence(
-      withTiming(TASK_COMPLETE_ANTICIPATE_SCALE, {
-        duration: TASK_COMPLETE_ANTICIPATE_MS,
-      }),
-      // The same spring the check uses, so the ring and the mark inside it read
-      // as one object rather than two things that happened at once.
-      withSpring(1, { damping: 9, stiffness: 260 })
-    );
-    // Reset without animating first, or a second completion in quick succession
-    // would sweep the halo backwards from wherever it had got to.
-    halo.value = 0;
-    halo.value = withTiming(1, {
-      duration: TASK_COMPLETE_HALO_MS,
-      easing: Easing.out(Easing.cubic),
+    drive(({ ringScale }) => {
+      ringScale.value = withSequence(
+        withTiming(TASK_COMPLETE_ANTICIPATE_SCALE, {
+          duration: TASK_COMPLETE_ANTICIPATE_MS,
+        }),
+        // The same spring the check uses, so the ring and the mark inside it
+        // read as one object rather than two things that happened at once.
+        withSpring(1, { damping: 9, stiffness: 260 })
+      );
     });
-  }, [ringScale, halo]);
+    // A new key per completion, so a second one in quick succession starts its
+    // own halo instead of picking up where the last had got to.
+    haloCount.current += 1;
+    setHaloing(haloCount.current);
+    if (haloTimer.current) clearTimeout(haloTimer.current);
+    haloTimer.current = setTimeout(() => setHaloing(0), TASK_COMPLETE_HALO_MS);
+  }, [drive]);
+
+  // An arriving row is shut from its first frame, which is drawn before the
+  // animation is attached. The plain style stays underneath it afterwards; the
+  // animated one always wins.
+  const style = useMemo(
+    () => (arriving ? [SHUT, motion?.style] : motion?.style),
+    [arriving, motion]
+  );
+  const ringStyle = useMemo(
+    () => (arriving ? [RING_SMALL, motion?.ringStyle] : motion?.ringStyle),
+    [arriving, motion]
+  );
 
   return {
     style,
+    motion: engaged ? createElement(RowExitMotion, { arriving, onReady }) : null,
     collapsing,
     deleting,
     onLayout,
@@ -500,13 +619,10 @@ export function useRowExit(
     startMove,
     cancel,
     reset,
-    checkStyle,
-    setChecked,
     ringStyle,
-    haloStyle,
+    haloing,
     punch,
     sparking,
-    sparkProgress,
     spark,
   };
 }

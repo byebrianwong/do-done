@@ -253,6 +253,8 @@ jobs:
           path: apps/mobile/e2e/results
 
   passed:
+    # Branch protection and Vercel both find this job by its name. Renaming it
+    # blocks every merge and every deploy of the live site.
     name: CI passed
     # Runs even when a job above failed. A skipped required check counts as
     # passing on GitHub, so this has to run and fail.

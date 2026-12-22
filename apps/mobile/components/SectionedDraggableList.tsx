@@ -35,6 +35,7 @@ import { StyleSheet } from 'react-native';
 import DraggableFlatList, {
   type RenderItemParams,
 } from 'react-native-draggable-flatlist';
+import type { SharedValue } from 'react-native-reanimated';
 import type { Task } from '@do-done/shared';
 
 import {
@@ -51,6 +52,12 @@ import {
 import { useTabBarScrollSync } from '@/lib/tab-bar-minimize';
 
 export type { DraggableSection };
+
+/** The part of the drag library's animated values this list writes. */
+interface DragLibraryValues {
+  viewableIndexMin: SharedValue<number>;
+  viewableIndexMax: SharedValue<number>;
+}
 
 /** Stable identity, so swapping to it can't churn the list on every render. */
 const NO_ROWS: Row[] = [];
@@ -157,6 +164,9 @@ function SectionedDraggableList({
 }: Props) {
   const tabBar = useTabBarScrollSync();
 
+  // The drag library's animated values. See `beginDrag`.
+  const libValues = useRef<DragLibraryValues | null>(null);
+
   // Whether a row is being dragged. Section headers are not pinned while it is
   // true; see `stickyHeaderIndices` in lib/section-rows.ts for why.
   const [dragging, setDragging] = useState(false);
@@ -168,6 +178,17 @@ function SectionedDraggableList({
 
   function beginDrag() {
     placeholderMoved.current = false;
+    // Every mounted row takes part in the drag, not only the ones React Native
+    // last reported as visible. That report scans the rows in order and stops at
+    // the first one with no height, which a completed row is for a moment as it
+    // collapses. Until the next scroll it covered only the rows above that one,
+    // so a row dragged after ticking a task off moved past the rows below it
+    // without them making room, and the drop landed back where it started.
+    const values = libValues.current;
+    if (values) {
+      values.viewableIndexMin.value = 0;
+      values.viewableIndexMax.value = Number.MAX_SAFE_INTEGER;
+    }
     setDragging(true);
     // Dragging a row near the bottom of the screen makes the library
     // auto-scroll the list, which would minimize the bar in response to a
@@ -376,6 +397,9 @@ function SectionedDraggableList({
       windowSize={WINDOW_SIZE}
       initialNumToRender={INITIAL_ROWS}
       onDragBegin={beginDrag}
+      onAnimValInit={(values: DragLibraryValues) => {
+        libValues.current = values;
+      }}
       onPlaceholderIndexChange={() => {
         placeholderMoved.current = true;
       }}

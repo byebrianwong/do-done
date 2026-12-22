@@ -1,0 +1,269 @@
+diff --git a/src/components/CellRendererComponent.tsx b/src/components/CellRendererComponent.tsx
+index e4e861a6663ae59838af08c965ab6782fc41f8b0..aed896258b9a0fb5c6b632f4e2e74ef5a3614c25 100644
+--- a/src/components/CellRendererComponent.tsx
++++ b/src/components/CellRendererComponent.tsx
+@@ -1,4 +1,10 @@
+-import React, { useEffect, useMemo, useRef } from "react";
++import React, {
++  useEffect,
++  useLayoutEffect,
++  useMemo,
++  useRef,
++  useState,
++} from "react";
+ import {
+   findNodeHandle,
+   LayoutChangeEvent,
+@@ -14,7 +20,6 @@ import Animated, {
+ import { useDraggableFlatListContext } from "../context/draggableFlatListContext";
+ import { isWeb } from "../constants";
+ import { useCellTranslate } from "../hooks/useCellTranslate";
+-import { typedMemo } from "../utils";
+ import { useRefs } from "../context/refContext";
+ import { useAnimatedValues } from "../context/animatedValueContext";
+ import CellProvider from "../context/cellContext";
+@@ -28,33 +33,44 @@ type Props<T> = {
+   style?: StyleProp<ViewStyle>;
+ };
+ 
+-function CellRendererComponent<T>(props: Props<T>) {
+-  const { item, index, onLayout, children, ...rest } = props;
+-
+-  const viewRef = useRef<Animated.View>(null);
+-  const { cellDataRef, propsRef, containerRef } = useRefs<T>();
+-
+-  const { horizontalAnim, scrollOffset } = useAnimatedValues();
+-  const {
+-    activeKey,
+-    keyExtractor,
+-    horizontal,
+-    layoutAnimationDisabled,
+-  } = useDraggableFlatListContext<T>();
++type CellMotionHandle = {
++  /** The cell was measured. */
++  measured: (size: number, offset: number) => void;
++  /** The cell was laid out, so the translation held since the drop can go. */
++  settled: () => void;
++};
+ 
+-  const key = keyExtractor(item, index);
+-  const offset = useSharedValue(-1);
+-  const size = useSharedValue(-1);
++/**
++ * DoDone patch. The part of a cell that moves during a drag: what used to be
++ * the cell's own hooks, unchanged apart from `hasMoved`. It draws nothing and
++ * hands its style to the cell.
++ */
++function CellMotion({
++  cellIndex,
++  initial,
++  handle,
++  onStyle,
++}: {
++  cellIndex: number;
++  initial: { size: number; offset: number } | undefined;
++  handle: React.MutableRefObject<CellMotionHandle | null>;
++  onStyle: (style: any) => void;
++}) {
++  const { activeKey } = useDraggableFlatListContext();
++  const { horizontalAnim } = useAnimatedValues();
++  const offset = useSharedValue(initial ? initial.offset : -1);
++  const size = useSharedValue(initial ? initial.size : -1);
+   const heldTanslate = useSharedValue(0);
++  // Whether the drag has moved this cell. Until it has, the cell returns no
++  // animated style, so Reanimated has nothing to re-apply.
++  const hasMoved = useSharedValue(false);
+ 
+   const translate = useCellTranslate({
+     cellOffset: offset,
+     cellSize: size,
+-    cellIndex: index,
++    cellIndex,
+   });
+ 
+-  const isActive = activeKey === key;
+-
+   const animStyle = useAnimatedStyle(() => {
+     // When activeKey becomes null at the end of a drag and the list reorders,
+     // the animated style may apply before the next paint, causing a flicker.
+@@ -63,12 +79,61 @@ function CellRendererComponent<T>(props: Props<T>) {
+     if (translate.value && !isWeb) {
+       heldTanslate.value = translate.value;
+     }
++    if (!hasMoved.value) {
++      if (!translate.value) return {};
++      hasMoved.value = true;
++    }
+     const t = activeKey ? translate.value : heldTanslate.value;
+     return {
+       transform: [horizontalAnim.value ? { translateX: t } : { translateY: t }],
+     };
+   }, [translate, activeKey]);
+ 
++  useLayoutEffect(() => {
++    handle.current = {
++      measured: (cellSize, cellOffset) => {
++        size.value = cellSize;
++        offset.value = cellOffset;
++      },
++      settled: () => {
++        heldTanslate.value = 0;
++      },
++    };
++    onStyle(animStyle);
++    return () => {
++      handle.current = null;
++    };
++  }, []);
++
++  return null;
++}
++
++function CellRendererComponent<T>(props: Props<T>) {
++  const { item, index, onLayout, children, ...rest } = props;
++
++  const viewRef = useRef<Animated.View>(null);
++  const { cellDataRef, propsRef, containerRef } = useRefs<T>();
++
++  const { scrollOffset } = useAnimatedValues();
++  const {
++    activeKey,
++    keyExtractor,
++    horizontal,
++    layoutAnimationDisabled,
++  } = useDraggableFlatListContext<T>();
++
++  const key = keyExtractor(item, index);
++  const isActive = activeKey === key;
++
++  // DoDone patch. The translation a drag gives this cell lives in `CellMotion`,
++  // which is mounted the first time a drag starts while the cell is on screen.
++  // It used to be built for every cell as it scrolled into view, and an idle
++  // cell's `translateY: 0` was re-applied on every frame of every scroll.
++  const [hasMotion, setHasMotion] = useState(!!activeKey);
++  if (activeKey && !hasMotion) setHasMotion(true);
++  const [animStyle, setAnimStyle] = useState<any>(undefined);
++  const motionRef = useRef<CellMotionHandle | null>(null);
++
+   const updateCellMeasurements = useStableCallback(() => {
+     const onSuccess: MeasureLayoutOnSuccessCallback = (x, y, w, h) => {
+       if (isWeb && horizontal) x += scrollOffset.value;
+@@ -78,8 +143,7 @@ function CellRendererComponent<T>(props: Props<T>) {
+         measurements: { size: cellSize, offset: cellOffset },
+       });
+ 
+-      size.value = cellSize;
+-      offset.value = cellOffset;
++      motionRef.current?.measured(cellSize, cellOffset);
+     };
+ 
+     const onFail = () => {
+@@ -99,7 +163,7 @@ function CellRendererComponent<T>(props: Props<T>) {
+   });
+ 
+   const onCellLayout = useStableCallback((e?: LayoutChangeEvent) => {
+-    heldTanslate.value = 0;
++    motionRef.current?.settled();
+     updateCellMeasurements();
+     if (onLayout && e) onLayout(e);
+   });
+@@ -166,11 +230,51 @@ function CellRendererComponent<T>(props: Props<T>) {
+       pointerEvents={activeKey ? "none" : "auto"}
+     >
+       <CellProvider isActive={isActive}>{children}</CellProvider>
++      {hasMotion ? (
++        <CellMotion
++          cellIndex={index}
++          initial={cellDataRef.current.get(key)?.measurements}
++          handle={motionRef}
++          onStyle={setAnimStyle}
++        />
++      ) : null}
+     </Animated.View>
+   );
+ }
+ 
+-export default typedMemo(CellRendererComponent);
++// DoDone patch. The list re-renders every mounted cell each time it mounts a few
++// more, and hands each one a new `children` element, so a plain memo never
++// skipped anything. Compare what the element would render instead.
++function shallowEqual(a: any, b: any, skip?: string): boolean {
++  const aKeys = Object.keys(a);
++  if (aKeys.length !== Object.keys(b).length) return false;
++  return aKeys.every((k) => k === skip || Object.is(a[k], b[k]));
++}
++
++function sameElement(a: any, b: any): boolean {
++  if (Object.is(a, b)) return true;
++  return (
++    React.isValidElement(a) &&
++    React.isValidElement(b) &&
++    a.type === b.type &&
++    a.key === b.key &&
++    shallowEqual(a.props, b.props)
++  );
++}
++
++function sameCell(prev: any, next: any): boolean {
++  if (!shallowEqual(prev, next, "children")) return false;
++  // Always [row, separator]: see VirtualizedListCellRenderer.
++  const a = prev.children;
++  const b = next.children;
++  if (!Array.isArray(a) || !Array.isArray(b)) return sameElement(a, b);
++  return a.length === b.length && a.every((child, i) => sameElement(child, b[i]));
++}
++
++export default React.memo(
++  CellRendererComponent,
++  sameCell
++) as typeof CellRendererComponent;
+ 
+ declare global {
+   namespace NodeJS {
+diff --git a/src/components/DraggableFlatList.tsx b/src/components/DraggableFlatList.tsx
+index 7c88afc54e5d7db3dd8b15819d5833681757f039..ef896f28eec5242215203bf07ea3383f84daf762 100644
+--- a/src/components/DraggableFlatList.tsx
++++ b/src/components/DraggableFlatList.tsx
+@@ -37,7 +37,6 @@ import RefProvider, { useRefs } from "../context/refContext";
+ import DraggableFlatListProvider from "../context/draggableFlatListContext";
+ import { useAutoScroll } from "../hooks/useAutoScroll";
+ import { useStableCallback } from "../hooks/useStableCallback";
+-import ScrollOffsetListener from "./ScrollOffsetListener";
+ import { typedMemo } from "../utils";
+ 
+ type RNGHFlatListProps<T> = Animated.AnimateProps<
+@@ -337,16 +336,19 @@ function DraggableFlatListInner<T>(props: DraggableFlatListProps<T>) {
+     props.onScrollOffsetChange?.(scrollOffset);
+   });
+ 
++  const reportScroll = !!props.onScrollOffsetChange;
+   const scrollHandler = useAnimatedScrollHandler(
+     {
+       onScroll: (evt) => {
+         scrollOffset.value = horizontalAnim.value
+           ? evt.contentOffset.x
+           : evt.contentOffset.y;
+-        runOnJS(onScroll)(scrollOffset.value);
++        // DoDone patch. `ScrollOffsetListener` used to report every offset a
++        // second time, and this one ran with nobody listening.
++        if (reportScroll) runOnJS(onScroll)(scrollOffset.value);
+       },
+     },
+-    [horizontalAnim]
++    [horizontalAnim, reportScroll]
+   );
+ 
+   useAutoScroll();
+@@ -398,12 +400,6 @@ function DraggableFlatListInner<T>(props: DraggableFlatListProps<T>) {
+             simultaneousHandlers={props.simultaneousHandlers}
+             removeClippedSubviews={false}
+           />
+-          {!!props.onScrollOffsetChange && (
+-            <ScrollOffsetListener
+-              onScrollOffsetChange={props.onScrollOffsetChange}
+-              scrollOffset={scrollOffset}
+-            />
+-          )}
+         </Animated.View>
+       </GestureDetector>
+     </DraggableFlatListProvider>

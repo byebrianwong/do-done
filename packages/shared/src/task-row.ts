@@ -3,6 +3,7 @@ import { STATUS_CONFIG } from "./constants.js";
 import {
   formatCompletedDate,
   formatDuration,
+  formatCalendarDay,
   formatRelativeDay,
   formatTimeOfDay,
   isOverdue,
@@ -84,12 +85,12 @@ export function shortDayLabel(date: string, now: Date = new Date()): string {
   if (diff === 1) return "Tomorrow";
   if (diff === -1) return "Yesterday";
   const sameYear = target.getFullYear() === today.getFullYear();
-  return target.toLocaleDateString("en-US", {
-    ...(diff > 1 && diff < 7 ? { weekday: "short" } : {}),
-    month: "short",
-    day: "numeric",
-    ...(sameYear ? {} : { year: "numeric" }),
-  });
+  if (diff > 1 && diff < 7) {
+    // Early January, seen from late December, needs all three parts.
+    if (!sameYear) return `${formatCalendarDay(target, "weekday")}, ${target.getFullYear()}`;
+    return formatCalendarDay(target, "weekday");
+  }
+  return formatCalendarDay(target, sameYear ? "day" : "year");
 }
 
 // ── Recurrence ─────────────────────────────────────────

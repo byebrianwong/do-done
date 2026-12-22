@@ -1,5 +1,5 @@
-import React, { useEffect } from 'react';
-import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { View, type LayoutChangeEvent } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -7,7 +7,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { ROW_ARRIVE_MS, prefersReducedMotion } from '@/lib/use-row-exit';
+import { CLAMPED_SHELL, ROW_ARRIVE_MS, prefersReducedMotion } from '@/lib/use-row-exit';
 
 const UNCLAMPED = 10_000;
 
@@ -19,7 +19,7 @@ const UNCLAMPED = 10_000;
  * instead, which it already carries.
  *
  * The height is read from an inner view, which keeps its natural height while
- * the outer one is clamped. Reduce motion does nothing: the header goes with
+ * the outer one is clamped (see `CLAMPED_SHELL`). Reduce motion does nothing: the header goes with
  * the data, as it always did.
  */
 export function FoldAway({
@@ -31,8 +31,14 @@ export function FoldAway({
 }) {
   const height = useSharedValue(0);
   const progress = useSharedValue(0);
+  // Whether it has ever folded. Until then there is no animation to run and no
+  // style to return, so an idle header costs a scrolling list nothing.
+  const folded = useRef(false);
+  const moved = useSharedValue(false);
 
   useEffect(() => {
+    if (!departing && !folded.current) return;
+    folded.current = true;
     if (prefersReducedMotion()) {
       progress.value = 0;
       return;
@@ -45,11 +51,17 @@ export function FoldAway({
     });
   }, [departing, progress]);
 
-  const style = useAnimatedStyle(() => ({
-    opacity: 1 - progress.value,
-    maxHeight:
-      progress.value === 0 ? UNCLAMPED : height.value * (1 - progress.value),
-  }));
+  const style = useAnimatedStyle(() => {
+    if (!moved.value) {
+      if (progress.value === 0) return {};
+      moved.value = true;
+    }
+    return {
+      opacity: 1 - progress.value,
+      maxHeight:
+        progress.value === 0 ? UNCLAMPED : height.value * (1 - progress.value),
+    };
+  });
 
   const onLayout = (e: LayoutChangeEvent) => {
     height.value = e.nativeEvent.layout.height;
@@ -57,7 +69,7 @@ export function FoldAway({
 
   return (
     <Animated.View
-      style={[styles.crop, style]}
+      style={[CLAMPED_SHELL, style]}
       accessibilityElementsHidden={departing}
       importantForAccessibility={departing ? 'no-hide-descendants' : 'auto'}
     >
@@ -67,7 +79,3 @@ export function FoldAway({
     </Animated.View>
   );
 }
-
-const styles = StyleSheet.create({
-  crop: { overflow: 'hidden' },
-});

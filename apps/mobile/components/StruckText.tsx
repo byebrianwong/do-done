@@ -1,4 +1,4 @@
-import React, { useEffect, useReducer, useRef, useState } from 'react';
+import React, { useLayoutEffect, useReducer, useRef, useState } from 'react';
 import {
   StyleSheet,
   View,
@@ -56,6 +56,8 @@ interface StruckTextProps {
  * The line rects are kept in a ref until the row is first struck. Every row
  * reports its layout on mount, and putting that in state cost each row a second
  * render that drew nothing, since the rules are invisible until completion.
+ * The animation lives in `StrikeRule` for the same reason: it is mounted when
+ * the row is first struck, so an open row carries none of it.
  */
 export function StruckText({
   text,
@@ -74,13 +76,58 @@ export function StruckText({
   // A re-render for a wrap change that arrives once the rules are drawn.
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const lines = drawn ? linesRef.current : NO_LINES;
-  const progress = useSharedValue(struck ? 1 : 0);
-  // The clip is measured in pixels, so the widest line is how far it has to
-  // travel. Kept on the UI thread rather than in state: it is only ever read
-  // by the worklet below.
-  const blockWidth = useSharedValue(0);
+  // Whether the row was done when it appeared, which draws the rule already
+  // in place rather than drawing it again.
+  const [initiallyStruck] = useState(struck);
 
-  useEffect(() => {
+  return (
+    <View style={styles.root}>
+      <LinkifiedText
+        text={text}
+        style={style}
+        numberOfLines={numberOfLines}
+        onTextLayout={(e) => {
+          const next = e.nativeEvent.lines;
+          if (sameLines(linesRef.current, next)) return;
+          linesRef.current = next;
+          // Re-render only when the rules are on screen and the wrap actually
+          // changed. `onTextLayout` fires on every layout pass, and this
+          // component sits in a row that re-renders on any task edit.
+          if (drawnRef.current) redraw();
+        }}
+      />
+      {drawn ? (
+        <StrikeRule
+          lines={lines}
+          struck={struck}
+          from={initiallyStruck}
+          color={strikeColor}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+/** The rules themselves, one per rendered line, and the sweep that reveals them. */
+function StrikeRule({
+  lines,
+  struck,
+  from,
+  color,
+}: {
+  lines: TextLayoutLine[];
+  struck: boolean;
+  from: boolean;
+  color: string;
+}) {
+  const progress = useSharedValue(from ? 1 : 0);
+  // The clip is measured in pixels, so the widest line is how far it travels.
+  const width = widestLine(lines);
+
+  const drawnTo = useRef(from);
+  useLayoutEffect(() => {
+    if (drawnTo.current === struck) return;
+    drawnTo.current = struck;
     if (prefersReducedMotion()) {
       progress.value = struck ? 1 : 0;
       return;
@@ -96,60 +143,43 @@ export function StruckText({
 
   // The outer view's right edge sits at `progress × width`; the inner view
   // cancels the shift so the rules themselves never move.
-  const clipStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: (progress.value - 1) * blockWidth.value }],
-  }));
-  const contentStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: (1 - progress.value) * blockWidth.value }],
-  }));
+  const clipStyle = useAnimatedStyle(
+    () => ({ transform: [{ translateX: (progress.value - 1) * width }] }),
+    [width]
+  );
+  const contentStyle = useAnimatedStyle(
+    () => ({ transform: [{ translateX: (1 - progress.value) * width }] }),
+    [width]
+  );
 
   return (
-    <View style={styles.root}>
-      <LinkifiedText
-        text={text}
-        style={style}
-        numberOfLines={numberOfLines}
-        onTextLayout={(e) => {
-          const next = e.nativeEvent.lines;
-          blockWidth.value = widestLine(next);
-          if (sameLines(linesRef.current, next)) return;
-          linesRef.current = next;
-          // Re-render only when the rules are on screen and the wrap actually
-          // changed. `onTextLayout` fires on every layout pass, and this
-          // component sits in a row that re-renders on any task edit.
-          if (drawnRef.current) redraw();
-        }}
-      />
-      {/* Non-interactive and out of the accessibility tree: the rule is a
-          restatement of the checkbox's state, and a screen reader announcing a
-          decoration would be noise. */}
-      {drawn ? (
-        <Animated.View
-          style={[styles.clip, { width: widestLine(lines) }, clipStyle]}
-          pointerEvents="none"
-          accessible={false}
-          importantForAccessibility="no-hide-descendants"
-        >
-          <Animated.View style={[StyleSheet.absoluteFill, contentStyle]}>
-            {lines.map((line, i) => (
-              <View
-                key={i}
-                style={{
-                  position: 'absolute',
-                  left: line.x,
-                  // Through the middle of the glyphs rather than the line box —
-                  // baseline-relative would sit under the descenders.
-                  top: line.y + line.height * 0.52,
-                  width: line.width,
-                  height: StyleSheet.hairlineWidth * 2,
-                  backgroundColor: strikeColor,
-                }}
-              />
-            ))}
-          </Animated.View>
-        </Animated.View>
-      ) : null}
-    </View>
+    // Non-interactive and out of the accessibility tree: the rule is a
+    // restatement of the checkbox's state, and a screen reader announcing a
+    // decoration would be noise.
+    <Animated.View
+      style={[styles.clip, { width }, clipStyle]}
+      pointerEvents="none"
+      accessible={false}
+      importantForAccessibility="no-hide-descendants"
+    >
+      <Animated.View style={[StyleSheet.absoluteFill, contentStyle]}>
+        {lines.map((line, i) => (
+          <View
+            key={i}
+            style={{
+              position: 'absolute',
+              left: line.x,
+              // Through the middle of the glyphs rather than the line box —
+              // baseline-relative would sit under the descenders.
+              top: line.y + line.height * 0.52,
+              width: line.width,
+              height: StyleSheet.hairlineWidth * 2,
+              backgroundColor: color,
+            }}
+          />
+        ))}
+      </Animated.View>
+    </Animated.View>
   );
 }
 

@@ -28,6 +28,11 @@ permissions:
   contents: read
   pull-requests: write
 
+env:
+  # Keep in step with eas-update.yml, which says why it is pinned. A pull request
+  # that changes this publishes its own preview, so it tests the new version.
+  EAS_CLI: 28.5.0
+
 jobs:
   publish:
     if: >-
@@ -91,8 +96,8 @@ jobs:
         # the channel at it, which is where the update below is published.
         run: |
           CHANNEL="pr-$PR_NUMBER"
-          if ! npx eas-cli@latest channel:view "$CHANNEL" --non-interactive > /dev/null 2>&1; then
-            npx eas-cli@latest channel:create "$CHANNEL" --non-interactive
+          if ! npx "eas-cli@$EAS_CLI" channel:view "$CHANNEL" --non-interactive > /dev/null 2>&1; then
+            npx "eas-cli@$EAS_CLI" channel:create "$CHANNEL" --non-interactive
           fi
 
       - name: Publish EAS Update
@@ -100,7 +105,7 @@ jobs:
         working-directory: apps/mobile
         run: |
           MSG="PR #$PR_NUMBER: $PR_TITLE (${HEAD_SHA:0:7})"
-          npx eas-cli@latest update \
+          npx "eas-cli@$EAS_CLI" update \
             --branch "pr-$PR_NUMBER" \
             --environment preview \
             --message "$MSG" \
@@ -203,5 +208,5 @@ jobs:
         working-directory: apps/mobile
         run: |
           CHANNEL="pr-$PR_NUMBER"
-          npx eas-cli@latest channel:delete "$CHANNEL" --non-interactive || true
-          npx eas-cli@latest branch:delete "$CHANNEL" --non-interactive || true
+          npx "eas-cli@$EAS_CLI" channel:delete "$CHANNEL" --non-interactive || true
+          npx "eas-cli@$EAS_CLI" branch:delete "$CHANNEL" --non-interactive || true

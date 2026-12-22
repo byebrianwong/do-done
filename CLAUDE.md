@@ -1342,9 +1342,9 @@ when one fails.
   every table, column and function the migrations create. The list comes from a database
   built from `supabase/migrations`, so a new migration needs no change there. It cannot see
   a changed function body, trigger, policy or index.
-- **The live site does not wait for CI.** Vercel deploys `main` by itself. The setting that
-  would change that is written down in `docs/releases.md`, and turning it on is Brian's
-  decision.
+- **The live site gets a merge only after `CI passed` succeeds on that commit.** This is a
+  Deployment Check in the Vercel project's settings, not in this repo. It finds the job by
+  name, so renaming `CI passed` holds every deploy.
 - **A failure on `main` opens or updates an issue**, "A release from main failed".
 - **The repo is public, so its workflow logs are too.** Never print a key or a row of data,
   and never give a workflow the service key.
@@ -2120,8 +2120,12 @@ shopping item moving into or out of Got it, a section opened.
   `depart()` is the same fold without the hold or the sideways travel, for a
   row leaving without anything having happened to the task.
 - **The row's height is read from a view inside the shell**, not from the
-  shell. An arriving shell is zero high when it first lays out; the content
-  inside it still lays out at its natural height.
+  shell. An arriving shell is zero high when it first lays out. The content
+  inside it keeps its natural height only because the shell wears
+  `CLAMPED_SHELL`, which is `overflow: 'scroll'`. Both values crop the same, but
+  under `hidden` the layout engine offers the content the clamped height, so it
+  measured 0, had nothing to open towards, and popped in after 260ms. Every
+  arrival did that until this was found.
 - **Only rows a write marked arrive** (`lib/row-arrival.ts`). A row cannot tell
   a write from a virtualized remount, so the write paths mark the ids and a row
   asks once as it mounts. The mark lasts 8s until the first mount (a quick-add
@@ -2156,8 +2160,9 @@ shopping item moving into or out of Got it, a section opened.
 
 Reduce motion turns all of it off: rows arrive and leave with the data.
 
-**Not yet seen on a device.** Typecheck, the node tests and a full Metro
-bundle pass.
+**Seen on the Android emulator**, frame by frame: undoing a completion, and folding
+a section shut and open. The other arrivals have not been watched, and none of it
+has been seen on a phone.
 
 ## Dragging a row (mobile)
 
@@ -2272,6 +2277,13 @@ back. That was the flash after a drop, and the moment a slot showed another task
   moment later, keeps the same keys and remounts nothing.
 - A refused drop (`onMove` returning `false`) needs this too. The rows go back to places
   whose layout never changed, so no `onLayout` would ever clear their transforms.
+- **Every mounted row takes part in a drag.** The library only shifts rows inside
+  the range React Native last reported as visible, and that report stops at the first
+  row with no height. A completed row has none for a moment as it collapses, so after
+  ticking a task off the range covered only the rows above it until the next scroll:
+  a dragged row passed the rows below without them making room, and dropped back where
+  it started. `SectionedDraggableList` sets the range to every row when a drag begins,
+  through the library's `onAnimValInit`. Seen on the iOS simulator, before and after.
 - **A sorted view switches to manual sort on the drop**, not when the write returns
   (`makeManual` in `GroupedTaskList`). Switching after the write showed the new order
   sorted by the old field for a round trip, so the row went back to its sorted place and
@@ -2338,10 +2350,123 @@ is the same object as last time.
   the rule by two opposing `translateX` transforms rather than an animated `width`.
   The reveal is the same left-to-right sweep per line. A `scaleX` would be cheaper but
   stretches every rule from one origin, so short lines would finish late.
-- **The swipe panels still mount with every row.** `ReanimatedSwipeable` measures the
-  panel's rendered width at the start of a gesture to set the threshold and the travel,
-  so a panel rendered on demand would arrive after the finger was already moving.
 - **Not yet seen on a device.** Typecheck, the node tests and a full Metro bundle pass.
+
+### What a row costs to mount (mobile)
+
+**An idle row carries no animation it is not running.** Scrolling a list mounts rows
+all the time, and every animated style, shared value and gesture a row creates is paid
+for on the JS thread as it scrolls into view. Measured on a Release build of the iOS
+simulator, scrolling All mounted about 120 rows, and these were the costs (in CPU
+instructions, which repeat to within about 2% between runs):
+
+| Part of the row | Share of the scroll's work, before |
+| --- | --- |
+| gesture-handler's `ReanimatedSwipeable` | 40% (its hidden buttons alone were 18%) |
+| The exit animation hook | 11% |
+| The strike-through | 4% |
+
+So:
+
+- **`SwipeRow` replaces `ReanimatedSwipeable`** (`components/SwipeRow.tsx`). An idle row
+  has one pan gesture and one animated style. The buttons behind it are mounted when a
+  swipe first uncovers them, and go once the row is home. Their widths are passed in,
+  because measuring them would mean mounting them. See *Swiping a task row*.
+- **The check, the halo and the burst mount when they play** (`CompletionMarks.tsx`,
+  `CompletionSpark.tsx`). A row that was done when it appeared draws a plain tick.
+- **The strike-through's animation mounts with the rule** (`StrikeRule` in
+  `StruckText.tsx`), the first time the row is struck.
+- **Only a subtask subscribes to its parent's query** (`ParentCrumb` in `TaskItem.tsx`).
+
+These changes took the same scroll from 36.7 to 22.2 billion instructions, and the JS
+thread from about 1.8s blocked to about 0.6s. Both figures, and the table, were
+measured with the Reanimated patch described below, which was later removed.
+
+### An idle animated view costs work on every frame
+
+**A view in a list row returns no animated style until it first moves.**
+Reanimated keeps a list of every view that has ever returned one, and it does not
+take an identity style such as `translateX: 0` as nothing. That whole list is
+used again, changed or not, in two places:
+
+- **On every scroll event during a fling on Android**, on the main thread.
+  `getPendingUpdates` in Reanimated 4.1.7 returns every view on the list, not the
+  ones that changed.
+- **On every React Native commit**, on the JS thread. On Android a scroll is a
+  commit per frame, because the scroll offset is kept in the view tree.
+
+Each idle row had five of these views and well over a hundred rows are mounted,
+so a list of still rows took most of the main thread while it scrolled. The views
+were the drag library's cell, the lift, the exit, the swipe and the ring.
+
+There are two ways to stay off the list, and a row uses both:
+
+- **Build the animation on first use.** `RowExitMotion`, `LiftMotion` and the
+  drag library's `CellMotion` draw nothing. They hold the shared values and the
+  animated style, and hand the style up to the row in a layout effect. The row
+  mounts one the first time it needs it. This also saves the setup for every row
+  that scrolls into view. Use it when JS starts the animation.
+- **Return `{}` until it first moves**, with a `moved` flag that then stays true
+  (`SwipeRow`, `FoldAway`, `usePopOnChange`, `TimelineTaskBlock`). Use it when a
+  gesture starts the animation, since a round trip to JS would be late.
+
+Both are sticky. A view that has moved goes on returning its style, identity
+included, so it gets the repeat updates the next section says Android needs.
+
+`lib/idle-rows.test.ts` reads the source and fails when a row gains an animated
+style that is there while idle. Nothing on screen looks wrong when that happens.
+
+**The drag library is patched** (`patches/react-native-draggable-flatlist@4.0.3.patch`).
+It is JavaScript only, so the Gradle problem below does not apply to it. Besides
+`CellMotion`, the patch does two things:
+
+- **A cell re-renders only when its row does.** The list re-renders every mounted
+  cell each time it mounts a few more, with a new `children` element, so the
+  library's own memo never skipped one.
+- **The scroll offset is reported to JS once per frame**, not twice, and not at
+  all when nobody listens.
+
+Two smaller costs went at the same time. Rows share one subscription to the
+project list (`useProjectById`) instead of an observer each, and day labels share
+their formatters (`formatCalendarDay`), since `toLocaleDateString` builds one per
+call and that takes most of a millisecond on Android.
+
+Measured by flinging All with 300 tasks, 16 flings in about 12 seconds, on a
+release build on the Android emulator. Three runs of each build, alternating, on
+a quiet Mac:
+
+| | Before | After |
+| --- | --- | --- |
+| Main thread, CPU time | 4.9 to 5.7s | 1.1 to 1.8s |
+| JS thread, CPU time | 7.9 to 8.3s | 3.3 to 4.6s |
+| Median frame | 26 to 28ms | 17 to 22ms |
+| Frames Android counts as janky | 4 to 9% | under 1% |
+
+Scrolling has not been tried on a real phone, or on iOS. On iOS the scroll itself
+does not commit every frame, so the gain there should be smaller.
+
+### Do not make Reanimated skip unchanged transforms
+
+Reanimated compares `transform` by reference. A style worklet returns a new array every
+time it runs, so every animated view counts as changed when it mounts, and is re-applied
+on every React Native commit after that. It looks like waste, and a patch to compare by
+value did make scrolling cheaper. **It also left the quick-add card stuck behind the
+keyboard on Android, so it was removed.**
+
+Reanimated can lose an update that lands while React Native is committing. When the
+keyboard finishes opening, the style runs once more with the same numbers and is sent
+again, and that repeat is what puts the lost one right. Comparing by value dropped the
+repeat. On the emulator the card was stuck in 3 of 56 openings with the patch, and in
+none of 120 without it. Any transform driven by a shared value can lose its last update
+the same way.
+
+The safe way to cut that cost is fewer animated views per row, which is what the section
+above does.
+
+If a package with native code ever needs patching, do not use pnpm's
+`patchedDependencies`. It names the package's folder `..._patch_hash=<hash>`, and the
+Android build stops on the `=` with "no such option". iOS, the typecheck and the Metro
+bundles all pass, so only a Gradle build shows it.
 
 ## The tab bar minimizes as you scroll (mobile)
 
@@ -2872,7 +2997,7 @@ the virtual pet.
 | Growth, wilting, the words | `buildGarden`, `gardenCaption` in `packages/shared/src/garden/` |
 | The 3D scene | `createGardenView` in `packages/garden-3d` |
 | Web | `components/garden/GardenPanel.tsx`, the right-hand column at `xl` |
-| Phone | `components/GardenStrip.tsx` on Today, `app/garden.tsx`, `lib/garden.ts` |
+| Phone | `components/GardenStrip.tsx` on Today (a picture: `lib/garden-picture.ts`), `app/garden.tsx`, `lib/garden.ts` |
 | Android widget | `widgets/GardenWidget.tsx`, `components/GardenWidgetSnapshot.tsx` |
 | Zen mode | `GardenZen.tsx` on web, the same `app/garden.tsx` screen on the phone |
 | Agents | `get_garden`, read-only |
@@ -2935,6 +3060,18 @@ the virtual pet.
   open a GL context, so the app snapshots an invisible GL view at the widget's
   size whenever what the widget shows changes. The picture only updates while
   the app runs.
+- **Today shows a picture of the garden, not the live scene.** three.js
+  computes every frame on the JS thread. For a 90-day garden on the iOS
+  simulator that was about 30ms of CPU a frame, so with Today open the JS
+  thread was busy all the time and every tap and scroll waited behind it.
+  `GardenStrip` now draws the scene once when the garden changes (the key is
+  `pictureKey`: the days, the wilt, the size and the running bundle), takes a
+  snapshot, saves it in the cache folder and unmounts the GL view. The full
+  garden screen is still live. The cost: the strip no longer sways.
+- **three.js loads only when something is drawn.** `GardenStrip` and
+  `GardenWidgetSnapshot` `require` `GardenScene` at the moment they need it,
+  so a launch with a current picture never evaluates three.js or compiles a
+  shader.
 - **Web loads three.js in its own chunk** with a dynamic import inside
   `GardenCanvas`, and never on the server.
 - **The garden zooms** (`packages/garden-3d/src/zoom.ts`). See *Zooming* below.
@@ -4181,37 +4318,47 @@ a snap back to the edge.
 Two constants in `apps/mobile/lib/swipe-actions.ts`, derived from each other and tested
 together:
 
-- **`SWIPE_RETURN_SPRING`** is handed to `ReanimatedSwipeable`'s `animationOptions`,
-  because **the library's default is not a spring you can see**. It ships
-  `{ mass: 2, damping: 1000, stiffness: 700, overshootClamping: true }`, and Reanimated has
-  no overdamped solution — anything with a damping ratio at or above 1 is integrated as
-  *critically* damped, here at ~19 rad/s. Ours is deliberately underdamped (ζ ≈ 0.81) with
-  clamping off, so the row decelerates into its resting place instead of arriving there.
-  The overshoot that buys is ~1.4%, and that is the intent: past the row's own edge there
-  is only the list background, so a bounce big enough to *see* would read as a gap opening
-  beside the row.
+- **`SWIPE_RETURN_SPRING`** is the spring the row travels home on. It is deliberately
+  underdamped (ζ ≈ 0.81) with clamping off, so the row decelerates into its resting place
+  instead of arriving there. gesture-handler's default was critically damped, which has
+  no deceleration to see. The overshoot is ~1.4%, and that is the intent: past the row's
+  own edge there is only the list background, so a bounce big enough to *see* would read
+  as a gap opening beside the row.
 - **`SWIPE_RETURN_MS`** is how long the completion waits, matched to that spring's envelope
   (~3% of the distance left, the frame the row visibly lands on). It is a delay in front of
   the completion, not an extension of it: the 680ms exit envelope, the hold the write waits
   out, and the undo window are all downstream and untouched.
 
-The wait is a timer, not the library's `onSwipeableClose`. That event fires when the spring
+- **`energyThreshold` is what ends that spring.** The panel behind the row stays
+  mounted until it does. The spring used to set `restDisplacementThreshold`, which
+  Reanimated 4.1 no longer reads, so it ran on long after the row looked home and
+  the green panel showed through the completed row as it faded.
+
+The wait is a timer, not the spring's finish callback. That fires when the spring
 is *numerically* at rest — later than the frame the eye reads as landed, and never at all if
 anything interrupts it, and a swipe that silently failed to complete the task is far worse
 than one that completes a frame early. `handleToggle` cancels any pending timer, so a ring
 tap during the return cannot be undone by the swipe that was still owed. Reduce motion skips
 the wait: there is no travel to wait for.
 
-**`ReanimatedSwipeable` reports the direction of the *gesture*, not the panel that opened** —
-the reverse of the `Swipeable` it replaces, and of how `onSwipeableWillOpen('left')` reads.
-`panelForSwipe()` in `apps/mobile/lib/swipe-actions.ts` is the one place that mapping is
-written down, with the library source quoted. Reading it backwards fails silently and
-completely: the row completed the task on the delete gesture, showed "Completed …", and did
-nothing at all on the complete gesture — with the Today/Tomorrow/Delete buttons snapping
-closed before they could be reached.
+**The rows swipe with `SwipeRow`** (`components/SwipeRow.tsx`), not gesture-handler's
+`ReanimatedSwipeable`, which cost 40% of scrolling a list (see *What a row costs to
+mount*). What a release does is `swipeRelease()` in `lib/swipe-actions.ts`, tested:
+right far enough completes, left far enough opens the buttons, and a row that is open
+only ever closes. The old library reported the direction of the *gesture* rather than
+the panel that opened, and reading that backwards once made the delete gesture complete
+the task. `swipeRelease` names the outcome instead.
+
+- **The buttons are mounted when a swipe first uncovers them**, and go when the row is
+  home. The widths come from constants beside the styles that draw them.
+- **A row caught mid-spring does not jump**: a drag starts from where the row is.
+- **While the buttons are out, a tap on the row only closes it**, the same as before.
+- **Checked on the iOS simulator and the Android emulator**, not on a phone: swiping,
+  the buttons and completing. On iOS, a plain swipe of about 0.35s did not open the panel there, on the old
+  library as well as the new one, while faster and slower ones did.
 
 **Those three buttons may not be `Pressable`s**, and this is not a style preference. They
-are rendered *inside* the swipeable, so the row's pan gesture is their ancestor, and it
+are rendered *inside* `SwipeRow`, so the row's pan gesture is their ancestor, and it
 activates after ten points of horizontal travel. React Native cancels the press responder
 the instant an ancestor gesture handler activates — the same rule that stops a button firing
 when you start a scroll on it. So a tap whose thumb was still gliding out of the swipe that

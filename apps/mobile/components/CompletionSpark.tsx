@@ -1,7 +1,10 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
+  Easing,
   useAnimatedStyle,
+  useSharedValue,
+  withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
 import { SPARK_MS, sparkParticles, type SparkParticle } from '@do-done/shared';
@@ -68,10 +71,8 @@ function Particle({
 }
 
 export function CompletionSpark({
-  progress,
   color,
 }: {
-  progress: SharedValue<number>;
   /**
    * The ring's own colour. The ring is the project's colour, so a fixed festive
    * palette would clash with half the projects a user can make; scattering the
@@ -79,6 +80,14 @@ export function CompletionSpark({
    */
   color: string;
 }) {
+  // 0 → 1 across the burst. Played once, as it mounts.
+  const progress = useSharedValue(0);
+  useEffect(() => {
+    progress.value = withTiming(1, {
+      duration: SPARK_MS,
+      easing: Easing.bezier(0.18, 0.7, 0.35, 1),
+    });
+  }, [progress]);
   return (
     <View style={styles.root} pointerEvents="none">
       {PARTICLES.map((p, i) => (

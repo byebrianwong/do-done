@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Task } from "./schemas.js";
+import { formatCalendarDay } from "./utils.js";
 import {
   recurrenceShortLabel,
   rowEstimate,
@@ -296,5 +297,33 @@ describe("rowSchedule + hideSchedule", () => {
 
   it("returns an empty string for a task with no schedule at all", () => {
     expect(rowSchedule(task(), { now: NOW })).toBe("");
+  });
+});
+
+describe("calendar day labels", () => {
+  // `shortDayLabel` and `formatCalendarDay` share formatters that are built
+  // once, so they are checked against a formatter built for each call.
+  const fresh = (d: Date, opts: Intl.DateTimeFormatOptions) =>
+    d.toLocaleDateString("en-US", opts);
+  const DAY = { month: "short", day: "numeric" } as const;
+
+  it("reads the same as a formatter built for the call, all year round", () => {
+    for (let i = 0; i < 400; i++) {
+      const d = new Date(2026, 0, 1 + i);
+      expect(formatCalendarDay(d, "day")).toBe(fresh(d, DAY));
+      expect(formatCalendarDay(d, "weekday")).toBe(fresh(d, { weekday: "short", ...DAY }));
+      expect(formatCalendarDay(d, "year")).toBe(fresh(d, { ...DAY, year: "numeric" }));
+    }
+  });
+
+  it("keeps the local day at both ends of it", () => {
+    expect(formatCalendarDay(new Date(2026, 7, 27, 0, 0, 1), "day")).toBe("Aug 27");
+    expect(formatCalendarDay(new Date(2026, 7, 27, 23, 59, 59), "day")).toBe("Aug 27");
+  });
+
+  it("names the weekday, the day and the year for a day this week in a new year", () => {
+    const now = new Date(2026, 11, 30, 12);
+    const expected = fresh(new Date(2027, 0, 2), { weekday: "short", ...DAY, year: "numeric" });
+    expect(shortDayLabel("2027-01-02", now)).toBe(expected);
   });
 });

@@ -13,6 +13,7 @@
  * directly.
  */
 
+import { useSyncExternalStore } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import {
   UNDO_TOAST_TTL_MS,
@@ -34,6 +35,7 @@ import type {
 } from '@do-done/shared';
 import { getProjectsApi, getTasksApi, getUserId } from './supabase';
 import { queryClient } from './query-client';
+import { sharedRows } from './shared-query-value';
 import { refreshTaskWidgets } from './widgets';
 import { scheduleGeofenceSync } from './location-queries';
 import { scheduleTaskReminderSync } from './task-reminders';
@@ -448,15 +450,28 @@ export function useParentTask(parentId: string | null) {
 
 /** Plain project list (no counts) — powers the project picker on rows/modal. */
 export function useProjects() {
-  return useQuery({
-    queryKey: projectKeys.list(),
-    queryFn: async () => {
-      const api = await getProjectsApi();
-      const { data, error } = await api.list();
-      if (error) throw error;
-      return data ?? [];
-    },
-  });
+  return useQuery(projectListQuery);
+}
+
+const projectListQuery = {
+  queryKey: projectKeys.list(),
+  queryFn: async (): Promise<Project[]> => {
+    const api = await getProjectsApi();
+    const { data, error } = await api.list();
+    if (error) throw error;
+    return data ?? [];
+  },
+};
+
+const sharedProjects = sharedRows<Project>(queryClient, projectListQuery);
+
+/**
+ * One project, for a list row. Every row shares a single subscription to the
+ * project list, and re-renders only when its own project changes. A screen that
+ * needs the whole list calls `useProjects`.
+ */
+export function useProjectById(id: string | null | undefined): Project | null {
+  return useSyncExternalStore(sharedProjects.subscribe, () => sharedProjects.byId(id));
 }
 
 export function useProjectsWithCounts(opts: ScreenQueryOptions = {}) {

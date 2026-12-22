@@ -5,7 +5,7 @@ A merge to `main` goes to two places, and each has its own rule.
 | Where | What sends it | What it waits for |
 | --- | --- | --- |
 | Phones (the `preview` channel) | `eas-update.yml`, called by `ci.yml` | `CI passed` and `Android app` on the same commit, then the production schema check |
-| The live site, dodone.byebrianwong.com | Vercel, by itself | Nothing. See [Making the live site wait for CI](#making-the-live-site-wait-for-ci) |
+| The live site, dodone.byebrianwong.com | Vercel | `CI passed` on the same commit. See [The live site waits for CI](#the-live-site-waits-for-ci) |
 
 Migrations are still applied by hand, with `supabase db push --linked`. Apply a
 migration that adds something before merging the code that uses it. Nothing here
@@ -66,13 +66,13 @@ closes it automatically.
 
 | What failed | What it means | What to do |
 | --- | --- | --- |
-| A CI job, or `CI passed` | Phones did not get this commit. The live site did. | Fix it in a new pull request. Its run also publishes the phone changes that were held back. |
-| `Android app` | The same. The app broke on the emulator, or the emulator did. | Read the job's log, and the screenshots in its `android-e2e` artifact. "Re-run failed jobs" if the emulator was at fault, or fix it in a new pull request. |
+| A CI job, or `CI passed` | Neither phones nor the live site got this commit. | Fix it in a new pull request. Its run also publishes the phone changes that were held back. |
+| `Android app` | Phones did not get this commit. The live site did. The app broke on the emulator, or the emulator did. | Read the job's log, and the screenshots in its `android-e2e` artifact. "Re-run failed jobs" if the emulator was at fault, or fix it in a new pull request. |
 | `Production schema before the update` | Phones did not get this commit, because production lacks what it names. | `supabase db push --linked`, then "Re-run failed jobs" on that run. |
 | `Production schema` | The live site is running code that needs something production lacks. | `supabase db push --linked`, then "Re-run failed jobs". |
 | `Live site` | A page or the API route answered wrongly three times. | Open the page. If it is broken, use Instant Rollback in Vercel, then fix it. |
 | "Vercel could not deploy this commit" | The site still runs the previous version. | Read the build log in Vercel. |
-| `Publish to phones` | Expo or the bundle failed. | "Re-run failed jobs". The next merge also retries it, whatever it touches. |
+| `Publish to phones` | Expo or the bundle failed. | "Re-run failed jobs". The next merge also retries it, whatever it touches. If Expo refuses the pinned `eas-cli` as too old, raise `EAS_CLI` in `eas-update.yml` and `eas-update-pr.yml`. |
 
 If `Live site` says Vercel's bot protection answered, the site was not checked and may be
 fine. Open it, then "Re-run failed jobs" to get a different machine. The same thing happens
@@ -98,29 +98,37 @@ If the schema check says production "answered 401", the key in the
 The record of what phones have is the list of GitHub deployments to the `mobile-preview`
 environment. Each successful publish adds one.
 
-## Making the live site wait for CI
+## The live site waits for CI
 
-Not turned on. It is a setting on the Vercel project, so it is Brian's decision.
+Turned on 2026-12-15. It is a Deployment Check on the Vercel project `do-done-web`, not a
+file in this repo. Vercel still builds a merge at once. It puts the build on the live domain
+only after `CI passed` succeeds on that commit.
 
-By default Vercel puts a production build on the live domain as soon as the build finishes.
-With a Deployment Check it still builds at once, and holds the build back until the check
-passes.
+- **A commit that fails CI does not reach the live site.** The previous version stays up.
+- **It adds little time.** On the last two merges before it was turned on, CI finished 10 and
+  28 seconds after Vercel did.
+- **It does not wait for `Android app`.** That job tests the phone app.
+- **Only production waits.** Preview deploys do not.
+- **Do not rename the `CI passed` job, or give another job that name.** Vercel finds the
+  check by name. After a rename every deploy is held until the setting is changed.
+- **To release a build without waiting**, use Force Promote on the deployment's page in
+  Vercel.
+- **It stops waiting after an hour** (`timeout` is 3600 seconds). Vercel does not document
+  what happens to the build then.
 
-1. In the Vercel project, open Settings → Environments → Production and make sure
-   production domains are assigned automatically. The check relies on it.
-2. Open Settings → Build and Deployment → Deployment Checks → Add Checks.
-3. Choose GitHub as the provider, then select `CI passed`.
+To see the setting, or turn it off:
 
-What changes:
+```bash
+vercel projects checks do-done-web
+vercel projects checks remove <check id> do-done-web
+```
 
-- The live site updates when CI ends, some minutes later than now.
-- A commit that fails CI never reaches the live site. The previous version stays up.
-- **Force Promote** on the deployment's page releases a build without waiting.
-- Renaming the `CI passed` job would hold every deploy until the setting is updated.
-- **Check `after-deploy.yml` on the first deploy after turning it on.** It starts when Vercel
-  tells GitHub the deployment succeeded. Vercel's documentation does not say whether that
-  comes before or after a held build goes live. If it comes before, the site check tests the
-  previous version, and the trigger should change to `repository_dispatch` with the type
-  `vercel.deployment.promoted`.
+It relies on production domains being assigned automatically (Settings → Environments →
+Production), which they are.
+
+**Seen working on the first merge after it was turned on** (`b571e6b`, 2026-12-15). Vercel
+finished the build at 18:19:02 UTC, `CI passed` succeeded at 18:21:22, and the build went live
+at 18:21:26. `after-deploy.yml` started after that, so it tested the new version. A commit that
+fails CI has not been seen yet.
 
 Vercel's own description: <https://vercel.com/docs/deployment-checks>.

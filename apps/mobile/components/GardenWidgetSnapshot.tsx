@@ -9,7 +9,8 @@ import {
   snapshotKey,
   type WidgetSize,
 } from '@/lib/garden-widget';
-import { GardenScene, canDrawGarden, type GardenSceneHandle } from './GardenScene';
+import { loadGLView } from '@/lib/garden-gl';
+import type { GardenSceneHandle } from './GardenScene';
 
 interface Job {
   state: GardenState;
@@ -34,7 +35,7 @@ export function GardenWidgetSnapshot() {
   const busy = useRef(false);
 
   useEffect(() => {
-    if (!state || !canDrawGarden() || busy.current) return;
+    if (!state || loadGLView() === null || busy.current) return;
     let cancelled = false;
     void placedGardenWidgetSize().then((size) => {
       if (cancelled || !size) return;
@@ -49,6 +50,10 @@ export function GardenWidgetSnapshot() {
   }, [state]);
 
   if (!job) return null;
+  // Required here rather than imported: this component is mounted at the root,
+  // and the import would load three.js on every launch.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { GardenScene } = require('./GardenScene') as typeof import('./GardenScene');
 
   const onReady = () => {
     // One more frame so shadows and the first draw have landed.
