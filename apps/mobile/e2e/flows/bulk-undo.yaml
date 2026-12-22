@@ -17,10 +17,10 @@ env:
 # The select bar used to cover the lower half of it.
 - assertNotVisible:
     id: "quick-add-button"
+- assertVisible: "Delete"
 - takeScreenshot: selecting
-- tapOn: "Delete"
-# Undo is there for nine seconds, and Maestro can take longer than that to
-# reach it.
+# Presses Delete, then Undo. Undo is there for nine seconds, and Maestro can
+# take longer than that to reach it.
 - runScript: ../lib/gesture.js
 - runFlow:
     file: ../lib/see.yaml

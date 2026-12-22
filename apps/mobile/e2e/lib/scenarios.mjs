@@ -102,8 +102,14 @@ export const scenarios = {
         await ok(tasks.create({ title, status: "next", scheduled_date: day(0) }));
       }
     },
-    /** Press Undo once the delete has reached the database. */
+    /**
+     * Press Delete, then Undo once the delete has reached the database. Both are
+     * here because Maestro waits for the screen to settle after a tap. The
+     * toast's countdown never settles, so it waited 11 seconds and the toast was
+     * gone.
+     */
     async gesture({ row }, phone) {
+      await phone.tap([89, 93]);
       const deleted = async () =>
         (await Promise.all(["Sweep the porch", "Empty the bins"].map(row))).every((t) => t.deleted_at);
       for (const deadline = Date.now() + 8_000; !(await deleted()); await setTimeout(100)) {
