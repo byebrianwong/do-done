@@ -110,7 +110,9 @@ export const scenarios = {
         if (Date.now() > deadline) throw new Error("The tasks were not deleted.");
       }
       await setTimeout(1_500);
-      await phone.tap([60, 87]);
+      // The toast is as wide as its text, so Undo is further left here than it
+      // is after a longer message.
+      await phone.tap([43, 87]);
     },
     async check({ row }) {
       for (const title of ["Mow the lawn", "Sweep the porch", "Empty the bins"]) {
