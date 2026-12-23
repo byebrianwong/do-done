@@ -26,7 +26,8 @@ import { makeStyles, useColors, useLift } from '@/lib/use-theme';
 interface Props {
   visible: boolean;
   projects: Project[];
-  selectedId: string | null;
+  /** The ticked row: a project, null for "No project", undefined for neither. */
+  selectedId: string | null | undefined;
   onSelect: (projectId: string | null) => void;
   onClose: () => void;
   /** Provision a project; returns it on success, null on failure. */

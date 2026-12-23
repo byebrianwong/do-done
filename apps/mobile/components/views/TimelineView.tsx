@@ -66,12 +66,13 @@ import {
 } from '@/lib/task-queries';
 import {
   DAY_MINUTES,
-  GUTTER_MAX_FONT_SCALE,
+  GRID_MAX_FONT_SCALE,
   GUTTER_PADDING,
   clockMinutes,
   dayContent,
   formatClock,
   gutterWidth,
+  hourHeightFor,
   hourLabel,
   initialScrollY,
   mergeTaskLists,
@@ -82,7 +83,6 @@ import {
 } from '@/lib/timeline-layout';
 
 const NO_EVENTS: CalendarEvent[] = [];
-const GRID_HEIGHT = minutesToY(DAY_MINUTES);
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 /** Two digits stop fitting the date circle past this. At 2× text, "22" read "2". */
 const DATE_MAX_FONT_SCALE = 1.3;
@@ -198,14 +198,17 @@ export function TimelineView({ dayCount }: Props) {
   const scrollRef = useRef<ScrollView>(null);
   const viewport = useRef(0);
   const scrolledOnce = useRef(false);
+  const { fontScale } = useWindowDimensions();
+  const hourHeight = hourHeightFor(fontScale);
   const scrollToNow = useCallback((animated: boolean) => {
     const y = initialScrollY({
       nowMinutes: clockMinutes(new Date()),
       firstStart: null,
       viewportHeight: viewport.current,
+      hourHeight,
     });
     scrollRef.current?.scrollTo({ y, animated });
-  }, []);
+  }, [hourHeight]);
   const onScrollLayout = useCallback(
     (e: LayoutChangeEvent) => {
       viewport.current = e.nativeEvent.layout.height;
@@ -276,7 +279,7 @@ export function TimelineView({ dayCount }: Props) {
     opacity: pageOpacity.value,
   }));
 
-  const gutter = gutterWidth(useWindowDimensions().fontScale);
+  const gutter = gutterWidth(fontScale);
   const columnWidth = width > 0 ? (width - gutter) / dayCount : 0;
 
   return (
@@ -329,10 +332,10 @@ export function TimelineView({ dayCount }: Props) {
               scrollEnabled={!dragging}
               showsVerticalScrollIndicator={false}
             >
-              <View style={styles.grid}>
-                <HourGutter width={gutter} />
+              <View style={[styles.grid, { height: minutesToY(DAY_MINUTES, hourHeight) }]}>
+                <HourGutter width={gutter} hourHeight={hourHeight} />
                 <View style={styles.columns}>
-                  <HourLines />
+                  <HourLines hourHeight={hourHeight} />
                   {/* No blocks until the days have loaded: an empty grid with
                       the updating bar above it says "loading", where a grid
                       drawn from nothing would say "free all day". */}
@@ -343,6 +346,7 @@ export function TimelineView({ dayCount }: Props) {
                           key={c.day}
                           timed={c.timed}
                           isToday={c.day === localDay}
+                          hourHeight={hourHeight}
                           columnWidth={columnWidth}
                           dayIndex={i}
                           dayCount={dayCount}
@@ -454,7 +458,13 @@ const DayHeader = React.memo(function DayHeader({
 });
 
 /** The hour labels down the left. Redrawn only when the text size changes. */
-const HourGutter = React.memo(function HourGutter({ width }: { width: number }) {
+const HourGutter = React.memo(function HourGutter({
+  width,
+  hourHeight,
+}: {
+  width: number;
+  hourHeight: number;
+}) {
   const styles = useStyles();
   return (
     <View style={{ width }}>
@@ -462,8 +472,8 @@ const HourGutter = React.memo(function HourGutter({ width }: { width: number }) 
         h === 0 ? null : (
           <Text
             key={h}
-            style={[styles.hourLabel, { top: minutesToY(h * 60) - 7 }]}
-            maxFontSizeMultiplier={GUTTER_MAX_FONT_SCALE}
+            style={[styles.hourLabel, { top: minutesToY(h * 60, hourHeight) - 7 }]}
+            maxFontSizeMultiplier={GRID_MAX_FONT_SCALE}
           >
             {hourLabel(h)}
           </Text>
@@ -474,12 +484,12 @@ const HourGutter = React.memo(function HourGutter({ width }: { width: number }) 
 });
 
 /** One line per hour behind every column. */
-const HourLines = React.memo(function HourLines() {
+const HourLines = React.memo(function HourLines({ hourHeight }: { hourHeight: number }) {
   const styles = useStyles();
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
       {HOURS.map((h) => (
-        <View key={h} style={[styles.hourLine, { top: minutesToY(h * 60) }]} />
+        <View key={h} style={[styles.hourLine, { top: minutesToY(h * 60, hourHeight) }]} />
       ))}
     </View>
   );
@@ -539,7 +549,7 @@ const useStyles = makeStyles((c) => ({
   dateNumToday: { color: c.onAccent },
   todayText: { color: c.accent },
   scroll: { flex: 1 },
-  grid: { flexDirection: 'row', height: GRID_HEIGHT, marginTop: 8 },
+  grid: { flexDirection: 'row', marginTop: 8 },
   hourLabel: {
     position: 'absolute',
     right: GUTTER_PADDING,

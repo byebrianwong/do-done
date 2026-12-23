@@ -22,6 +22,8 @@ import { makeStyles } from '@/lib/use-theme';
 interface Props {
   timed: TimedItem[];
   isToday: boolean;
+  /** From `hourHeightFor`: the axis grows with the phone's text size. */
+  hourHeight: number;
   /** Pixel width of this column, for a drag that crosses into the next. */
   columnWidth: number;
   dayIndex: number;
@@ -35,6 +37,7 @@ interface Props {
 function TimelineDayColumnInner({
   timed,
   isToday,
+  hourHeight,
   columnWidth,
   dayIndex,
   dayCount,
@@ -49,7 +52,7 @@ function TimelineDayColumnInner({
   return (
     <View style={[styles.column, dayIndex > 0 && styles.divider, isToday && styles.today]}>
       {placed.map((p) => {
-        const frame = blockFrame(p);
+        const frame = blockFrame(p, hourHeight);
         const item = p.item;
         // Keyed by start too: a dropped task mounts fresh at its new time
         // instead of this instance resetting its drag offset a frame late.
@@ -74,6 +77,7 @@ function TimelineDayColumnInner({
             start={item.start}
             end={item.end}
             {...frame}
+            hourHeight={hourHeight}
             columnWidth={columnWidth}
             dayIndex={dayIndex}
             dayCount={dayCount}
@@ -83,7 +87,7 @@ function TimelineDayColumnInner({
           />
         );
       })}
-      {isToday ? <NowLine /> : null}
+      {isToday ? <NowLine hourHeight={hourHeight} /> : null}
     </View>
   );
 }

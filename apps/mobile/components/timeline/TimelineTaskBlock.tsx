@@ -26,7 +26,13 @@ import type { Task } from '@do-done/shared';
 
 import { hapticMedium, hapticSelection } from '@/lib/haptics';
 import { reduceMotionNow } from '@/lib/reduce-motion';
-import { blockTint, clockLabel, dropTarget, minutesToY } from '@/lib/timeline-layout';
+import {
+  GRID_MAX_FONT_SCALE,
+  blockTint,
+  clockLabel,
+  dropTarget,
+  minutesToY,
+} from '@/lib/timeline-layout';
 import { makeStyles, useColors } from '@/lib/use-theme';
 
 const HOLD_MS = 350;
@@ -42,6 +48,8 @@ interface Props {
   /** 0–1 of the column. */
   left: number;
   width: number;
+  tall: boolean;
+  hourHeight: number;
   columnWidth: number;
   dayIndex: number;
   dayCount: number;
@@ -60,6 +68,8 @@ function TimelineTaskBlockInner({
   height,
   left,
   width,
+  tall,
+  hourHeight,
   columnWidth,
   dayIndex,
   dayCount,
@@ -123,11 +133,12 @@ function TimelineTaskBlockInner({
         dayIndex,
         dayCount,
         columnWidth,
+        hourHeight,
       });
       if (t.start !== lastStart.value || t.dayIndex !== lastDay.value) {
         lastStart.value = t.start;
         lastDay.value = t.dayIndex;
-        ty.value = minutesToY(t.start - start);
+        ty.value = minutesToY(t.start - start, hourHeight);
         tx.value = (t.dayIndex - dayIndex) * columnWidth;
         runOnJS(step)(t.start);
       }
@@ -141,6 +152,7 @@ function TimelineTaskBlockInner({
         dayIndex,
         dayCount,
         columnWidth,
+        hourHeight,
       });
       if (!t.moved) {
         tx.value = reduce ? 0 : withSpring(0, SETTLE);
@@ -188,16 +200,15 @@ function TimelineTaskBlockInner({
     };
   });
 
-  const tall = height >= 40;
-
   return (
     <GestureDetector gesture={gesture}>
       <Animated.View
         style={[
           styles.block,
+          !tall && styles.short,
           {
             top,
-            height: Math.max(height - 2, 16),
+            height: height - 2,
             left: `${left * 100}%`,
             width: `${width * 100}%`,
             borderLeftColor: color,
@@ -210,11 +221,23 @@ function TimelineTaskBlockInner({
         accessibilityLabel={`${task.title}, ${clockLabel(start)}`}
         accessibilityHint="Opens the task. Hold and drag to change its time."
       >
-        <Text style={styles.title} numberOfLines={tall ? 2 : 1}>
+        <Text
+          style={styles.title}
+          // One line while held, so the time under it always fits.
+          numberOfLines={tall && !dragLabel ? 2 : 1}
+          maxFontSizeMultiplier={GRID_MAX_FONT_SCALE}
+        >
+          {/* A short block has one line, so the time it is held at goes first
+              on that line. */}
+          {dragLabel && !tall ? <Text style={styles.timeDragging}>{dragLabel}  </Text> : null}
           {task.title}
         </Text>
-        {tall || dragLabel ? (
-          <Text style={[styles.time, dragLabel ? styles.timeDragging : null]} numberOfLines={1}>
+        {tall ? (
+          <Text
+            style={[styles.time, dragLabel ? styles.timeDragging : null]}
+            numberOfLines={1}
+            maxFontSizeMultiplier={GRID_MAX_FONT_SCALE}
+          >
             {dragLabel ?? `${clockLabel(start)} – ${clockLabel(end)}`}
           </Text>
         ) : null}
@@ -233,6 +256,12 @@ const useStyles = makeStyles((c) => ({
     paddingHorizontal: 6,
     paddingVertical: 3,
     overflow: 'hidden',
+    // The time is drawn whole or not at all. When it does not fit under the
+    // title it wraps into a second column, which starts past the right edge and
+    // is clipped. That is why both lines are as wide as the block.
+    flexWrap: 'wrap',
+    // More than the right padding, which would otherwise show the time's edge.
+    columnGap: 8,
     zIndex: 1,
     shadowColor: c.shadow,
     shadowOffset: { width: 0, height: 3 },
@@ -240,8 +269,11 @@ const useStyles = makeStyles((c) => ({
     // Two points of air between neighbours sharing a column.
     marginRight: 2,
   },
-  title: { fontSize: 13, fontWeight: '600', color: c.text },
+  // One line and no more, so it is centred and needs no padding of its own. With
+  // the padding, a 15-minute block cut its title off at the default text size.
+  short: { paddingVertical: 0, justifyContent: 'center' },
+  title: { width: '100%', fontSize: 13, fontWeight: '600', color: c.text },
   // On a tinted fill, so the fill-strength muted text.
-  time: { fontSize: 11, color: c.textTertiary, marginTop: 1 },
+  time: { width: '100%', fontSize: 11, color: c.textTertiary, marginTop: 1 },
   timeDragging: { color: c.accentText, fontWeight: '600' },
 }));

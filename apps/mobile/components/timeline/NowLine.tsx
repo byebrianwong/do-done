@@ -10,7 +10,7 @@ import { View } from 'react-native';
 import { clockMinutes, minutesToY } from '@/lib/timeline-layout';
 import { makeStyles } from '@/lib/use-theme';
 
-export function NowLine() {
+export function NowLine({ hourHeight }: { hourHeight: number }) {
   const styles = useStyles();
   const [minutes, setMinutes] = useState(() => clockMinutes(new Date()));
   useEffect(() => {
@@ -31,7 +31,7 @@ export function NowLine() {
   return (
     <View
       pointerEvents="none"
-      style={[styles.line, { top: minutesToY(minutes) - 1 }]}
+      style={[styles.line, { top: minutesToY(minutes, hourHeight) - 1 }]}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
