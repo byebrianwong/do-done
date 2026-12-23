@@ -23,8 +23,28 @@ import {
 
 export const DAY_MINUTES = 24 * 60;
 
-/** Height of one hour on the axis, in points. */
+/** Height of one hour on the axis at the default text size, in points. */
 export const HOUR_HEIGHT = 56;
+
+/** The largest text the grid grows for. Past this its text stops growing too. */
+export const GRID_MAX_FONT_SCALE = 2;
+
+/** The phone's text size, held to the range the grid is drawn for. */
+function gridScale(fontScale: number): number {
+  return Math.min(Math.max(fontScale, 1), GRID_MAX_FONT_SCALE);
+}
+
+/**
+ * Height of one hour for the phone's text size.
+ *
+ * It was a fixed 56, so a 30-minute block had room for one line at the default
+ * size and cut its title off from about 1.3×. The whole axis grows rather than
+ * the short blocks alone: a short block drawn longer than its time would run
+ * into the next one, and `layoutOverlaps` would halve both their widths.
+ */
+export function hourHeightFor(fontScale: number): number {
+  return Math.round(HOUR_HEIGHT * gridScale(fontScale));
+}
 
 /** A task with a time and no estimate is drawn this long. */
 export const DEFAULT_TASK_MINUTES = 30;
@@ -37,17 +57,28 @@ export const DEFAULT_TASK_MINUTES = 30;
  */
 export const MIN_BLOCK_MINUTES = 25;
 
+/**
+ * From this length a block has room for a second line of title and its time.
+ * In minutes, not points: the axis and the text grow together, so the answer
+ * is the same at every text size.
+ */
+export const TALL_BLOCK_MINUTES = 43;
+
 /** A drag moves a block in steps of this many minutes. */
 export const DRAG_SNAP_MINUTES = 15;
 
 // ─── Axis ────────────────────────────────────────────────────
+//
+// `hourHeight` has no default below. It depends on the phone's text size, and a
+// caller that left it out would be right at the default size and wrong at any
+// other: a drop would land at a different time than the one on screen.
 
-export function minutesToY(minutes: number, hourHeight = HOUR_HEIGHT): number {
+export function minutesToY(minutes: number, hourHeight: number): number {
   'worklet';
   return (minutes / 60) * hourHeight;
 }
 
-export function yToMinutes(y: number, hourHeight = HOUR_HEIGHT): number {
+export function yToMinutes(y: number, hourHeight: number): number {
   'worklet';
   return (y / hourHeight) * 60;
 }
@@ -65,9 +96,6 @@ export function formatClock(minutes: number): string {
   return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 }
 
-/** The largest text the gutter grows for. Past this its labels stop growing too. */
-export const GUTTER_MAX_FONT_SCALE = 2;
-
 /** Space between a gutter label and the first column. */
 export const GUTTER_PADDING = 6;
 
@@ -81,8 +109,7 @@ const GUTTER_LABEL_WIDTH = 42;
  * text it broke across two lines in the middle of the word.
  */
 export function gutterWidth(fontScale: number): number {
-  const scale = Math.min(Math.max(fontScale, 1), GUTTER_MAX_FONT_SCALE);
-  return Math.round(GUTTER_LABEL_WIDTH * scale) + GUTTER_PADDING;
+  return Math.round(GUTTER_LABEL_WIDTH * gridScale(fontScale)) + GUTTER_PADDING;
 }
 
 /** "9 AM", "12 PM", for the hour gutter. */
@@ -372,20 +399,25 @@ export interface BlockFrame {
   left: number;
   /** 0–1 of the column's width. */
   width: number;
+  /** Room for a second line of title and the time. */
+  tall: boolean;
 }
 
 export function blockFrame(
   placed: Placed<{ id: string; start: number; end: number }>,
-  hourHeight = HOUR_HEIGHT,
+  hourHeight: number,
   minMinutes = MIN_BLOCK_MINUTES
 ): BlockFrame {
   const { item, column, columns, span } = placed;
+  // Not cut at midnight. An 11:50 PM task had 10 minutes of height left, too
+  // little for its title. There is empty space under the last hour to run into.
   const length = Math.max(item.end - item.start, minMinutes);
   return {
     top: minutesToY(item.start, hourHeight),
-    height: minutesToY(Math.min(length, DAY_MINUTES - item.start), hourHeight),
+    height: minutesToY(length, hourHeight),
     left: column / columns,
     width: span / columns,
+    tall: length >= TALL_BLOCK_MINUTES,
   };
 }
 
@@ -419,9 +451,9 @@ export function initialScrollY(input: {
   nowMinutes: number | null;
   firstStart: number | null;
   viewportHeight: number;
-  hourHeight?: number;
+  hourHeight: number;
 }): number {
-  const hourHeight = input.hourHeight ?? HOUR_HEIGHT;
+  const { hourHeight } = input;
   const content = minutesToY(DAY_MINUTES, hourHeight);
   const maxY = Math.max(0, content - input.viewportHeight);
   let target: number;
@@ -454,11 +486,11 @@ export function dropTarget(input: {
   dayIndex: number;
   dayCount: number;
   columnWidth: number;
-  hourHeight?: number;
+  hourHeight: number;
   snap?: number;
 }): { start: number; dayIndex: number; moved: boolean } {
   'worklet';
-  const hourHeight = input.hourHeight ?? HOUR_HEIGHT;
+  const { hourHeight } = input;
   const snap = input.snap ?? DRAG_SNAP_MINUTES;
   const raw = input.start + yToMinutes(input.dy, hourHeight);
   const snapped = Math.round(raw / snap) * snap;

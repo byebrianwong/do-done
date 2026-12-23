@@ -917,6 +917,17 @@ while it is on screen. Events and tasks share the layout.
   when you have paged away.
 - **The hour column widens with the phone's text size** (`gutterWidth`, up to 2×). It
   was a fixed 48, and "Anytime" broke across two lines from about 1.15×.
+- **The hours get taller with the text too** (`hourHeightFor`, up to 2×), and the
+  text in a block stops growing at the same 2×. The hour was a fixed 56pt, so a
+  30-minute block cut its title off at larger text. The whole axis grows, not
+  only the short blocks. A block drawn longer than its time would run into the next
+  one, and the two would be drawn side by side at half the width. The trade is
+  fewer hours on screen. `hourHeight` has no default in `lib/timeline-layout.ts`, so
+  a caller that forgets it fails the typecheck.
+- **A block shows whole lines only.** Under 43 minutes (`TALL_BLOCK_MINUTES`) it has
+  one centred line and no padding. A longer one has up to two lines of title, and its
+  time only when that fits too: `flexWrap` moves a time that does not fit out of the
+  block. While a short block is held, the new time goes in front of its title.
 - **The plus button seeds the first visible day**, the way Today's seeds today.
 - **Reduce Motion lands on the end state**: no page nudge, no lift or spring on
   a drag.
@@ -933,8 +944,9 @@ behind all columns.
 
 ### Not covered
 
-- **Not yet seen on a device or the simulator.** Typecheck, the node tests
-  and a full Metro bundle pass.
+- **Not yet seen on a real phone.** The blocks were seen on the iOS simulator and
+  the Android emulator, from the default text size to the largest. Dragging was
+  tried on iOS only.
 - Creating a task by tapping an empty slot, and dragging a block's bottom edge
   to change its length, are not built.
 - Dragging does not auto-scroll at the edge of the screen; a block can only be
@@ -2262,6 +2274,9 @@ task.
   above it, and "Done" fills that height. The plus button goes away while the mode is
   on, because the bar covered the lower half of it.
 - **Every bulk action can be undone** (*Undo for reschedules and bulk actions*).
+- **The Move sheet ticks a project only when every selected task is in it**
+  (`sharedProjectId`). A mixed selection ticks nothing. "No project" used to be ticked
+  whatever was selected.
 
 The cost is discoverability: nothing on the row now says it can be dragged. That is
 already true of the projects list, and the alternative was a permanent visual cost on

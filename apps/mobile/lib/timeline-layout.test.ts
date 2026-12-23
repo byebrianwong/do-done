@@ -4,6 +4,8 @@ import type { CalendarEvent, Task } from '@do-done/shared';
 import {
   DAY_MINUTES,
   HOUR_HEIGHT,
+  MIN_BLOCK_MINUTES,
+  TALL_BLOCK_MINUTES,
   blockFrame,
   blockTint,
   clockLabel,
@@ -12,6 +14,7 @@ import {
   eventSpan,
   formatClock,
   gutterWidth,
+  hourHeightFor,
   hourLabel,
   initialScrollY,
   layoutOverlaps,
@@ -60,13 +63,17 @@ function event(over: Partial<CalendarEvent> & { id: string }): CalendarEvent {
   };
 }
 
+/** The axis at the default text size, for the tests that are not about it. */
+const hourHeight = HOUR_HEIGHT;
+const toY = (minutes: number) => minutesToY(minutes, hourHeight);
+
 const span = (id: string, start: number, end: number) => ({ id, start, end });
 
 describe('axis', () => {
   it('maps minutes to points and back', () => {
-    expect(minutesToY(60)).toBe(HOUR_HEIGHT);
+    expect(minutesToY(60, 56)).toBe(56);
     expect(minutesToY(90, 40)).toBe(60);
-    expect(yToMinutes(HOUR_HEIGHT * 2)).toBe(120);
+    expect(yToMinutes(112, 56)).toBe(120);
   });
 
   it('widens the hour column with the text, so its labels stay on one line', () => {
@@ -75,6 +82,13 @@ describe('axis', () => {
     // Small text keeps the default column, and very large text stops at 2×.
     expect(gutterWidth(0.85)).toBe(48);
     expect(gutterWidth(3)).toBe(gutterWidth(2));
+  });
+
+  it('makes the hours taller with the text, up to 2×', () => {
+    expect(hourHeightFor(1)).toBe(HOUR_HEIGHT);
+    expect(hourHeightFor(1.5)).toBe(HOUR_HEIGHT * 1.5);
+    expect(hourHeightFor(0.85)).toBe(HOUR_HEIGHT);
+    expect(hourHeightFor(3)).toBe(HOUR_HEIGHT * 2);
   });
 
   it('formats clocks for writing and reading', () => {
@@ -268,19 +282,53 @@ describe('layoutOverlaps', () => {
 });
 
 describe('blockFrame', () => {
+  const alone = { column: 0, columns: 1, span: 1 };
+
   it('turns a placed block into a frame', () => {
-    const frame = blockFrame({ item: span('a', 60, 90), column: 1, columns: 2, span: 1 });
+    const frame = blockFrame(
+      { item: span('a', 60, 90), column: 1, columns: 2, span: 1 },
+      hourHeight
+    );
     expect(frame).toEqual({
       top: HOUR_HEIGHT,
       height: HOUR_HEIGHT / 2,
       left: 0.5,
       width: 0.5,
+      tall: false,
     });
   });
 
-  it('draws a short block at the minimum height', () => {
-    const frame = blockFrame({ item: span('a', 0, 5), column: 0, columns: 1, span: 1 });
-    expect(frame.height).toBe(minutesToY(25));
+  it('draws a short block at the minimum height, at the end of the day too', () => {
+    const height = (start: number, end: number) =>
+      blockFrame({ item: span('a', start, end), ...alone }, hourHeight).height;
+    expect(height(0, 5)).toBe(toY(MIN_BLOCK_MINUTES));
+    expect(height(DAY_MINUTES - 10, DAY_MINUTES)).toBe(toY(MIN_BLOCK_MINUTES));
+  });
+
+  it('fits a line of title in the shortest block at every text size', () => {
+    // From the block components: a 13pt title, an event's 1.5pt border on both
+    // edges, and the 2pt gap below the block. A short block has no padding.
+    const chrome = 2 * 1.5 + 2;
+    for (const fontScale of [0.85, 1, 1.15, 1.3, 1.5, 1.8, 2, 3.1]) {
+      const { height } = blockFrame(
+        { item: span('a', 540, 545), ...alone },
+        hourHeightFor(fontScale)
+      );
+      const line = 13 * 1.2 * Math.min(fontScale, 2);
+      expect(height - chrome, `at ${fontScale}×`).toBeGreaterThanOrEqual(line);
+    }
+  });
+
+  it('decides on a second line by the block\'s length, not its points', () => {
+    for (const fontScale of [1, 1.5, 2]) {
+      const tall = (minutes: number) =>
+        blockFrame(
+          { item: span('a', 540, 540 + minutes), ...alone },
+          hourHeightFor(fontScale)
+        ).tall;
+      expect(tall(30)).toBe(false);
+      expect(tall(TALL_BLOCK_MINUTES)).toBe(true);
+    }
   });
 });
 
@@ -301,24 +349,24 @@ describe('initialScrollY', () => {
 
   it('puts now a third of the way down', () => {
     expect(
-      initialScrollY({ nowMinutes: 14 * 60, firstStart: null, viewportHeight })
-    ).toBe(Math.round(minutesToY(14 * 60) - 200));
+      initialScrollY({ nowMinutes: 14 * 60, firstStart: null, viewportHeight, hourHeight })
+    ).toBe(Math.round(toY(14 * 60) - 200));
   });
 
   it('opens an hour before the first block on another day', () => {
     expect(
-      initialScrollY({ nowMinutes: null, firstStart: 10 * 60, viewportHeight })
-    ).toBe(minutesToY(9 * 60));
+      initialScrollY({ nowMinutes: null, firstStart: 10 * 60, viewportHeight, hourHeight })
+    ).toBe(toY(9 * 60));
   });
 
   it('opens at 8 AM on an empty day, and never past the end', () => {
-    expect(initialScrollY({ nowMinutes: null, firstStart: null, viewportHeight })).toBe(
-      minutesToY(8 * 60)
+    expect(initialScrollY({ nowMinutes: null, firstStart: null, viewportHeight, hourHeight })).toBe(
+      toY(8 * 60)
     );
     expect(
-      initialScrollY({ nowMinutes: 23 * 60 + 50, firstStart: null, viewportHeight })
-    ).toBe(minutesToY(DAY_MINUTES) - viewportHeight);
-    expect(initialScrollY({ nowMinutes: 10, firstStart: null, viewportHeight })).toBe(0);
+      initialScrollY({ nowMinutes: 23 * 60 + 50, firstStart: null, viewportHeight, hourHeight })
+    ).toBe(toY(DAY_MINUTES) - viewportHeight);
+    expect(initialScrollY({ nowMinutes: 10, firstStart: null, viewportHeight, hourHeight })).toBe(0);
   });
 });
 
@@ -330,23 +378,30 @@ describe('dropTarget', () => {
     dayIndex: 0,
     dayCount: 1,
     columnWidth: 100,
+    hourHeight,
   };
 
   it('snaps the travel to 15 minutes', () => {
-    expect(dropTarget({ ...base, dy: minutesToY(37) })).toEqual({
+    expect(dropTarget({ ...base, dy: toY(37) })).toEqual({
       start: 9 * 60 + 30,
       dayIndex: 0,
       moved: true,
     });
   });
 
+  it('lands on the time under the finger at a larger text size', () => {
+    const tallHour = hourHeightFor(1.5);
+    const dy = minutesToY(60, tallHour);
+    expect(dropTarget({ ...base, dy, hourHeight: tallHour }).start).toBe(10 * 60);
+  });
+
   it('writes nothing for a drop where it started', () => {
-    expect(dropTarget({ ...base, dy: minutesToY(5) }).moved).toBe(false);
+    expect(dropTarget({ ...base, dy: toY(5) }).moved).toBe(false);
   });
 
   it('keeps the whole block on the day', () => {
-    expect(dropTarget({ ...base, dy: -minutesToY(600) }).start).toBe(0);
-    expect(dropTarget({ ...base, length: 90, dy: minutesToY(2000) }).start).toBe(
+    expect(dropTarget({ ...base, dy: -toY(600) }).start).toBe(0);
+    expect(dropTarget({ ...base, length: 90, dy: toY(2000) }).start).toBe(
       DAY_MINUTES - 90
     );
   });

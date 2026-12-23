@@ -14,7 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { Task } from '@do-done/shared';
 
 import {
-  GUTTER_MAX_FONT_SCALE,
+  GRID_MAX_FONT_SCALE,
   GUTTER_PADDING,
   type AllDayItem,
   type DayContent,
@@ -51,7 +51,7 @@ function TimelineAllDayStripInner({
     <Text
       style={[styles.gutterLabel, { width: gutter }]}
       numberOfLines={1}
-      maxFontSizeMultiplier={GUTTER_MAX_FONT_SCALE}
+      maxFontSizeMultiplier={GRID_MAX_FONT_SCALE}
     >
       Anytime
     </Text>

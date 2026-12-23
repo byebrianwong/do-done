@@ -23,11 +23,13 @@ import {
   bulkDeleteTasks,
   bulkRescheduleTasks,
   bulkUpdateTasks,
+  cachedTask,
   createProject,
   useProjects,
   type BulkWriteResult,
 } from '@/lib/task-queries';
 import { dayPhrase } from '@/lib/reschedule';
+import { sharedProjectId } from '@/lib/shared-project';
 import { TAB_BAR_ROW_HEIGHT } from '@/lib/tab-bar-motion';
 import { useTaskSelection } from '@/lib/task-selection';
 import { useBulkReport, type BulkWords } from '@/lib/use-bulk-report';
@@ -89,6 +91,10 @@ export function BulkActionBar() {
   const styles = useStyles();
   const { data: projects } = useProjects();
   const [sheet, setSheet] = useState<Sheet>(null);
+  // The project the Move sheet ticks, read as it opens. Picking a row ends the
+  // selection while the sheet is still sliding away, and a tick worked out from
+  // the selection would go with it.
+  const [moveFrom, setMoveFrom] = useState<string | null | undefined>(undefined);
   const report = useBulkReport();
 
   const count = selection.count;
@@ -155,6 +161,11 @@ export function BulkActionBar() {
       rest: `to ${PRIORITY_CONFIG[priority].label}`,
       verb: 'update',
     });
+  };
+
+  const openMove = () => {
+    setMoveFrom(sharedProjectId(ids().map(cachedTask)));
+    setSheet('move');
   };
 
   const pickProject = (projectId: string | null) => {
@@ -224,7 +235,7 @@ export function BulkActionBar() {
               <BarButton
                 icon="folder-outline"
                 label="Move"
-                onPress={() => setSheet('move')}
+                onPress={openMove}
               />
               <BarButton
                 icon="flag-outline"
@@ -264,7 +275,7 @@ export function BulkActionBar() {
       <ProjectPickerSheet
         visible={active && sheet === 'move'}
         projects={projects ?? []}
-        selectedId={null}
+        selectedId={moveFrom}
         onSelect={pickProject}
         onClose={() => setSheet(null)}
         onCreate={async (name, color) => {
