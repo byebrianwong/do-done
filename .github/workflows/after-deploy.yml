@@ -37,7 +37,7 @@ jobs:
     timeout-minutes: 10
     steps:
       # On a deployment this is the commit that was deployed.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Compare production with the migrations
         uses: ./.github/actions/production-schema
         with:
@@ -53,8 +53,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: Ask for the pages
@@ -77,8 +77,8 @@ jobs:
       actions: read
       issues: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: Open or update the issue
